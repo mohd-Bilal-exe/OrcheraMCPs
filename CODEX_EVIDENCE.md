@@ -275,3 +275,71 @@ Validate a test identity provider and ChatGPT connectivity with an authorized HT
 ### Evidence references
 
 LICENSE, ADR-002, ADR-003, MCP architecture, backend proof tests and graph topology tests.
+
+## CODEX-0004 — Correct clean-runner formatting
+
+Date: 2026-11-29
+Status: Complete
+Agent/tool: Codex
+Git branch: main
+Starting commit: 924ff54135bfb7dda15301481590799622dc33ed
+Resulting commit: The commit containing this entry.
+
+### User prompt
+
+See CODEX-0003 for the exact originating request.
+
+Prompt fidelity: Summarized
+
+### User intent
+
+Verify the public release and correct reproducibility failures encountered during publication.
+
+### Initial repository state
+
+The first CI run after fixing pnpm setup reached formatting and failed before application checks.
+
+### Context consulted
+
+GitHub Actions job log, local resolved Prettier options and repository format check.
+
+### Implementation approach
+
+Record the already-used formatter settings in the repository so fresh checkouts use the same rules.
+
+### Decisions
+
+| Decision                | Origin | Rationale                                                           |
+| ----------------------- | ------ | ------------------------------------------------------------------- |
+| Track Prettier settings | Agent  | Avoid reliance on configuration inherited from outside the checkout |
+
+### Changes made
+
+Added the workspace Prettier configuration. Existing source formatting is preserved.
+
+### Verification
+
+| Command or check                 | Result | Evidence                                               |
+| -------------------------------- | ------ | ------------------------------------------------------ |
+| GitHub Actions before correction | Failed | 22 files failed formatting under clean-runner defaults |
+| Explicit configuration check     | Passed | Tracked files conform to the committed settings        |
+
+### Issues encountered
+
+Local formatting resolved configuration from outside the repository.
+
+### Corrections and iterations
+
+Pinned the locally resolved options without reformatting application code.
+
+### Outcome
+
+Formatting rules are part of the repository. The next GitHub run verifies the correction on a fresh runner.
+
+### Next steps
+
+Inspect the post-fix GitHub Actions run.
+
+### Evidence references
+
+[Failing GitHub Actions run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/46281942602) and the Prettier configuration.

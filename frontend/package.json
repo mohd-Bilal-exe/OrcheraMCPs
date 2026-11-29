@@ -10,14 +10,19 @@
     "start": "next start --hostname 127.0.0.1"
   },
   "dependencies": {
+    "@orchera/contracts": "workspace:*",
+    "@phosphor-icons/react": "2.1.10",
+    "@xyflow/react": "13.0.3",
+    "framer-motion": "14.14.0",
+    "geist": "1.9.2",
     "next": "16.4.6",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "4.2.1",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "@tailwindcss/postcss": "4.2.1",
     "tailwindcss": "4.2.1"
   }
 }

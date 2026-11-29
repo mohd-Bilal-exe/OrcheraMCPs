@@ -1,0 +1,11 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+RUN npm install --global pnpm@12.18.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY backend/package.json backend/package.json
+COPY frontend/package.json frontend/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+RUN pnpm --filter @orchera/backend... install --prod --frozen-lockfile
+COPY backend/src/apps/mcp-proof/ backend/src/apps/mcp-proof/
+USER node
+CMD ["node", "backend/src/apps/mcp-proof/hosted.ts"]

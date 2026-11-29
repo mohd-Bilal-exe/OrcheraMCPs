@@ -1,0 +1,33 @@
+.draft-canvas {
+  background: var(--color-deep);
+}
+
+.draft-canvas .react-flow {
+  --xy-edge-stroke: var(--color-accent);
+  --xy-edge-stroke-width: 1.5;
+  --xy-controls-button-background-color: var(--color-panel);
+  --xy-controls-button-background-color-hover: var(--color-line);
+  --xy-controls-button-color: var(--color-foreground);
+  --xy-controls-button-border-color: var(--color-line);
+  --xy-attribution-background-color: var(--color-panel);
+}
+
+.draft-node {
+  width: 184px;
+  border-width: 1px;
+  box-shadow: 3px 3px 0 var(--color-deep);
+}
+
+.draft-canvas .react-flow__handle {
+  width: 10px;
+  height: 10px;
+  background: var(--color-accent);
+  border-color: var(--color-deep);
+}
+
+.draft-canvas .react-flow__handle-left {
+  left: -8px;
+}
+.draft-canvas .react-flow__handle-right {
+  right: -8px;
+}

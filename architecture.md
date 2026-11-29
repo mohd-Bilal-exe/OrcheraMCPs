@@ -1,0 +1,61 @@
+# Orchera architecture
+
+Orchera is a TypeScript workspace for composing, aggregating, and publishing MCP tools. The control plane owns authoring and publication. The execution plane serves published tools from compiled artifacts.
+
+## Implemented today
+
+| Component                             | Current responsibility                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `frontend/`                           | Next.js and Tailwind Studio for browsing and creating projects and capabilities                     |
+| `backend/src/apps/control-plane/`     | Loopback Fastify process with configurable OIDC dashboard sign-in and membership-scoped authoring   |
+| `backend/src/apps/execution-plane/`   | Independent Fastify process with a loopback liveness endpoint                                       |
+| `backend/src/apps/mcp-proof/`         | Isolated, loopback-only Streamable HTTP endpoint exposing a read-only echo tool                     |
+| `packages/contracts/`                 | Browser-safe liveness, graph and artifact contracts, and built-in NodeSpecs                         |
+| `backend/src/modules/graph-compiler/` | Validates node configuration, required handles and dependencies, then emits indexed graph artifacts |
+| `docker-compose.yml`                  | Local PostgreSQL and Redis services verified by CI integration tests                                |
+
+The compiler and bounded execution engine are internal backend modules. Draft graphs compile explicit edges and implicit binding dependencies into indexed transfers. The executor schedules ready nodes from dependency counts and propagates cancellation through the invocation signal. The echo proof runs separately from the two Fastify processes. See the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
+
+Studio projects the shared graph definition into React Flow. Canvas positions are optional draft metadata. The control plane stores them with the revision and the compiler uses the graph semantics to generate the artifact. Studio tests a named revision through the membership-scoped authoring API. See the [Studio draft editing decision](docs/decisions/ADR-005-studio-draft-editing.md).
+
+## Proposed MVP architecture
+
+```mermaid
+flowchart LR
+  Owner[Project owner] --> Studio[Studio]
+  Agent[Authorized agent] --> Management[Management MCP]
+  Studio --> Control[Control plane]
+  Management --> Control
+  Control --> Drafts[(Projects and draft revisions)]
+  Control --> Compiler[Graph compiler]
+  Compiler --> Artifacts[(Approved deployment artifacts)]
+  Client[ChatGPT or MCP client] --> Execution[Execution plane]
+  Execution --> Artifacts
+  Execution --> Runtime[Bounded graph runtime]
+  Runtime --> Connectors[Approved HTTPS and external MCP operations]
+```
+
+1. **Author and test.** The control plane checks project membership, records a draft revision, and validates node settings and bindings. Studio and management MCP use the same authoring rules.
+2. **Compile and publish.** The compiler resolves the draft against versioned NodeSpecs and emits an execution artifact. Publication requires approval for the exact revision. An artifact can contain a compiled graph or a pinned mapping to a directly re-exported external tool.
+3. **Discover and invoke.** The execution plane verifies the caller's token and project and tool permissions before resolving the published artifact. The runtime validates arguments, executes within time and resource limits, and returns MCP-compatible results.
+4. **Audit and roll back.** Deployment and invocation records identify the revision and tenant. Authorized operators can inspect redacted execution traces and restore a previous approved deployment.
+
+## Security boundaries
+
+- **Authoring and approval.** The dashboard proxies auth and project requests to the control plane on one browser origin. The control plane validates dashboard sessions against PostgreSQL and enforces project membership. Management MCP authorization and revision-bound human approval govern future agent-assisted publication. See the [dashboard identity decision](docs/decisions/ADR-004-dashboard-identity.md).
+- **Invocation.** The execution plane checks token audience and scope, tenant ownership, and tool permission before dispatch.
+- **Credentials and egress.** Artifacts carry credential references. Runtime access resolves authorized references as needed and applies destination checks before outbound calls. Traces redact sensitive values.
+- **Compatibility.** MCP Inspector passed against the loopback proof. Live ChatGPT and OAuth verification still requires an authorized HTTPS endpoint and an identity-provider test tenant.
+
+## Detailed references
+
+- [System architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) and [MCP compatibility proof](docs/architecture/MCP_ARCHITECTURE.md)
+- [MVP tracker](docs/MVP_TRACKER.md) and [implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Repository architecture decision](docs/decisions/ADR-001-repository-architecture.md) and [MCP transport decision](docs/decisions/ADR-003-mcp-transport-proof.md)
+- [Complete product specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md)
+
+## Runtime contracts
+
+A versioned NodeSpec defines reusable operations, schemas, handles, and policies. Each NodeInstance stores graph-specific settings, bindings, and credential references. The compiler validates explicit edges and implicit variable dependencies and emits versioned CompiledNodes with indexed transfers and precompiled bindings. The runtime consumes that immutable artifact through versioned handlers and enforces live authorization, cancellation, quotas, and side-effect policies on invocation.
+
+Keep the control and execution processes independently runnable. Share browser-safe contracts through packages/contracts, declarative specifications through packages/node-specs, and trusted runtime extension interfaces through packages/node-sdk as the relevant slices land. Store deployment metadata and ownership in PostgreSQL. Design cache keys and invalidation around tenant, project, and artifact version, with revocation enforced on discovery and invocation. See the [requirements index](docs/REQUIREMENTS.md) and [technology stack](docs/TECH_STACK.md).

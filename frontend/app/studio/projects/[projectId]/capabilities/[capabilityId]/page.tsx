@@ -1,0 +1,64 @@
+import { ArrowLeft } from '@phosphor-icons/react/ssr';
+import Link from 'next/link';
+import { StudioChrome } from '../../../../chrome';
+import { listCapabilities, listProjects, readDraft } from '../../../../data';
+import { DraftEditor } from '../../../../editor/draft-editor';
+import { starterGraph } from '../../../../editor/model';
+import { StudioEntry } from '../../../../entry';
+
+export default async function CapabilityPage({
+  params,
+}: {
+  params: Promise<{ projectId: string; capabilityId: string }>;
+}) {
+  const { projectId, capabilityId } = await params;
+  const projects = await listProjects();
+  if (projects.status !== 'ready')
+    return <StudioEntry unavailable={projects.status !== 'signed-out'} />;
+  const project = projects.value.find(item => item.id === projectId);
+  const capabilities = project ? await listCapabilities(project.id) : undefined;
+  if (capabilities?.status === 'signed-out') return <StudioEntry />;
+  const capability =
+    capabilities?.status === 'ready'
+      ? capabilities.value.find(item => item.id === capabilityId)
+      : undefined;
+  const revision = capability?.headRevision ?? 0;
+  const draft =
+    capability && revision > 0 ? await readDraft(projectId, capability.id, revision) : undefined;
+  if (draft?.status === 'signed-out') return <StudioEntry />;
+  const projectHref = `/studio/projects/${encodeURIComponent(projectId)}`;
+
+  return (
+    <StudioChrome signedIn {...(project ? { projectName: project.name } : {})}>
+      <section className="py-8 sm:py-12">
+        <Link
+          href={project ? projectHref : '/studio'}
+          className="studio-meta mb-4 inline-flex items-center gap-2 text-muted hover:text-accent"
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> {project ? 'Back to project' : 'All projects'}
+        </Link>
+        {capability && (!draft || draft.status === 'ready') ? (
+          <DraftEditor
+            key={`${capability.id}:${revision}`}
+            projectId={projectId}
+            capability={capability}
+            initialGraph={draft?.value.graph ?? starterGraph(capability.id)}
+          />
+        ) : (
+          <div role="status">
+            <h1 className="text-3xl font-semibold tracking-tight">
+              {capability || capabilities?.status === 'unavailable'
+                ? 'Couldn’t load the draft'
+                : 'Capability unavailable'}
+            </h1>
+            {capability && (
+              <p className="mt-3 text-muted">
+                Reload the page to try fetching the saved revision again.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+    </StudioChrome>
+  );
+}

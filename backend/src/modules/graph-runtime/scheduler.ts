@@ -1,0 +1,246 @@
+import type {
+  ExecutionFailure,
+  ExecutionNodeState,
+  GraphArtifact,
+  GraphExecutionResult,
+} from '@orchera/contracts';
+import { executeNode, GraphExecutionError, validateArguments } from './handlers.ts';
+import type { NodeValues } from './handlers.ts';
+
+/** Server ceilings. Trusted callers may lower individual limits for an invocation. */
+export const executionLimits = Object.freeze({
+  maxNodes: 256,
+  maxConcurrency: 8,
+  maxDurationMs: 5_000,
+  maxNodeDurationMs: 2_000,
+  maxInputBytes: 64 * 1024,
+  maxOutputBytes: 64 * 1024,
+  maxNodeOutputBytes: 256 * 1024,
+});
+
+type ExecutionLimits = { -readonly [Key in keyof typeof executionLimits]: number };
+
+export interface ExecutionOptions {
+  readonly signal?: AbortSignal;
+  readonly limits?: Partial<ExecutionLimits>;
+  /** Trusted server handler dispatch. Draft definitions cannot supply handlers. */
+  readonly dispatch?: typeof executeNode;
+}
+
+function resolveLimits(overrides: ExecutionOptions['limits']): ExecutionLimits {
+  const limits: ExecutionLimits = { ...executionLimits };
+  for (const key of Object.keys(executionLimits) as (keyof ExecutionLimits)[]) {
+    const value = overrides?.[key];
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 1 || value > executionLimits[key]) {
+      throw new RangeError(`Invalid graph execution limit ${key}`);
+    }
+    limits[key] = value;
+  }
+  return limits;
+}
+
+function jsonBytes(value: NodeValues): number {
+  return Buffer.byteLength(JSON.stringify(value), 'utf8');
+}
+
+export async function executeGraphArtifact(
+  artifact: GraphArtifact,
+  args: unknown,
+  options: ExecutionOptions = {}
+): Promise<GraphExecutionResult> {
+  const limits = resolveLimits(options.limits);
+  const deadline = performance.now() + limits.maxDurationMs;
+  const failure = (
+    error: ExecutionFailure,
+    nodes: readonly ExecutionNodeState[] = []
+  ): GraphExecutionResult => ({ success: false, error, nodes });
+  if (options.signal?.aborted)
+    return failure({ code: 'CANCELLED', message: 'Execution cancelled' });
+  if (artifact.nodes.length > limits.maxNodes) {
+    return failure({ code: 'NODE_LIMIT', message: 'Graph exceeds the node limit' });
+  }
+  const { topology } = artifact;
+  const entry = artifact.nodes[topology.entryIndex];
+  const terminalIndex = topology.terminalIndices[0];
+  if (
+    artifact.schemaVersion !== 1 ||
+    topology.schemaVersion !== 1 ||
+    terminalIndex === undefined ||
+    topology.terminalIndices.length !== 1 ||
+    entry?.type !== 'tool-input' ||
+    artifact.nodes[terminalIndex]?.type !== 'tool-output'
+  ) {
+    return failure({
+      code: 'INVALID_ARTIFACT',
+      message: 'Graph artifact has an invalid entry or terminal',
+    });
+  }
+
+  let input: NodeValues;
+  try {
+    input = validateArguments(args, entry.config.schema);
+  } catch (error) {
+    return failure({
+      code: 'INVALID_ARGUMENTS',
+      message: error instanceof GraphExecutionError ? error.message : 'Invalid tool arguments',
+    });
+  }
+  if (jsonBytes(input) > limits.maxInputBytes) {
+    return failure({ code: 'INPUT_LIMIT', message: 'Tool arguments exceed the byte limit' });
+  }
+
+  const controller = new AbortController();
+  const dispatch = options.dispatch ?? executeNode;
+  const context = { arguments: input, signal: controller.signal };
+  const outputs: unknown[][] = [];
+  const remaining = [...topology.dependencyCounts];
+  const states: ExecutionNodeState['status'][] = artifact.nodes.map(() => 'pending');
+  const ready = [topology.entryIndex];
+  states[topology.entryIndex] = 'ready';
+
+  return new Promise(resolve => {
+    const timers = new Map<number, ReturnType<typeof setTimeout>>();
+    let cursor = 0;
+    let running = 0;
+    let completed = 0;
+    let settled = false;
+    let result: NodeValues = {};
+
+    function snapshot() {
+      return artifact.nodes.map((node, index) => ({ nodeId: node.id, status: states[index]! }));
+    }
+
+    function finish(error?: ExecutionFailure, failedIndex?: number) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(invocationTimer);
+      for (const timer of timers.values()) clearTimeout(timer);
+      options.signal?.removeEventListener('abort', cancel);
+      if (error) {
+        for (const [index, state] of states.entries()) {
+          if (index === failedIndex) states[index] = 'failed';
+          else if (state === 'running') states[index] = 'cancelled';
+          else if (state === 'pending' || state === 'ready') states[index] = 'skipped';
+        }
+        controller.abort(error);
+        resolve(failure(error, snapshot()));
+      } else {
+        resolve({ success: true, output: result, nodes: snapshot() });
+      }
+    }
+
+    function cancel() {
+      finish({ code: 'CANCELLED', message: 'Execution cancelled' });
+    }
+
+    function expire() {
+      finish({ code: 'DEADLINE_EXCEEDED', message: 'Execution deadline exceeded' });
+    }
+
+    function start(index: number) {
+      const node = artifact.nodes[index]!;
+      const nodeDeadline = performance.now() + limits.maxNodeDurationMs;
+      const expireNode = () =>
+        finish(
+          { code: 'DEADLINE_EXCEEDED', message: 'Node deadline exceeded', nodeId: node.id },
+          index
+        );
+      timers.set(index, setTimeout(expireNode, limits.maxNodeDurationMs));
+      states[index] = 'running';
+      running++;
+
+      void Promise.resolve()
+        .then(() => {
+          controller.signal.throwIfAborted();
+          const inputs = new Map<string, unknown>();
+          for (const transfer of artifact.transfers[index]!) {
+            const value =
+              transfer.kind === 'literal'
+                ? transfer.value
+                : outputs[transfer.nodeIndex]![transfer.sourceSlot];
+            const handle = artifact.inputHandles[index]![transfer.targetSlot]!;
+            if (value !== undefined) inputs.set(handle.id, value);
+          }
+          return dispatch(node, Object.fromEntries(inputs), context);
+        })
+        .then(output => {
+          if (settled) return;
+          if (performance.now() >= deadline) return expire();
+          if (performance.now() >= nodeDeadline) return expireNode();
+
+          const bytes = jsonBytes(output);
+          if (
+            bytes > limits.maxNodeOutputBytes ||
+            (index === terminalIndex && bytes > limits.maxOutputBytes)
+          ) {
+            return finish(
+              {
+                code: 'OUTPUT_LIMIT',
+                message: 'Node output exceeds the byte limit',
+                nodeId: node.id,
+              },
+              index
+            );
+          }
+          outputs[index] = artifact.outputHandles[index]!.map(handle =>
+            Object.hasOwn(output, handle.id) ? output[handle.id] : undefined
+          );
+          if (index === terminalIndex) result = output;
+          clearTimeout(timers.get(index));
+          timers.delete(index);
+          states[index] = 'completed';
+          completed++;
+          running--;
+          for (const dependent of topology.dependents[index]!) {
+            remaining[dependent] = remaining[dependent]! - 1;
+            if (remaining[dependent] === 0) {
+              states[dependent] = 'ready';
+              ready.push(dependent);
+            }
+          }
+          pump();
+        })
+        .catch((error: unknown) => {
+          finish(
+            {
+              code: 'NODE_FAILED',
+              message:
+                error instanceof GraphExecutionError ? error.message : 'Node execution failed',
+              nodeId: node.id,
+            },
+            index
+          );
+        });
+    }
+
+    function pump() {
+      if (settled) return;
+      if (performance.now() >= deadline) return expire();
+      if (completed === artifact.nodes.length) return finish();
+      while (running < limits.maxConcurrency && cursor < ready.length) {
+        start(ready[cursor++]!);
+      }
+      if (running === 0) {
+        finish({ code: 'INVALID_ARTIFACT', message: 'Graph dependencies cannot be scheduled' });
+      }
+    }
+
+    const invocationTimer = setTimeout(expire, Math.max(0, deadline - performance.now()));
+    options.signal?.addEventListener('abort', cancel, { once: true });
+    if (options.signal?.aborted) cancel();
+    else pump();
+  });
+}
+
+/** Compatibility wrapper for draft callers that consume the output or a thrown error. */
+export async function runDraftArtifact(
+  artifact: GraphArtifact,
+  args: unknown,
+  signal?: AbortSignal
+): Promise<NodeValues> {
+  const result = await executeGraphArtifact(artifact, args, signal ? { signal } : {});
+  if (result.success) return result.output;
+  signal?.throwIfAborted();
+  throw new GraphExecutionError(result.error.message);
+}

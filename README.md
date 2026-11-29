@@ -4,7 +4,7 @@
 
 Orchera brings tools from multiple MCP servers together. Its roadmap includes a visual editor for composing capabilities, managed MCP endpoints for serving them, and a management MCP server for authorized agents.
 
-[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
 ## Current status
 
@@ -27,7 +27,11 @@ The workspace includes a Next.js application, separate Fastify control and execu
 | `pnpm db:migrate`        | Run Prisma development migrations               |
 | `pnpm evidence:validate` | Validate evidence entry structure               |
 
-See the [architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), [implementation plan](docs/IMPLEMENTATION_PLAN.md) and [development evidence](CODEX_EVIDENCE.md).
+## Project references
+
+- [Product goals](docs/PRODUCT_GOALS.md), [requirements](docs/REQUIREMENTS.md), and [master specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md)
+- [Technology stack](docs/TECH_STACK.md), [architecture](architecture.md), and [security policy](SECURITY.md)
+- [Agent workflow](AGENTS.md), [MVP tracker](docs/MVP_TRACKER.md), and [development evidence](CODEX_EVIDENCE.md)
 
 ## License
 

@@ -1,0 +1,272 @@
+import { builtInNodeSpecs, handleConnectionIssue, nodeHandles } from '@orchera/contracts';
+import type {
+  BindingSource,
+  CompiledTransfer,
+  GraphArtifact,
+  NodeHandle,
+  NodeInstance,
+  NodeSpec,
+} from '@orchera/contracts';
+import { z } from 'zod';
+import { matchesHandleType } from '../../shared/graph-values.ts';
+import { compileTopology } from './topology.ts';
+
+const id = z.string().trim().min(1);
+const fieldName = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
+  .refine(name => !['__proto__', 'constructor', 'prototype'].includes(name));
+const objectSchema = z
+  .strictObject({
+    type: z.literal('object'),
+    properties: z.record(
+      fieldName,
+      z.strictObject({ type: z.enum(['string', 'number', 'integer', 'boolean']) })
+    ),
+    required: z.array(fieldName),
+    additionalProperties: z.literal(false),
+  })
+  .refine(
+    schema =>
+      new Set(schema.required).size === schema.required.length &&
+      schema.required.every(name => Object.hasOwn(schema.properties, name)),
+    'Required fields must be unique declared properties'
+  );
+
+function nodeSchema<T extends string, O extends string, C extends z.ZodType>(
+  spec: NodeSpec & { type: T; operation: O },
+  config: C
+) {
+  return {
+    id,
+    type: z.literal(spec.type),
+    specVersion: z.literal(spec.version),
+    operation: z.literal(spec.operation),
+    config,
+  };
+}
+
+const toolConfig = z.strictObject({ schema: objectSchema });
+export const graphSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  id,
+  revision: z.number().int().positive(),
+  positions: z
+    .record(
+      id,
+      z.strictObject({
+        x: z.number().min(-100_000).max(100_000),
+        y: z.number().min(-100_000).max(100_000),
+      })
+    )
+    .optional(),
+  nodes: z.array(
+    z.discriminatedUnion('type', [
+      z.strictObject(nodeSchema(builtInNodeSpecs['tool-input'], toolConfig)),
+      z.strictObject(nodeSchema(builtInNodeSpecs['tool-output'], toolConfig)),
+      z.strictObject(nodeSchema(builtInNodeSpecs.arithmetic, z.strictObject({}))),
+    ])
+  ),
+  bindings: z
+    .array(
+      z.strictObject({
+        id,
+        targetNodeId: id,
+        targetHandleId: id,
+        source: z.discriminatedUnion('kind', [
+          z.strictObject({
+            kind: z.literal('literal'),
+            value: z.union([z.string(), z.number(), z.boolean()]),
+          }),
+          z.strictObject({ kind: z.literal('tool-argument'), name: fieldName }),
+          z.strictObject({ kind: z.literal('upstream'), nodeId: id, handleId: id }),
+        ]),
+      })
+    )
+    .optional(),
+  edges: z.array(
+    z.strictObject({
+      id,
+      sourceNodeId: id,
+      sourceHandleId: id,
+      targetNodeId: id,
+      targetHandleId: id,
+    })
+  ),
+});
+
+export class GraphValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GraphValidationError';
+  }
+}
+
+interface HandleSlot {
+  readonly handle: NodeHandle;
+  readonly slot: number;
+}
+
+function indexHandles(handles: readonly NodeHandle[]): Map<string, HandleSlot> {
+  return new Map(handles.map((handle, slot) => [handle.id, { handle, slot }]));
+}
+
+type UnindexedTransfer = {
+  readonly targetSlot: number;
+} & (
+  | Extract<CompiledTransfer, { kind: 'literal' }>
+  | { readonly kind: 'output'; readonly nodeId: string; readonly sourceSlot: number }
+);
+
+export function compileGraph(value: unknown): GraphArtifact {
+  const parsed = graphSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new GraphValidationError(
+      parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')
+    );
+  }
+  const graph = parsed.data;
+  const nodes = new Map<string, NodeInstance>();
+  const inputHandles = new Map<string, Map<string, HandleSlot>>();
+  const outputHandles = new Map<string, Map<string, HandleSlot>>();
+  const entries: string[] = [];
+  const terminals: string[] = [];
+  for (const node of graph.nodes) {
+    if (nodes.has(node.id)) throw new GraphValidationError(`Duplicate node ID: ${node.id}`);
+    nodes.set(node.id, node);
+    const { inputs, outputs } = nodeHandles(node);
+    if (node.type === 'tool-input') entries.push(node.id);
+    if (node.type === 'tool-output') terminals.push(node.id);
+    inputHandles.set(node.id, indexHandles(inputs));
+    outputHandles.set(node.id, indexHandles(outputs));
+  }
+  if (entries.length !== 1 || terminals.length !== 1) {
+    throw new GraphValidationError('Expected exactly one Tool Input and one Tool Output');
+  }
+
+  const entryNodeId = entries[0]!;
+  const dependencies: { sourceNodeId: string; targetNodeId: string }[] = [];
+  const dependentNodes = new Set<string>();
+  const ids = new Set<string>();
+  const transfers = new Map<string, Map<number, UnindexedTransfer>>();
+
+  function connect(
+    connectionId: string,
+    targetNodeId: string,
+    targetHandleId: string,
+    source: BindingSource
+  ) {
+    if (ids.has(connectionId))
+      throw new GraphValidationError(`Duplicate connection ID: ${connectionId}`);
+    ids.add(connectionId);
+    const target = inputHandles.get(targetNodeId)?.get(targetHandleId);
+    if (!target)
+      throw new GraphValidationError(
+        `Connection ${connectionId} references unknown input handle ${targetNodeId}.${targetHandleId}`
+      );
+
+    let incoming = transfers.get(targetNodeId);
+    if (!incoming) {
+      incoming = new Map();
+      transfers.set(targetNodeId, incoming);
+    }
+    if (incoming.has(target.slot)) {
+      throw new GraphValidationError(
+        `Connection ${connectionId} gives ${targetNodeId}.${targetHandleId} multiple sources. This input accepts one source.`
+      );
+    }
+    if (source.kind === 'literal') {
+      if (!matchesHandleType(source.value, target.handle.type)) {
+        throw new GraphValidationError(
+          `Connection ${connectionId} requires a ${target.handle.type} literal`
+        );
+      }
+      incoming.set(target.slot, { kind: 'literal', value: source.value, targetSlot: target.slot });
+      return;
+    }
+
+    const sourceNodeId = source.kind === 'tool-argument' ? entryNodeId : source.nodeId;
+    const sourceHandleId =
+      source.kind === 'tool-argument' ? `argument:${source.name}` : source.handleId;
+    const output = outputHandles.get(sourceNodeId)?.get(sourceHandleId);
+    if (!output)
+      throw new GraphValidationError(
+        `Connection ${connectionId} references unknown output handle ${sourceNodeId}.${sourceHandleId}`
+      );
+    const issue = handleConnectionIssue(output.handle, target.handle);
+    if (issue === 'incompatible-type') {
+      throw new GraphValidationError(
+        `Connection ${connectionId} cannot connect ${output.handle.type} to ${target.handle.type}`
+      );
+    }
+    if (issue === 'optional-output') {
+      throw new GraphValidationError(
+        `Connection ${connectionId} connects an optional output to a required input`
+      );
+    }
+    incoming.set(target.slot, {
+      kind: 'output',
+      nodeId: sourceNodeId,
+      sourceSlot: output.slot,
+      targetSlot: target.slot,
+    });
+    dependencies.push({ sourceNodeId, targetNodeId });
+    dependentNodes.add(targetNodeId);
+  }
+
+  for (const edge of graph.edges) {
+    connect(edge.id, edge.targetNodeId, edge.targetHandleId, {
+      kind: 'upstream',
+      nodeId: edge.sourceNodeId,
+      handleId: edge.sourceHandleId,
+    });
+  }
+  for (const binding of graph.bindings ?? []) {
+    connect(binding.id, binding.targetNodeId, binding.targetHandleId, binding.source);
+  }
+  for (const [nodeId, handles] of inputHandles) {
+    const incoming = transfers.get(nodeId);
+    for (const { handle, slot } of handles.values()) {
+      if (handle.required && !incoming?.has(slot)) {
+        throw new GraphValidationError(`Node ${nodeId} is missing required input ${handle.id}`);
+      }
+    }
+    // Literal-only nodes still start after the invocation's entry node.
+    if (incoming?.size && !dependentNodes.has(nodeId)) {
+      dependencies.push({ sourceNodeId: entryNodeId, targetNodeId: nodeId });
+    }
+  }
+
+  const topology = compileTopology({
+    schemaVersion: 1,
+    nodeIds: [...nodes.keys()],
+    edges: dependencies,
+    entryNodeId,
+    terminalNodeIds: terminals,
+  });
+  const indices = new Map(topology.nodeIds.map((nodeId, index) => [nodeId, index]));
+  return {
+    schemaVersion: 1,
+    graphId: graph.id,
+    revision: graph.revision,
+    topology,
+    nodes: topology.nodeIds.map(nodeId => nodes.get(nodeId)!),
+    inputHandles: topology.nodeIds.map(nodeId =>
+      [...inputHandles.get(nodeId)!.values()].map(({ handle }) => handle)
+    ),
+    outputHandles: topology.nodeIds.map(nodeId =>
+      [...outputHandles.get(nodeId)!.values()].map(({ handle }) => handle)
+    ),
+    transfers: topology.nodeIds.map(nodeId =>
+      [...(transfers.get(nodeId)?.values() ?? [])].map((transfer): CompiledTransfer => {
+        if (transfer.kind === 'literal') return transfer;
+        return {
+          kind: 'output',
+          nodeIndex: indices.get(transfer.nodeId)!,
+          sourceSlot: transfer.sourceSlot,
+          targetSlot: transfer.targetSlot,
+        };
+      })
+    ),
+  };
+}

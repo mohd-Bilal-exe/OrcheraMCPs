@@ -12,6 +12,7 @@
     "dev:control": "pnpm --filter @orchera/backend dev:control",
     "dev:execution": "pnpm --filter @orchera/backend dev:execution",
     "dev": "pnpm run infra:up && concurrently --kill-others --names frontend,control,execution \"pnpm dev:frontend\" \"pnpm dev:control\" \"pnpm dev:execution\"",
+    "dev:all": "pnpm run infra:up && concurrently --kill-others --names frontend,control,execution,mcp-proof \"pnpm dev:frontend\" \"pnpm dev:control\" \"pnpm dev:execution\" \"pnpm dev:mcp-proof\"",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
     "test:integration": "vitest run backend/tests/integration",
     "lint": "eslint .",

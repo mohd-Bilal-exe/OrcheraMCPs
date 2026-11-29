@@ -1,0 +1,26 @@
+{
+  "name": "@orchera/backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:control": "node --watch --experimental-strip-types src/apps/control-plane/index.ts",
+    "dev:execution": "node --watch --experimental-strip-types src/apps/execution-plane/index.ts",
+    "start:control": "node dist/apps/control-plane/index.js",
+    "start:execution": "node dist/apps/execution-plane/index.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "prisma migrate dev"
+  },
+  "dependencies": {
+    "@orchera/contracts": "workspace:*",
+    "fastify": "5.12.6",
+    "ioredis": "5.10.0",
+    "pg": "8.20.0",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@types/pg": "8.18.0",
+    "prisma": "7.5.0"
+  }
+}

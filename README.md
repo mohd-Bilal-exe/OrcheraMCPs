@@ -1,6 +1,12 @@
 # Orchera
 
-Orchera is an MCP-native orchestration platform for aggregating existing tools, authoring capabilities visually, and serving deployed capabilities through managed MCP endpoints.
+**Open-source orchestration for the Model Context Protocol.**
+
+Orchera brings tools from multiple MCP servers together. Its roadmap includes a visual editor for composing capabilities, managed MCP endpoints for serving them, and a management MCP server for authorized agents.
+
+[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+
+## Current status
 
 Phase 0 provides the workspace, a Next.js application, separate Fastify liveness services, and local development infrastructure. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
 
@@ -21,3 +27,9 @@ Phase 0 provides the workspace, a Next.js application, separate Fastify liveness
 | `pnpm evidence:validate` | Validate evidence entry structure               |
 
 See the [architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), [implementation plan](docs/IMPLEMENTATION_PLAN.md) and [development evidence](CODEX_EVIDENCE.md).
+
+## License
+
+Orchera's original code is licensed under [GNU AGPL v3.0 only](LICENSE). If you modify Orchera and users interact with that version over a network, section 13 requires you to offer those users the corresponding source. Third-party dependencies retain their own licenses.
+
+Use [private vulnerability reporting](SECURITY.md) for security issues.

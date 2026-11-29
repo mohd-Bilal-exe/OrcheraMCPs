@@ -196,3 +196,73 @@ No publication steps remain for the initial Phase 0 commit.
 ### Evidence references
 
 Repository metadata returned by GitHub and local Git status.
+
+## CODEX-0003 — Public release and MCP compatibility proof
+
+Date: 2026-11-29
+Status: In progress
+Agent/tool: Codex
+Git branch: main
+Starting commit: a61e443651a9447a91af37d3c964ed3006b28830
+Resulting commit: Pending
+
+### User prompt
+
+> make the repo public, with code steaking preventions like apt licensing, cover readme etc
+>
+> then proccceed with next phases
+
+Prompt fidelity: Exact
+
+### User intent
+
+Publish the GitHub repository with appropriate open-source protections and continue the phased implementation.
+
+### Initial repository state
+
+Private GitHub repository with a clean Phase 0 checkout on main.
+
+### Context consulted
+
+Repository instructions, prior evidence, Phase 0 status and upstream licensing, GitHub and MCP documentation.
+
+### Implementation approach
+
+Apply licensing and contributor documentation, review publication scope, switch repository visibility and implement the isolated MCP transport proof.
+
+### Decisions
+
+| Decision                 | Origin | Rationale                                                                                       |
+| ------------------------ | ------ | ----------------------------------------------------------------------------------------------- |
+| AGPL-3.0-only            | Agent  | Strong copyleft with a corresponding-source requirement for certain modified hosted deployments |
+| Public GitHub repository | User   | Publish the project with its license and documentation                                          |
+
+### Changes made
+
+Added licensing, contributor and vulnerability reporting documentation and updated the README.
+
+### Verification
+
+| Command or check | Result | Evidence                                      |
+| ---------------- | ------ | --------------------------------------------- |
+| License source   | Passed | Downloaded canonical GNU AGPL v3 license text |
+
+### Issues encountered
+
+No publication issue recorded yet.
+
+### Corrections and iterations
+
+Phase verification is ongoing.
+
+### Outcome
+
+Public release and Phase 1 verification are in progress.
+
+### Next steps
+
+Verify repository visibility, enable available GitHub protections and complete the MCP compatibility proof.
+
+### Evidence references
+
+README, LICENSE, ADR-002 and the release verification results.

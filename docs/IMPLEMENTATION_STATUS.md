@@ -12,4 +12,4 @@ As of 2026-11-29, Phase 0 source and tooling are in place. Local PostgreSQL and 
 | Dependencies   | The production advisory audit reported no known vulnerabilities after patching Fastify and Zod. ESLint 9 emitted a deprecation notice. |
 | CI             | Workflow configured. Remote execution remains unverified.                                                                              |
 
-Phase 1 starts with a synthetic MCP tool and Inspector verification. ChatGPT and OAuth verification remain separate checkpoints. The full [implementation plan](IMPLEMENTATION_PLAN.md) covers later phases. The repository license is pending selection by the owner.
+Phase 1 starts with a synthetic MCP tool and Inspector verification. ChatGPT and OAuth verification remain separate checkpoints. The full [implementation plan](IMPLEMENTATION_PLAN.md) covers later phases. Orchera is licensed under AGPL-3.0-only.

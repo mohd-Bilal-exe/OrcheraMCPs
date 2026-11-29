@@ -20,7 +20,8 @@
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
     "db:migrate": "pnpm --filter @orchera/backend db:migrate",
-    "evidence:validate": "node scripts/validate-evidence.mjs"
+    "evidence:validate": "node scripts/validate-evidence.mjs",
+    "dev:mcp-proof": "pnpm --filter @orchera/backend dev:mcp-proof"
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",

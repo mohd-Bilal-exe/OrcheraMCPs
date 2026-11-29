@@ -8,7 +8,7 @@ Orchera brings tools from multiple MCP servers together. Its roadmap includes a 
 
 ## Current status
 
-Phase 0 provides the workspace, a Next.js application, separate Fastify liveness services, and local development infrastructure. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
+The workspace includes a Next.js application, separate Fastify control and execution processes, local PostgreSQL and Redis configuration, a [loopback MCP echo proof](docs/architecture/MCP_ARCHITECTURE.md), and initial graph topology compilation. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
 
 | Command                  | Purpose                                         |
 | ------------------------ | ----------------------------------------------- |
@@ -16,6 +16,7 @@ Phase 0 provides the workspace, a Next.js application, separate Fastify liveness
 | `pnpm dev:frontend`      | Start the frontend                              |
 | `pnpm dev:control`       | Start the control plane                         |
 | `pnpm dev:execution`     | Start the execution plane                       |
+| `pnpm dev:mcp-proof`     | Start the isolated MCP echo server              |
 | `pnpm dev`               | Start local infrastructure and all applications |
 | `pnpm test`              | Run unit and HTTP injection tests               |
 | `pnpm test:integration`  | Verify live PostgreSQL and Redis connections    |

@@ -200,11 +200,11 @@ Repository metadata returned by GitHub and local Git status.
 ## CODEX-0003 — Public release and MCP compatibility proof
 
 Date: 2026-11-29
-Status: In progress
+Status: Partial
 Agent/tool: Codex
 Git branch: main
 Starting commit: a61e443651a9447a91af37d3c964ed3006b28830
-Resulting commit: Pending
+Resulting commit: ea55bba (public release preparation). The Phase 1 and 2 code is in the commit containing this updated entry.
 
 ### User prompt
 
@@ -228,41 +228,50 @@ Repository instructions, prior evidence, Phase 0 status and upstream licensing, 
 
 ### Implementation approach
 
-Apply licensing and contributor documentation, review publication scope, switch repository visibility and implement the isolated MCP transport proof.
+Publish the licensed Phase 0 tree first, then verify a standalone official SDK MCP proof and build the first graph topology compiler component.
 
 ### Decisions
 
-| Decision                 | Origin | Rationale                                                                                       |
-| ------------------------ | ------ | ----------------------------------------------------------------------------------------------- |
-| AGPL-3.0-only            | Agent  | Strong copyleft with a corresponding-source requirement for certain modified hosted deployments |
-| Public GitHub repository | User   | Publish the project with its license and documentation                                          |
+| Decision                                            | Origin | Rationale                                                                                    |
+| --------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------- |
+| Public GitHub repository                            | User   | Publish the project and its license                                                          |
+| AGPL-3.0-only                                       | Agent  | Corresponding-source obligations for modified software offered as a network service          |
+| Official MCP SDK v2 and standalone loopback process | Agent  | Exercise current and legacy MCP clients while isolating synthetic tool traffic               |
+| Compile topology before implementing execution      | Agent  | Establish stable indices, dependency counts and terminal validation for the future scheduler |
 
 ### Changes made
 
-Added licensing, contributor and vulnerability reporting documentation and updated the README.
+Published the repository with GNU AGPL, a README front section, contributing and security guidance. Enabled secret scanning, push protection, and private vulnerability reporting. Added a bounded Streamable HTTP echo proof, compatibility tests, an OAuth provider evaluation, versioned graph topology contracts, a Kahn-based compiler, and compiler tests. Corrected the CI package manager bootstrap order.
 
 ### Verification
 
-| Command or check | Result | Evidence                                      |
-| ---------------- | ------ | --------------------------------------------- |
-| License source   | Passed | Downloaded canonical GNU AGPL v3 license text |
+| Command or check                     | Result  | Evidence                                                                            |
+| ------------------------------------ | ------- | ----------------------------------------------------------------------------------- |
+| GitHub anonymous repository metadata | Passed  | Visibility public, main default, AGPL recognized                                    |
+| GitHub security settings             | Passed  | Secret scanning and push protection enabled, private reporting enabled              |
+| Tracked-history review               | Passed  | No matches for checked credential token patterns or tracked local environment files |
+| MCP Inspector 2.17.0                 | Passed  | Listed echo and called it with hello using Node 24.22.1                             |
+| pnpm test                            | Passed  | 12 tests including modern and legacy MCP and graph validation                       |
+| pnpm typecheck and pnpm build        | Passed  | All workspace packages                                                              |
+| pnpm audit --prod                    | Passed  | No known vulnerabilities after patching transitive dependencies                     |
+| ChatGPT and live OAuth               | Not run | No authorized HTTPS endpoint or provider test tenant available                      |
 
 ### Issues encountered
 
-No publication issue recorded yet.
+The first GitHub Actions runs failed during Node setup because pnpm was unavailable to automatic cache setup. The SDK dependency resolution initially selected Hono and Node adapter versions with advisories. The installed Node 24.18.0 was below Inspector's supported 24.x version.
 
 ### Corrections and iterations
 
-Phase verification is ongoing.
+Disabled automatic package-manager caching during Node setup and explicitly installed the declared pnpm version. Pinned patched Hono versions within the SDK adapter's published range. Used Node 24.22.1 for the two Inspector calls. Corrected the Node request type adaptation and used the SDK client negotiation options to exercise both protocol eras.
 
 ### Outcome
 
-Public release and Phase 1 verification are in progress.
+The repository is public and the local MCP compatibility proof passes. The topology compiler is available as a library. ChatGPT and OAuth verification, NodeSpecs, bindings, graph runtime and later phases remain open.
 
 ### Next steps
 
-Verify repository visibility, enable available GitHub protections and complete the MCP compatibility proof.
+Validate a test identity provider and ChatGPT connectivity with an authorized HTTPS proof endpoint. Continue Phase 2 with NodeSpecs, validated handle transfers, variable bindings and the bounded execution scheduler.
 
 ### Evidence references
 
-README, LICENSE, ADR-002 and the release verification results.
+LICENSE, ADR-002, ADR-003, MCP architecture, backend proof tests and graph topology tests.

@@ -10,9 +10,12 @@
     "start:execution": "node dist/apps/execution-plane/index.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "db:migrate": "prisma migrate dev"
+    "db:migrate": "prisma migrate dev",
+    "dev:mcp-proof": "node --watch src/apps/mcp-proof/index.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@orchera/contracts": "workspace:*",
     "fastify": "5.12.6",
     "ioredis": "5.10.0",
@@ -20,6 +23,7 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
     "@types/pg": "8.18.0",
     "prisma": "7.5.0"
   }

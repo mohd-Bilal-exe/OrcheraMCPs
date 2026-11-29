@@ -20,7 +20,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - uses: pnpm/action-setup@v4
+          package-manager-cache: false
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - run: pnpm install --frozen-lockfile
       - run: pnpm evidence:validate
       - run: pnpm format:check

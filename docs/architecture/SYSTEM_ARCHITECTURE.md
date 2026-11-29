@@ -1,14 +1,16 @@
 # System architecture
 
-Phase 0 has one Next.js application, two independently runnable Fastify processes, a browser-safe liveness contract and local PostgreSQL and Redis definitions. The Fastify processes currently expose only loopback liveness routes. Neither process connects to the infrastructure as part of liveness.
+The workspace has one Next.js application, two independently runnable Fastify processes, and local PostgreSQL and Redis definitions. The Fastify processes expose loopback liveness routes. Neither process connects to the infrastructure as part of liveness. The MCP proof is a separate loopback HTTP process. The topology compiler is currently a library with tests.
 
 ```mermaid
 flowchart LR
   Developer --> Frontend[Next.js app]
   Developer --> Control[Fastify control plane]
   Developer --> Execution[Fastify execution plane]
+  Developer --> Proof[Standalone MCP echo proof]
   Control --> Contracts[Shared TypeScript contracts]
   Execution --> Contracts
+  Compiler[Graph topology compiler] --> Contracts
   Tests[Integration tests] --> PostgreSQL
   Tests --> Redis
 ```

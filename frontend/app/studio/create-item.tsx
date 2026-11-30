@@ -22,6 +22,7 @@ export function CreateItem({ projectId }: { projectId?: string }) {
     const fields = new FormData(form);
     const title = String(fields.get('title') ?? '').trim();
     const name = String(fields.get('name') ?? '').trim();
+    const pinId = String(fields.get('pinId') ?? '').trim();
     setError('');
     setCreated('');
     if (!title) {
@@ -36,7 +37,9 @@ export function CreateItem({ projectId }: { projectId?: string }) {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(projectId ? { title, name } : { name: title }),
+          body: JSON.stringify(
+            projectId ? { title, name, ...(pinId ? { pinId } : {}) } : { name: title }
+          ),
           signal: AbortSignal.timeout(10_000),
         }
       );
@@ -50,13 +53,19 @@ export function CreateItem({ projectId }: { projectId?: string }) {
         return;
       }
       if (response.status === 404 && projectId) {
-        setError('This project is no longer available.');
+        setError(
+          pinId
+            ? 'This tool pin is unavailable to your project owner account.'
+            : 'This project is no longer available.'
+        );
         return;
       }
       if (!response.ok) {
         setError(
           response.status === 400
-            ? 'Check the name and try again.'
+            ? pinId
+              ? 'Check the name and tool pin ID, then try again.'
+              : 'Check the name and try again.'
             : `Couldn’t create the ${noun}. Try again.`
         );
         return;
@@ -108,6 +117,21 @@ export function CreateItem({ projectId }: { projectId?: string }) {
               />
               <span id="tool-name-hint" className="text-xs text-muted">
                 Letters, numbers, underscores, and hyphens.
+              </span>
+            </label>
+          )}
+          {projectId && (
+            <label className="grid gap-2 text-sm">
+              External MCP tool pin ID (optional)
+              <input
+                className="studio-field font-mono"
+                name="pinId"
+                maxLength={36}
+                pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                aria-describedby="external-pin-hint"
+              />
+              <span id="external-pin-hint" className="text-xs text-muted">
+                Enter an approved pin from this project to create a direct re-export draft.
               </span>
             </label>
           )}

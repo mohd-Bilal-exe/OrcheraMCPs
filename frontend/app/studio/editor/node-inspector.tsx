@@ -1,9 +1,10 @@
 'use client';
 
-import { nodeHandles } from '@orchera/contracts';
+import { httpsMethods, nodeHandles, parseHttpsTarget } from '@orchera/contracts';
 import type {
   GraphBinding,
   GraphDefinition,
+  HttpsRequestConfig,
   LiteralValue,
   NodeHandle,
   NodeInstance,
@@ -11,11 +12,103 @@ import type {
 } from '@orchera/contracts';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { canConnect, graphEdges, nodeLabels, validLiteral } from './model';
-import type { DraftEdge } from './model';
+import { canAddNode, canConnect, graphEdges, nodeLabels, validLiteral } from './model';
+import type { DraftEdge, NodeCopy } from './model';
 
 const fieldTypes = ['number', 'integer', 'string', 'boolean'] as const;
 type Field = { name: string; type: (typeof fieldTypes)[number]; required: boolean };
+
+function HttpsRequestFields({
+  config,
+  apply,
+}: {
+  config: HttpsRequestConfig;
+  apply: (config: HttpsRequestConfig) => void;
+}) {
+  const [url, setUrl] = useState(config.url);
+  const [method, setMethod] = useState(config.method);
+  const [credentialId, setCredentialId] = useState(config.credentialId ?? '');
+  const [error, setError] = useState('');
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const destination = url.trim();
+    const credential = credentialId.trim();
+    if (!parseHttpsTarget(destination)) {
+      setError('Enter the approved HTTPS URL with a path and without a query or fragment.');
+      return;
+    }
+    if (
+      credential &&
+      !/^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(credential)
+    ) {
+      setError('Enter a valid project credential ID.');
+      return;
+    }
+    setError('');
+    apply({
+      url: destination,
+      method,
+      retry: 'never',
+      ...(credential ? { credentialId: credential } : {}),
+    });
+  }
+
+  return (
+    <form className="grid gap-3" onSubmit={submit}>
+      <label className="grid gap-1 text-xs text-muted">
+        Method
+        <select
+          className="studio-field"
+          value={method}
+          onChange={event => setMethod(event.target.value === 'POST' ? 'POST' : 'GET')}
+        >
+          {httpsMethods.map(value => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs text-muted">
+        Approved HTTPS URL
+        <input
+          className="studio-field font-mono"
+          type="url"
+          value={url}
+          required
+          maxLength={2048}
+          onChange={event => setUrl(event.target.value)}
+        />
+      </label>
+      <label className="grid gap-1 text-xs text-muted">
+        Project credential ID (optional)
+        <input
+          className="studio-field font-mono"
+          value={credentialId}
+          maxLength={36}
+          onChange={event => setCredentialId(event.target.value)}
+        />
+      </label>
+      {credentialId.trim() && (
+        <p className="text-xs text-muted">
+          A credentialed request exposes only the response status.
+        </p>
+      )}
+      {method === 'POST' && (
+        <p className="text-xs text-muted">
+          POST may change external data. Each run requires confirmation.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-error">
+          {error}
+        </p>
+      )}
+      <button className="studio-button justify-self-start" type="submit">
+        Apply request settings
+      </button>
+    </form>
+  );
+}
 
 function SchemaFields({
   schema,
@@ -148,7 +241,7 @@ function InputSource({
   clear: (handleId: string) => void;
   literal: (handleId: string, value: LiteralValue) => void;
 }) {
-  const candidates = graph.nodes.flatMap(source =>
+  const candidates = graph.nodes.flatMap((source, index) =>
     nodeHandles(source).outputs.flatMap(output => {
       const edge = {
         sourceNodeId: source.id,
@@ -157,7 +250,7 @@ function InputSource({
         targetHandleId: handle.id,
       };
       return canConnect(graph, edge)
-        ? [{ edge, title: `${nodeLabels[source.type]} · ${output.id}` }]
+        ? [{ edge, title: `${index + 1}. ${nodeLabels[source.type]} · ${output.id}` }]
         : [];
     })
   );
@@ -251,6 +344,8 @@ export function NodeInspector({
   select,
   update,
   remove,
+  copy,
+  duplicate,
   connect,
   clear,
   bind,
@@ -260,6 +355,8 @@ export function NodeInspector({
   select: (id: string) => void;
   update: (node: NodeInstance) => void;
   remove: (id: string) => void;
+  copy: (node: NodeCopy['node']) => void;
+  duplicate: (node: NodeCopy['node']) => void;
   connect: (edge: Omit<DraftEdge, 'id'>) => void;
   clear: (node: string, port: string) => void;
   bind: (binding: GraphBinding) => void;
@@ -290,12 +387,45 @@ export function NodeInspector({
               ))}
             </select>
           </label>
-          {selected.type !== 'arithmetic' && (
+          {(selected.type === 'tool-input' || selected.type === 'tool-output') && (
             <SchemaFields
               key={JSON.stringify(selected.config.schema)}
               schema={selected.config.schema}
               apply={schema => update({ ...selected, config: { schema } })}
             />
+          )}
+          {selected.type === 'https-request' && (
+            <HttpsRequestFields
+              key={JSON.stringify(selected.config)}
+              config={selected.config}
+              apply={config => update({ ...selected, config })}
+            />
+          )}
+          {selected.type === 'external-mcp' && (
+            <form
+              className="grid gap-3"
+              onSubmit={event => {
+                event.preventDefault();
+                const value = new FormData(event.currentTarget).get('pinId');
+                if (typeof value === 'string') update({ ...selected, config: { pinId: value } });
+              }}
+            >
+              <label className="grid gap-1 text-xs text-muted">
+                Project tool pin ID
+                <input
+                  key={selected.config.pinId}
+                  name="pinId"
+                  className="studio-field font-mono"
+                  defaultValue={selected.config.pinId}
+                  pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
+                  title="Use the UUID returned when the project's external MCP tool was pinned."
+                  required
+                />
+              </label>
+              <button className="studio-button justify-self-start" type="submit">
+                Apply tool pin
+              </button>
+            </form>
           )}
           {nodeHandles(selected).inputs.map(handle => (
             <InputSource
@@ -315,13 +445,30 @@ export function NodeInspector({
               }
             />
           ))}
-          <button
-            className="text-sm text-muted hover:text-error"
-            type="button"
-            onClick={() => remove(selected.id)}
-          >
-            Remove node
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {selected.type === 'arithmetic' && (
+              <>
+                <button className="studio-button" type="button" onClick={() => copy(selected)}>
+                  Copy node
+                </button>
+                <button
+                  className="studio-button"
+                  type="button"
+                  disabled={!canAddNode(graph, selected.type)}
+                  onClick={() => duplicate(selected)}
+                >
+                  Duplicate node
+                </button>
+              </>
+            )}
+            <button
+              className="studio-button hover:text-error"
+              type="button"
+              onClick={() => remove(selected.id)}
+            >
+              Remove node
+            </button>
+          </div>
         </div>
       )}
     </section>

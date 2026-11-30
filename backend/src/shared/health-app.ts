@@ -2,12 +2,14 @@ import Fastify, { LogController } from 'fastify';
 import type { HealthResponse, Plane } from '@orchera/contracts';
 
 export function buildHealthApp(plane: Plane, logger = false) {
-  // The control plane receives OIDC responses with authorization codes in the URL.
+  // OIDC callbacks and rejected MCP requests can contain credentials in query parameters.
   const app = Fastify({
     logger,
     logController: new LogController({
       disableRequestLogging: request =>
-        plane === 'control' && /^\/api\/auth(?:[/?]|$)/.test(request.url),
+        plane === 'control'
+          ? /^\/api\/auth(?:[/?]|$)/.test(request.url)
+          : /^\/mcp(?:[/?]|$)/.test(request.url),
     }),
   });
 

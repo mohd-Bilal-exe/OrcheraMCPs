@@ -48,7 +48,11 @@ function Blueprint() {
   );
 }
 
-export function StudioEntry({ unavailable = false }: { unavailable?: boolean }) {
+export function StudioEntry({
+  status = 'signed-out',
+}: {
+  status?: 'signed-out' | 'missing' | 'unavailable';
+}) {
   return (
     <StudioChrome>
       <section className="studio-enter grid min-w-0 gap-10 py-14 sm:py-20 md:min-h-[72dvh] md:grid-cols-[1fr_0.96fr] md:items-center lg:gap-20 lg:py-24">
@@ -64,10 +68,12 @@ export function StudioEntry({ unavailable = false }: { unavailable?: boolean }) 
             Create a project and organize the tools you author in Studio.
           </p>
           <div className="mt-8">
-            {unavailable ? (
+            {status !== 'signed-out' ? (
               <div role="status" className="border-l border-line pl-4">
                 <p className="mb-3 text-sm text-muted">
-                  Studio can’t reach dashboard authentication.
+                  {status === 'missing'
+                    ? 'Dashboard sign-in isn’t configured. Set up authentication on the control plane, then retry.'
+                    : 'Studio couldn’t connect to the control plane. Retry once it’s available.'}
                 </p>
                 <a className="studio-button" href="/studio">
                   <ArrowClockwise size={16} aria-hidden="true" /> Retry connection

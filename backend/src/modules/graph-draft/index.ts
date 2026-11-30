@@ -1,9 +1,42 @@
 import { compileGraph } from '../graph-compiler/index.ts';
-import { executeGraphArtifact, GraphExecutionError } from '../graph-runtime/index.ts';
+import { executeGraphArtifact, executeNode, GraphExecutionError } from '../graph-runtime/index.ts';
+import { executeHttpsRequest } from '../https-request/index.ts';
 
-export async function inspectGraphDraft(graph: unknown, args: unknown, signal?: AbortSignal) {
+interface DraftOutboundAccess {
+  https?: {
+    approvedTargets: ReadonlySet<string>;
+    resolveBearer: (id: string, destination: URL) => Promise<string | undefined>;
+  };
+  callExternal?: (pinId: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
+}
+
+export async function inspectGraphDraft(
+  graph: unknown,
+  args: unknown,
+  signal?: AbortSignal,
+  outbound?: DraftOutboundAccess
+) {
   signal?.throwIfAborted();
-  return executeGraphArtifact(compileGraph(graph), args, signal ? { signal } : {});
+  return executeGraphArtifact(compileGraph(graph), args, {
+    ...(signal ? { signal } : {}),
+    dispatch: async (node, inputs, context) => {
+      const { https, callExternal } = outbound ?? {};
+      if (node.type === 'https-request' && https) {
+        return executeHttpsRequest(
+          node.config,
+          inputs.body,
+          context.signal,
+          https.approvedTargets,
+          https.resolveBearer
+        );
+      }
+      if (node.type === 'external-mcp' && callExternal) {
+        const result = await callExternal(node.config.pinId, inputs.arguments, context.signal);
+        return { result: JSON.stringify(result) };
+      }
+      return executeNode(node, inputs, context);
+    },
+  });
 }
 
 export async function runGraphDraft(graph: unknown, args: unknown, signal?: AbortSignal) {

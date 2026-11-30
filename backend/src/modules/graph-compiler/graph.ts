@@ -1,4 +1,10 @@
-import { builtInNodeSpecs, handleConnectionIssue, nodeHandles } from '@orchera/contracts';
+import {
+  builtInNodeSpecs,
+  handleConnectionIssue,
+  httpsMethods,
+  nodeHandles,
+  parseHttpsTarget,
+} from '@orchera/contracts';
 import type {
   BindingSource,
   CompiledTransfer,
@@ -47,6 +53,14 @@ function nodeSchema<T extends string, O extends string, C extends z.ZodType>(
 }
 
 const toolConfig = z.strictObject({ schema: objectSchema });
+const httpsConfig = z.strictObject({
+  method: z.enum(httpsMethods),
+  url: z.string().refine(value => value === '' || parseHttpsTarget(value) !== undefined, {
+    message: 'Use a canonical HTTPS URL on port 443 with no query, fragment or user info',
+  }),
+  retry: z.literal('never'),
+  credentialId: z.uuid().optional(),
+});
 export const graphSchema = z.strictObject({
   schemaVersion: z.literal(1),
   id,
@@ -65,6 +79,13 @@ export const graphSchema = z.strictObject({
       z.strictObject(nodeSchema(builtInNodeSpecs['tool-input'], toolConfig)),
       z.strictObject(nodeSchema(builtInNodeSpecs['tool-output'], toolConfig)),
       z.strictObject(nodeSchema(builtInNodeSpecs.arithmetic, z.strictObject({}))),
+      z.strictObject(nodeSchema(builtInNodeSpecs['https-request'], httpsConfig)),
+      z.strictObject(
+        nodeSchema(
+          builtInNodeSpecs['external-mcp'],
+          z.strictObject({ pinId: z.union([z.literal(''), z.uuid()]) })
+        )
+      ),
     ])
   ),
   bindings: z
@@ -226,13 +247,21 @@ export function compileGraph(value: unknown): GraphArtifact {
   }
   for (const [nodeId, handles] of inputHandles) {
     const incoming = transfers.get(nodeId);
+    const node = nodes.get(nodeId)!;
+    const isHttps = node.type === 'https-request';
+    if (isHttps && !node.config.url) {
+      throw new GraphValidationError(`Node ${nodeId} needs an HTTPS destination`);
+    }
+    if (node.type === 'external-mcp' && !node.config.pinId) {
+      throw new GraphValidationError(`Node ${nodeId} needs an external MCP tool pin`);
+    }
     for (const { handle, slot } of handles.values()) {
       if (handle.required && !incoming?.has(slot)) {
         throw new GraphValidationError(`Node ${nodeId} is missing required input ${handle.id}`);
       }
     }
-    // Literal-only nodes still start after the invocation's entry node.
-    if (incoming?.size && !dependentNodes.has(nodeId)) {
+    // Literal-only and unbound HTTPS nodes start after the invocation's entry node.
+    if ((incoming?.size || isHttps) && !dependentNodes.has(nodeId)) {
       dependencies.push({ sourceNodeId: entryNodeId, targetNodeId: nodeId });
     }
   }

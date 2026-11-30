@@ -1,0 +1,231 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { generateKeyPair, SignJWT } from 'jose';
+import { expect, it, vi } from 'vitest';
+import { buildExecutionApp } from '../src/apps/execution-plane/app.ts';
+import {
+  createExecutionVerifier,
+  grantKey,
+  readExecutionConfig,
+} from '../src/apps/execution-plane/auth.ts';
+
+const project = '028dec92-6d83-4c33-9b9a-524534ffec75';
+const other = '2ef9b71f-ddbc-40af-8c4e-6af6c7aee0df';
+const capability = 'cd7300d1-cc8e-4d3f-bc30-c900901ae231';
+const origin = new URL('https://execution.example.test/');
+const issuer = 'https://issuer.example.test/';
+const endpoint = new URL('/mcp/projects/' + project, origin);
+const metadataPath = '/.well-known/oauth-protected-resource' + endpoint.pathname;
+const credentialId = '8be8f64e-47ea-447c-bbd6-931af1cdad76';
+
+it('protects MCP discovery and invocation with resource tokens, live membership, and tool grants', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const sign = (
+    options: {
+      aud?: string | string[];
+      subject?: string;
+      iss?: string;
+      tokenScope?: string;
+      exp?: string | number;
+      nbf?: string;
+    } = {}
+  ) => {
+    const jwt = new SignJWT({ scope: options.tokenScope ?? 'mcp:tools' })
+      .setProtectedHeader({ alg: 'RS256' })
+      .setAudience(options.aud ?? endpoint.href)
+      .setSubject(options.subject ?? 'granted-subject')
+      .setIssuer(options.iss ?? issuer)
+      .setExpirationTime(options.exp ?? '2m');
+    if (options.nbf) jwt.setNotBefore(options.nbf);
+    return jwt.sign(privateKey);
+  };
+  const snapshot = {
+    name: 'echo',
+    description: 'Pinned echo tool',
+    fingerprint: 'ab'.repeat(32),
+    inputSchema: {
+      type: 'object' as const,
+      properties: { message: { type: 'string' } },
+      required: ['message'],
+    },
+  };
+  const pin = { id: 'pin', url: 'https://upstream.example.test/mcp', snapshot, credentialId: null };
+  const active = {
+    id: 'active',
+    name: 'export_echo',
+    artifact: { schemaVersion: 1 as const, type: 'external-mcp' as const, revision: 1, pin },
+  };
+  const granted = vi.fn(
+    async (_project: string, _capabilities: readonly string[], name?: string) =>
+      name && name !== active.name ? [] : [active]
+  );
+  const resolveMember = vi.fn().mockResolvedValue({ id: 'verified-user', role: 'owner' });
+  const testPinned = vi.fn().mockResolvedValue({ text: ['synthetic echo'] });
+  const isTargetApproved = vi.fn().mockReturnValue(true);
+  const app = buildExecutionApp({
+    origin,
+    issuer,
+    grants: new Map([[grantKey(project, 'granted-subject'), [capability]]]),
+    verify: createExecutionVerifier(issuer, async () => publicKey),
+    deployments: { listGranted: granted, resolveProjectMember: resolveMember },
+    upstream: { isTargetApproved, testPinned },
+  });
+  try {
+    const metadata = await app.inject({ url: metadataPath, headers: { host: origin.host } });
+    expect(metadata.json()).toMatchObject({
+      resource: endpoint.href,
+      scopes_supported: ['mcp:tools'],
+    });
+    const send = (token?: string, path = endpoint.pathname, requestOrigin?: string) =>
+      app.inject({
+        method: 'POST',
+        url: path,
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+        headers: {
+          host: origin.host,
+          accept: 'application/json, text/event-stream',
+          ...(requestOrigin ? { origin: requestOrigin } : {}),
+          ...(token ? { authorization: 'Bearer ' + token } : {}),
+        },
+      });
+    const missing = await send();
+    expect(missing.statusCode).toBe(401);
+    expect(missing.headers['www-authenticate']).toContain(metadataPath);
+    for (const token of [
+      await sign({ aud: new URL('/mcp/projects/' + other, origin).href }),
+      await sign({ aud: [endpoint.href, origin.href] }),
+      await sign({ iss: 'https://wrong.example.test/' }),
+      await sign({ exp: 1 }),
+      await sign({ nbf: '1h' }),
+    ])
+      expect((await send(token)).statusCode).toBe(401);
+    const token = await sign();
+    expect((await send(token, '/mcp/projects/' + other)).statusCode).toBe(401);
+    expect((await send(token, endpoint.pathname, 'https://wrong.example.test')).statusCode).toBe(
+      403
+    );
+    expect((await send(await sign({ tokenScope: 'other:read' }))).statusCode).toBe(403);
+    expect((await send(await sign({ subject: 'ungranted' }))).statusCode).toBe(403);
+    expect(granted).not.toHaveBeenCalled();
+
+    for (const mode of ['legacy', { pin: '2026-07-28' }] as const) {
+      const client = new Client(
+        { name: 'execution-check', version: '1.0.0' },
+        { versionNegotiation: { mode } }
+      );
+      try {
+        await client.connect(
+          new StreamableHTTPClientTransport(endpoint, {
+            requestInit: { headers: { authorization: 'Bearer ' + token } },
+            fetch: async (url, init) => {
+              const headers = Object.fromEntries(new Headers(init?.headers));
+              const response = await app.inject({
+                method: init?.method as 'POST' | 'GET' | 'DELETE',
+                url: new URL(url).pathname,
+                headers: { ...headers, host: origin.host },
+                ...(typeof init?.body === 'string' ? { payload: init.body } : {}),
+              });
+              const outgoing = new Headers();
+              for (const [name, value] of Object.entries(response.headers)) {
+                if (typeof value === 'string') outgoing.set(name, value);
+              }
+              return new Response(response.body || null, {
+                status: response.statusCode,
+                headers: outgoing,
+              });
+            },
+          })
+        );
+        expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['export_echo']);
+        const denied = await client.callTool({ name: 'echo', arguments: { message: 'private' } });
+        expect(denied.isError).toBe(true);
+        const result = await client.callTool({
+          name: 'export_echo',
+          arguments: { message: 'test' },
+        });
+        expect(result.content).toEqual([{ type: 'text', text: 'synthetic echo' }]);
+      } finally {
+        await client.close();
+      }
+    }
+    expect(granted).toHaveBeenCalledWith(project, [capability], 'export_echo');
+    expect(testPinned).toHaveBeenCalledTimes(2);
+    expect(testPinned).toHaveBeenCalledWith(
+      'verified-user',
+      project,
+      pin,
+      { arguments: { message: 'test' }, confirm: true },
+      expect.any(AbortSignal)
+    );
+    isTargetApproved.mockReturnValue(false);
+    const revokedTarget = await send(token);
+    expect(revokedTarget.body).toContain('"tools":[]');
+    resolveMember.mockResolvedValue(undefined);
+    expect((await send(token)).statusCode).toBe(403);
+  } finally {
+    await app.close();
+  }
+});
+
+it('requires the live project vault credential before exposing a bearer-backed tool', async () => {
+  const pin = {
+    id: 'pin',
+    url: 'https://upstream.example.test/mcp',
+    credentialId,
+    snapshot: {
+      name: 'echo',
+      description: 'Pinned schema',
+      fingerprint: 'ab'.repeat(32),
+      inputSchema: { type: 'object' as const },
+    },
+  };
+  const tool = {
+    id: 'deployment',
+    name: 'export_echo',
+    artifact: { schemaVersion: 1 as const, type: 'external-mcp' as const, revision: 1, pin },
+  };
+  const resolveProjectMember = vi.fn().mockResolvedValue({ id: 'user', role: 'editor' });
+  const list = vi.fn().mockResolvedValue([{ id: credentialId, origin: new URL(pin.url).origin }]);
+  const testPinned = vi.fn().mockResolvedValue({ success: true });
+  const app = buildExecutionApp({
+    origin,
+    issuer,
+    grants: new Map([[grantKey(project, 'member'), [capability]]]),
+    verify: async () => ({ subject: 'member', hasScope: true }),
+    deployments: { resolveProjectMember, listGranted: async () => [tool] },
+    upstream: { isTargetApproved: () => true, testPinned },
+    vault: { list },
+  });
+  const post = (method: string, params?: object) =>
+    app.inject({
+      method: 'POST',
+      url: endpoint.pathname,
+      headers: {
+        host: origin.host,
+        authorization: 'Bearer synthetic',
+        accept: 'application/json, text/event-stream',
+      },
+      payload: { id: 1, jsonrpc: '2.0', method, params },
+    });
+  try {
+    expect((await post('tools/list')).body).toContain('"tools":[]');
+    expect((await post('tools/call', { name: 'export_echo', arguments: {} })).body).toContain(
+      '"isError":true'
+    );
+    expect(testPinned).not.toHaveBeenCalled();
+    resolveProjectMember.mockResolvedValue({ id: 'user', role: 'owner' });
+    expect((await post('tools/list')).body).toContain('"name":"export_echo"');
+    expect((await post('tools/call', { name: 'export_echo', arguments: {} })).body).toContain(
+      '"structuredContent":{"success":true}'
+    );
+    list.mockResolvedValue([]);
+    expect((await post('tools/list')).body).toContain('"tools":[]');
+    expect(testPinned).toHaveBeenCalledTimes(1);
+  } finally {
+    await app.close();
+  }
+});
+
+it('starts with liveness settings only unless an execution resource is explicitly configured', () => {
+  expect(readExecutionConfig({ DATABASE_URL: 'postgres://fixture' })).toBeUndefined();
+  expect(() => readExecutionConfig({ EXECUTION_MCP_ORIGIN: origin.origin })).toThrow();
+});

@@ -10,9 +10,55 @@ import type {
 export const nodeLabels = {
   'tool-input': 'Tool Input',
   arithmetic: 'Add numbers',
+  'https-request': 'HTTPS Request',
+  'external-mcp': 'External MCP Tool',
   'tool-output': 'Tool Output',
 };
 export type DraftEdge = GraphDefinition['edges'][number];
+export type NodeCopy = {
+  node: Extract<NodeInstance, { type: 'arithmetic' }>;
+  edges: DraftEdge[];
+  bindings: GraphBinding[];
+};
+
+export function canAddNode(graph: GraphDefinition, type: NodeInstance['type']) {
+  return (
+    graph.nodes.length < 256 &&
+    (type === 'arithmetic' ||
+      type === 'https-request' ||
+      type === 'external-mcp' ||
+      !graph.nodes.some(node => node.type === type))
+  );
+}
+
+export function copyNode(graph: GraphDefinition, node: NodeCopy['node']): NodeCopy {
+  return {
+    node,
+    edges: graph.edges.filter(edge => edge.targetNodeId === node.id),
+    bindings: (graph.bindings ?? []).filter(binding => binding.targetNodeId === node.id),
+  };
+}
+
+export function pasteNode(graph: GraphDefinition, copy: NodeCopy, id: string): GraphDefinition {
+  if (!canAddNode(graph, copy.node.type)) return graph;
+  const nodes = [...graph.nodes, { ...copy.node, id }];
+  const edges = copy.edges
+    .map((edge, index) => ({ ...edge, id: `${id}-edge-${index}`, targetNodeId: id }))
+    .filter(edge => portsMatch(nodes, edge));
+  const bindings = copy.bindings
+    .map((binding, index) => ({ ...binding, id: `${id}-binding-${index}`, targetNodeId: id }))
+    .filter(binding => {
+      if (binding.source.kind === 'literal') return true;
+      const edge = bindingEdge(binding, nodes);
+      return edge !== undefined && portsMatch(nodes, edge);
+    });
+  return {
+    ...graph,
+    nodes,
+    edges: [...graph.edges, ...edges],
+    bindings: [...(graph.bindings ?? []), ...bindings],
+  };
+}
 
 export function savedPosition(graph: GraphDefinition, nodeId: string) {
   return graph.positions && Object.hasOwn(graph.positions, nodeId)

@@ -22,6 +22,7 @@ export function StudioChrome({
           <div className="flex min-w-0 items-center gap-5 sm:gap-7">
             <Link
               href="/studio"
+              data-studio-navigation
               aria-label="Orchera Studio"
               className="flex shrink-0 items-center gap-2.5"
             >
@@ -34,7 +35,11 @@ export function StudioChrome({
               aria-label="Studio"
               className="hidden min-w-0 items-center gap-2 border-l border-line pl-4 min-[380px]:flex sm:pl-6"
             >
-              <Link href="/studio" className="studio-meta text-muted hover:text-foreground">
+              <Link
+                href="/studio"
+                data-studio-navigation
+                className="studio-meta text-muted hover:text-foreground"
+              >
                 Studio
               </Link>
               {projectName && (

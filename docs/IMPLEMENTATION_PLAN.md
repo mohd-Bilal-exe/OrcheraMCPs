@@ -25,4 +25,16 @@ Use the existing Next.js, Fastify, PostgreSQL and Prisma stack. The control plan
 3. **Authenticated routes.** Derive the actor from a verified, revocable session. Require authorization for each project, capability and revision read or write. Return 401 for absent or expired sessions, 404 for resources outside the actor's projects, 403 for a member who lacks the action permission, and 409 for stale revision writes. Reject unsafe browser mutations when origin or CSRF checks fail.
 4. **Dashboard handoff.** Use the [design language](../design.md) for the signed-in project list, project creation and capability list in MVP-06. Use semantic dark surfaces, visible borders, monospace metadata and one solid lime action per region. Show real loading, empty, and error states. Use compiler validation for draft feedback and add graph editing in the MVP-06 flow.
 
-The PostgreSQL integration tests cover atomic project creation, duplicate tool names, concurrent revision saves, revision history, session revocation, origin checks and tenant isolation. The control-plane entry point registers authenticated authoring when dashboard identity is configured. Live browser verification with an Auth0 dashboard client remains open.
+The PostgreSQL integration tests cover atomic project creation, duplicate tool names, concurrent revision saves, revision history, session revocation, origin checks and tenant isolation. The control-plane entry point registers authenticated authoring when dashboard identity is configured. Live browser verification with the dedicated Auth0 dashboard client passed for sign-in, protected authoring and sign-out.
+
+## MVP-07 bounded HTTPS
+
+The credential vault provides origin-bound bearer credentials. Studio can add GET and POST request nodes and test them in an owner-run saved revision. The control plane checks operator-approved method and URL pairs before executing, validates and pins IPv4 destinations, and applies the graph runtime's cancellation and time limits. Credentialed responses expose status only. Studio asks for confirmation on POST runs, and the graph runtime makes one attempt per request node. See [ADR-006](decisions/ADR-006-project-credential-vault.md) and [ADR-007](decisions/ADR-007-draft-https-egress.md).
+
+## MVP-08 external MCP
+
+The control plane discovers and tests approved tools with the official MCP client and supports optional project vault credentials. Owners can pin verified metadata and reference the pin from a draft graph or a graphless capability revision. Use the publication boundary to expose approved direct re-exports and verify an approved live upstream. See [ADR-008](decisions/ADR-008-external-mcp-discovery.md) and [ADR-009](decisions/ADR-009-direct-reexport-drafts.md).
+
+## MVP-09 and MVP-10 deployment path
+
+Publication stores a revision-bound approval, then uses it once to activate an immutable PostgreSQL artifact. Project owners can review, approve, activate, and roll back direct tools and deterministic graphs in Studio. The configured execution plane authorizes project resource tokens and uses active artifacts for discovery and invocation. Remaining work includes published graph connector authorization, artifact cache integration, and verification with live OAuth and an approved external tool. See [ADR-010](decisions/ADR-010-direct-tool-deployment-storage.md) and [ADR-011](decisions/ADR-011-project-mcp-resource-authorization.md).

@@ -8,12 +8,14 @@ enum ProjectRole {
 }
 
 model User {
-  id          String              @id @db.Uuid
-  issuer      String
-  subject     String
-  memberships ProjectMembership[]
-  revisions   CapabilityRevision[]
-  sessions    DashboardSession[]
+  id                    String                 @id @db.Uuid
+  issuer                String
+  subject               String
+  memberships           ProjectMembership[]
+  revisions             CapabilityRevision[]
+  sessions              DashboardSession[]
+  deploymentApprovals   DeploymentApproval[]
+  deploymentActivations DeploymentActivation[]
 
   @@unique([issuer, subject])
 }
@@ -38,10 +40,43 @@ model DashboardLogin {
 }
 
 model Project {
-  id           String              @id @db.Uuid
-  name         String
-  memberships  ProjectMembership[]
-  capabilities Capability[]
+  id                  String               @id @db.Uuid
+  name                String
+  memberships         ProjectMembership[]
+  capabilities        Capability[]
+  credentials         ProjectCredential[]
+  externalMcpToolPins ExternalMcpToolPin[]
+}
+
+model ExternalMcpToolPin {
+  projectId    String               @db.Uuid
+  id           String               @db.Uuid
+  url          String
+  fingerprint  String               @db.VarChar(64)
+  snapshot     Json
+  credentialId String?              @db.Uuid
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  project      Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  revisions    CapabilityRevision[]
+
+  @@id([projectId, id])
+  @@unique([projectId, fingerprint])
+}
+
+model ProjectCredential {
+  projectId  String  @db.Uuid
+  id         String  @db.Uuid
+  name       String
+  kind       String
+  origin     String
+  keyVersion String
+  nonce      Bytes
+  ciphertext Bytes
+  tag        Bytes
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@id([projectId, id])
+  @@unique([keyVersion, nonce])
 }
 
 model ProjectMembership {
@@ -70,15 +105,72 @@ model Capability {
 }
 
 model CapabilityRevision {
-  projectId      String     @db.Uuid
-  capabilityId   String     @db.Uuid
-  revision       Int
-  schemaVersion  Int
-  graph          Json
-  createdBy      String     @db.Uuid
-  createdAt      DateTime   @default(now())
-  capability     Capability @relation(fields: [projectId, capabilityId], references: [projectId, id], onDelete: Restrict)
-  author         User       @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  projectId           String               @db.Uuid
+  capabilityId        String               @db.Uuid
+  revision            Int
+  schemaVersion       Int
+  graph               Json?
+  externalMcpPinId    String?              @db.Uuid
+  createdBy           String               @db.Uuid
+  createdAt           DateTime             @default(now())
+  capability          Capability           @relation(fields: [projectId, capabilityId], references: [projectId, id], onDelete: Restrict)
+  author              User                 @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  externalMcpPin      ExternalMcpToolPin?  @relation(fields: [projectId, externalMcpPinId], references: [projectId, id], onDelete: Restrict)
+  deploymentApprovals DeploymentApproval[]
 
   @@id([projectId, capabilityId, revision])
+}
+
+model DeploymentApproval {
+  projectId    String               @db.Uuid
+  capabilityId String               @db.Uuid
+  id           String               @db.Uuid
+  revision     Int
+  name         String
+  approvedBy   String               @db.Uuid
+  approvedAt   DateTime             @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime             @db.Timestamptz(3)
+  source       CapabilityRevision   @relation(fields: [projectId, capabilityId, revision], references: [projectId, capabilityId, revision], onDelete: Restrict)
+  approver     User                 @relation(fields: [approvedBy], references: [id], onDelete: Restrict)
+  deployment   PublishedDeployment?
+
+  @@id([projectId, capabilityId, id])
+}
+
+model PublishedDeployment {
+  projectId    String                 @db.Uuid
+  capabilityId String                 @db.Uuid
+  id           String                 @db.Uuid
+  name         String
+  artifact     Json
+  publishedAt  DateTime               @default(now()) @db.Timestamptz(3)
+  approval     DeploymentApproval     @relation(fields: [projectId, capabilityId, id], references: [projectId, capabilityId, id], onDelete: Restrict)
+  active       ActiveDeployment[]
+  activations  DeploymentActivation[]
+
+  @@id([projectId, capabilityId, id])
+  @@unique([projectId, capabilityId, id, name])
+}
+
+model DeploymentActivation {
+  id           String              @id @db.Uuid
+  projectId    String              @db.Uuid
+  capabilityId String              @db.Uuid
+  deploymentId String              @db.Uuid
+  actorId      String              @db.Uuid
+  action       String
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  actor        User                @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  deployment   PublishedDeployment @relation(fields: [projectId, capabilityId, deploymentId], references: [projectId, capabilityId, id], onDelete: Restrict)
+}
+
+model ActiveDeployment {
+  projectId    String              @db.Uuid
+  capabilityId String              @db.Uuid
+  deploymentId String              @db.Uuid
+  name         String
+  deployment   PublishedDeployment @relation(fields: [projectId, capabilityId, deploymentId, name], references: [projectId, capabilityId, id, name], onDelete: Restrict)
+
+  @@id([projectId, capabilityId])
+  @@unique([projectId, name])
 }

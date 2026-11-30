@@ -78,5 +78,9 @@ export function executeNode(node: NodeInstance, inputs: NodeValues, context: Nod
       return add(node, inputs, context);
     case 'tool-output':
       return toolOutput(node, inputs, context);
+    case 'https-request':
+      throw new GraphExecutionError('HTTPS requests are disabled for this invocation');
+    case 'external-mcp':
+      throw new GraphExecutionError('External MCP calls are disabled for this invocation');
   }
 }

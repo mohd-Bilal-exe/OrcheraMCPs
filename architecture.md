@@ -8,7 +8,7 @@ Orchera is a TypeScript workspace for composing, aggregating, and publishing MCP
 | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `frontend/`                           | Next.js and Tailwind Studio for browsing and creating projects and capabilities                     |
 | `backend/src/apps/control-plane/`     | Loopback Fastify process with configurable OIDC dashboard sign-in and membership-scoped authoring   |
-| `backend/src/apps/execution-plane/`   | Independent Fastify process with a loopback liveness endpoint                                       |
+| `backend/src/apps/execution-plane/`   | Loopback Fastify process with liveness and opt-in protected project MCP for activated tools         |
 | `backend/src/apps/mcp-proof/`         | Isolated, loopback-only Streamable HTTP endpoint exposing a read-only echo tool                     |
 | `packages/contracts/`                 | Browser-safe liveness, graph and artifact contracts, and built-in NodeSpecs                         |
 | `backend/src/modules/graph-compiler/` | Validates node configuration, required handles and dependencies, then emits indexed graph artifacts |
@@ -36,15 +36,16 @@ flowchart LR
 ```
 
 1. **Author and test.** The control plane checks project membership, records a draft revision, and validates node settings and bindings. Studio and management MCP use the same authoring rules.
-2. **Compile and publish.** The compiler resolves the draft against versioned NodeSpecs and emits an execution artifact. Publication requires approval for the exact revision. An artifact can contain a compiled graph or a pinned mapping to a directly re-exported external tool.
-3. **Discover and invoke.** The execution plane verifies the caller's token and project and tool permissions before resolving the published artifact. The runtime validates arguments, executes within time and resource limits, and returns MCP-compatible results.
+2. **Compile and publish.** The compiler resolves graph drafts against versioned NodeSpecs. The publication API records owner approval for the exact draft revision and alias. It atomically activates an immutable compiled graph or pinned upstream mapping and appends an audit event in PostgreSQL. See the [deployment storage decision](docs/decisions/ADR-010-direct-tool-deployment-storage.md).
+3. **Discover and invoke.** The configured execution plane verifies a resource-specific token, current project membership and capability grants before resolving active artifacts. The bounded runtime executes deterministic graphs from their stored compilation. Direct re-exports recheck the approved upstream and tool pin before calling the external tool. See the [resource authorization decision](docs/decisions/ADR-011-project-mcp-resource-authorization.md).
 4. **Audit and roll back.** Deployment and invocation records identify the revision and tenant. Authorized operators can inspect redacted execution traces and restore a previous approved deployment.
 
 ## Security boundaries
 
 - **Authoring and approval.** The dashboard proxies auth and project requests to the control plane on one browser origin. The control plane validates dashboard sessions against PostgreSQL and enforces project membership. Management MCP authorization and revision-bound human approval govern future agent-assisted publication. See the [dashboard identity decision](docs/decisions/ADR-004-dashboard-identity.md).
 - **Invocation.** The execution plane checks token audience and scope, tenant ownership, and tool permission before dispatch.
-- **Credentials and egress.** Artifacts carry credential references. Runtime access resolves authorized references as needed and applies destination checks before outbound calls. Traces redact sensitive values.
+- **Credentials and egress.** The control plane stores origin-bound project credentials with authenticated encryption. Owners can run saved drafts with operator-approved HTTPS requests. Execution pins a validated public IPv4 address, applies the node deadline and omits credentialed response bodies from graph outputs. See the [credential vault decision](docs/decisions/ADR-006-project-credential-vault.md) and [draft egress decision](docs/decisions/ADR-007-draft-https-egress.md).
+- **External MCP tools.** Owners can discover approved upstream tools and use immutable schema pins in composed graph drafts or graphless re-export drafts. The control plane reuses checked HTTPS egress, checks the current tool schema, and resolves optional origin-bound bearer credentials from the project vault. Public exposure uses the deployment boundary. See the [external MCP decision](docs/decisions/ADR-008-external-mcp-discovery.md) and the [direct re-export decision](docs/decisions/ADR-009-direct-reexport-drafts.md).
 - **Compatibility.** MCP Inspector passed against the loopback proof. Live ChatGPT and OAuth verification still requires an authorized HTTPS endpoint and an identity-provider test tenant.
 
 ## Detailed references

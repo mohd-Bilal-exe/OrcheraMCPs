@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev:control": "node --watch --experimental-strip-types src/apps/control-plane/index.ts",
-    "dev:execution": "node --watch --experimental-strip-types src/apps/execution-plane/index.ts",
+    "dev:control": "node --env-file-if-exists=.env --watch --experimental-strip-types src/apps/control-plane/index.ts",
+    "dev:execution": "node --env-file-if-exists=.env --watch --experimental-strip-types src/apps/execution-plane/index.ts",
     "start:control": "node dist/apps/control-plane/index.js",
     "start:execution": "node dist/apps/execution-plane/index.js",
     "build": "tsc -p tsconfig.build.json",
@@ -14,6 +14,7 @@
     "dev:mcp-proof": "node --watch src/apps/mcp-proof/index.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@orchera/contracts": "workspace:*",
@@ -26,7 +27,6 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
     "@types/pg": "8.18.0",
     "prisma": "7.5.0"
   }

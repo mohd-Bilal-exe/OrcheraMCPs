@@ -25,6 +25,27 @@ export interface NodeSpec {
   readonly dynamicHandles?: 'input-schema-outputs' | 'output-schema-inputs';
 }
 
+export const httpsMethods = ['GET', 'POST'] as const;
+export interface HttpsRequestConfig {
+  readonly method: (typeof httpsMethods)[number];
+  readonly url: string;
+  readonly retry: 'never';
+  readonly credentialId?: string | undefined;
+}
+
+export function parseHttpsTarget(value: string) {
+  if (value.length > 2048) return;
+  const url = URL.parse(value);
+  if (
+    url?.protocol === 'https:' &&
+    !url.port &&
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/.test(url.hostname) &&
+    value === url.origin + url.pathname
+  ) {
+    return url;
+  }
+}
+
 export const builtInNodeSpecs = {
   'tool-input': {
     version: 1,
@@ -55,6 +76,25 @@ export const builtInNodeSpecs = {
     ],
     outputs: [{ id: 'sum', type: 'number', required: true }],
   },
+  'https-request': {
+    version: 1,
+    type: 'https-request',
+    operation: 'request',
+    name: 'HTTPS Request',
+    inputs: [{ id: 'body', type: 'string', required: true }],
+    outputs: [
+      { id: 'status', type: 'integer', required: true },
+      { id: 'body', type: 'string', required: true },
+    ],
+  },
+  'external-mcp': {
+    version: 1,
+    type: 'external-mcp',
+    operation: 'call',
+    name: 'External MCP Tool',
+    inputs: [{ id: 'arguments', type: 'object', required: true }],
+    outputs: [{ id: 'result', type: 'string', required: true }],
+  },
 } as const satisfies Record<string, NodeSpec>;
 
 export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
@@ -73,6 +113,16 @@ export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
       readonly operation: 'add';
       readonly config: Readonly<Record<string, never>>;
     }
+  | {
+      readonly type: 'https-request';
+      readonly operation: 'request';
+      readonly config: HttpsRequestConfig;
+    }
+  | {
+      readonly type: 'external-mcp';
+      readonly operation: 'call';
+      readonly config: { readonly pinId: string };
+    }
 );
 
 export function nodeHandles(node: NodeInstance): {
@@ -80,7 +130,16 @@ export function nodeHandles(node: NodeInstance): {
   outputs: readonly NodeHandle[];
 } {
   const spec = builtInNodeSpecs[node.type];
-  if (node.type === 'arithmetic') return spec;
+  if (node.type === 'arithmetic' || node.type === 'external-mcp') return spec;
+  if (node.type === 'https-request') {
+    const request = builtInNodeSpecs['https-request'];
+    return {
+      inputs: node.config.method === 'POST' ? request.inputs : [],
+      outputs: node.config.credentialId
+        ? request.outputs.filter(handle => handle.id === 'status')
+        : request.outputs,
+    };
+  }
   const isInput = node.type === 'tool-input';
   const schema = node.config.schema;
   const required = new Set(schema.required);
@@ -137,6 +196,10 @@ export interface GraphDefinition {
     readonly targetHandleId: string;
   }[];
 }
+
+export type CapabilityRevisionSource =
+  | { readonly graph: GraphDefinition; readonly externalMcpPinId: null }
+  | { readonly graph: null; readonly externalMcpPinId: string };
 
 export interface GraphArtifact {
   readonly schemaVersion: 1;

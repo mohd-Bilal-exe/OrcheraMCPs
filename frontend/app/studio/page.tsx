@@ -9,8 +9,7 @@ export const metadata: Metadata = { title: 'Studio Projects | Orchera' };
 
 export default async function StudioPage() {
   const projects = await listProjects();
-  if (projects.status !== 'ready')
-    return <StudioEntry unavailable={projects.status !== 'signed-out'} />;
+  if (projects.status !== 'ready') return <StudioEntry status={projects.status} />;
 
   return (
     <StudioChrome signedIn>

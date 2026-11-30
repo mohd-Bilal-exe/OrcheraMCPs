@@ -6,13 +6,19 @@ Run `pnpm dev` for infrastructure, frontend and both planes. The frontend defaul
 
 Run `pnpm dev:all` to also start the local MCP proof at http://127.0.0.1:3003/mcp. Press Ctrl+C to stop the application servers. PostgreSQL and Redis stay running in Docker.
 
-Export `DATABASE_URL` and `REDIS_URL` in the shell before `pnpm test:integration`. The local database uses user and database name `orchera` on port 5432, and Redis runs on port 6379. Percent-encode special characters in the database password when constructing the connection URL. Run `pnpm db:migrate` to apply the authoring and dashboard session migrations to a local development database. The authoring integration tests apply the migrations in disposable schemas and require permission to create schemas.
+Run `pnpm dev:local` to start or reuse all four local HTTP servers. If Docker is unavailable, the launcher starts the HTTP servers and reports that Compose was skipped.
+
+Run `pnpm dev:tunnel` with `cloudflared` installed to start the local stack and print temporary public HTTPS URLs for Studio, the control plane, the execution plane, and the synthetic MCP proof. Keep the launcher running to use the URLs. Ctrl+C closes the tunnels and stops any application servers the launcher started. PostgreSQL and Redis are reachable through the local application only. Cloudflare Quick Tunnels support the proof's HTTP requests and have no SSE support.
+
+For authenticated remote authoring, use a stable HTTPS Studio hostname configured as `DASHBOARD_ORIGIN` and register its exact `/api/auth/callback` URL in Auth0. Studio sends browser API requests through its same-origin Next.js rewrites. The temporary tunnel launcher leaves dashboard authentication settings as configured locally.
+
+Export `DATABASE_URL` and `REDIS_URL` in the shell before `pnpm test:integration`. The local database uses user and database name `orchera` on port 5432, and Redis runs on port 6379. Percent-encode special characters in the database password when constructing the connection URL. Run `pnpm db:migrate` to apply the database migrations to a local development database. The authoring integration tests apply the migrations in disposable schemas and require permission to create schemas.
 
 ## Dashboard authentication
 
 Configure a dedicated first-party Auth0 Regular Web Application with Authorization Code enabled, RS256 ID tokens, and `client_secret_basic` (Basic) token endpoint authentication. Enable the intended dashboard test connection and add the exact callback `http://127.0.0.1:3000/api/auth/callback` to Allowed Callback URLs. Use a distinct application for the ChatGPT MCP client. [Auth0 application settings](https://auth0.com/docs/get-started/applications/application-settings) · [Auth0 credential settings](https://auth0.com/docs/get-started/applications/credentials)
 
-Export the following in the control-plane process environment. Store the client secret in your local secret store or deployment secret manager.
+For local development, copy `backend/.env.example` to the Git-ignored `backend/.env` and fill in the settings below. `pnpm dev:control` and Prisma load this file. Production uses the control-plane process environment and its secret manager.
 
 | Variable                       | Value                                                                             |
 | ------------------------------ | --------------------------------------------------------------------------------- |
@@ -22,8 +28,74 @@ Export the following in the control-plane process environment. Store the client 
 | `DASHBOARD_OIDC_CLIENT_SECRET` | Dashboard application client secret                                               |
 | `DATABASE_URL`                 | PostgreSQL connection URL for the migrated control-plane database                 |
 
-Run the migrations, then start `pnpm dev:control` and `pnpm dev:frontend`. If you change `CONTROL_PORT`, set it for both processes. Open `http://127.0.0.1:3000/studio` and choose **Sign in to Studio**. Create or open a project, then add a capability by entering its display name and tool name. **Sign out** clears the local session. A subsequent project API request returns 401. With all dashboard variables unset, the control plane starts in health-only mode and Studio shows a connection error.
+Run the migrations, then start `pnpm dev:control` and `pnpm dev:frontend`. Restart the control plane after changing `backend/.env`. If you change `CONTROL_PORT`, set it for both processes. Open `http://127.0.0.1:3000/studio` and choose **Sign in to Studio**. Create or open a project, then add a capability by entering its display name and tool name. **Sign out** clears the local session. A subsequent project API request returns 401.
+
+If Studio says dashboard sign-in isn’t configured, check the four dashboard settings in `backend/.env` and restart the control plane. With all dashboard settings unset, the control plane serves its liveness endpoint and leaves the sign-in and project routes disabled.
+
+## Project credential vault
+
+Apply the database migrations before enabling the vault. Set `CREDENTIAL_VAULT_KEYS` to a JSON object from version labels to 64-character hexadecimal keys. Set `CREDENTIAL_VAULT_ACTIVE_KEY` to one label from that object, then restart the control plane. Generate each key with a cryptographically secure random generator. Keep local keys in `backend/.env`; inject independent production keys from a secret manager.
+
+Project owners manage credentials under `/api/projects/:projectId/credentials` through the dashboard origin. Use an active dashboard session and include that origin on mutations. The create request takes `kind` (`https-bearer`), `name`, a canonical HTTPS `origin` such as `https://api.example.com`, and `token`. Keep secrets in the token field. The API returns metadata, including the encryption key version.
+
+| Method | Path suffix             | Behavior                                      |
+| ------ | ----------------------- | --------------------------------------------- |
+| GET    | none                    | List credential metadata                      |
+| POST   | none                    | Create a credential                           |
+| POST   | `/:credentialId/rewrap` | Re-encrypt the credential with the active key |
+| DELETE | `/:credentialId`        | Revoke the stored credential                  |
+
+To rotate encryption, add a newly generated key to the keyring and make it available to every vault instance before switching the active version. Switch all instances to the new active version before rewrapping. Rewrap credentials while the old key is still available and verify each project's listed key versions. Retain old keys securely for any encrypted backups you still need to restore.
 
 ## Test a Studio draft
 
-Open a capability from its project. A new capability starts with an unsaved addition graph. Select a node on the canvas or in **Node settings** to edit its schema, change an input source or supply a constant. Choose **Save draft**, enter JSON values under **Test arguments**, and choose **Run saved draft**. For the starter graph, `{"left":4,"right":2}` returns `{"sum":6}`. If another author saves first, Studio keeps your changes and reports the revision conflict.
+Open a capability from its project. A new capability starts with an unsaved addition graph. Select a node on the canvas or in **Node settings** to edit its schema, change an input source or supply a constant. Studio saves after a pause in editing. Choose **Save draft** to save immediately or save the untouched starter. When Studio shows the draft as saved, enter JSON values under **Test arguments** and choose **Run saved draft**. For the starter graph, `{"left":4,"right":2}` returns `{"sum":6}`.
+
+Choose **Add node** to search the palette. Select an addition node and use **Duplicate node** to insert a copy, or **Copy node** and **Paste node** to reuse it later in the same draft editor. The copy retains compatible inputs. Connect its output into the graph before running the draft.
+
+### Run an HTTPS draft node
+
+Set `HTTPS_REQUEST_TARGETS` in `backend/.env` to a comma-separated list of exact method and URL pairs, then restart the control plane. For a read-only check, use `HTTPS_REQUEST_TARGETS="GET https://www.iana.org/domains/reserved"`. Use canonical HTTPS URLs on port 443 with a path and no query or fragment. Only project owners can run these drafts.
+
+Add **HTTPS Request** in Studio and apply the method and approved URL. Connect **status** to an integer Tool Output field or **body** to a string output field. The **body** output is available for unauthenticated requests. For bearer authentication, enter the credential ID from the vault metadata for that project and origin, and connect the **status** output. POST also requires a text **body** input and confirmation each time the saved revision runs. Orchera sends one attempt per request node. If a POST fails after dispatch, check the upstream result before running it again.
+
+If another author saves first, Studio pauses autosave and keeps your local changes. Download the unsaved graph, or choose **Load latest and keep a backup** to switch the editor to the latest revision. The backup is available for download until you leave the editor. After a connection failure, choose **Retry save** to resume saving.
+
+## Discover and test an external MCP tool
+
+Apply the migrations and set `EXTERNAL_MCP_TARGETS` in `backend/.env` to a JSON array of approved connections, then restart the control plane. Each entry has `projectId`, the exact `url` and a `tools` array of upstream tool names. Use a public HTTPS endpoint that supports stateless Streamable HTTP with JSON responses. Add an optional `credentialId` from the project's vault for bearer authentication at that origin.
+
+With an owner dashboard session and the dashboard origin header, send `POST /api/projects/:projectId/external-mcp/discover` with `{"url":"https://tools.example.com/mcp"}`. Then send `POST /api/projects/:projectId/external-mcp/test` with the same `url`, the returned tool `name` and `fingerprint`, the tool's `arguments` object, and `"confirm": true`. HTTP 409 means the tool metadata changed or the tool disappeared. Discover it again before testing. A failure after sending the tool call can leave external effects, so check the upstream result before submitting another test.
+
+To save the tool schema, send `POST /api/projects/:projectId/external-mcp/pins` with the discovered `url`, `name` and `fingerprint`. Read the saved snapshot with `GET /api/projects/:projectId/external-mcp/pins/:pinId` or test it with `POST /api/projects/:projectId/external-mcp/pins/:pinId/test` and a body containing `arguments` and `"confirm": true`. An authenticated upstream call returns a success flag.
+
+In Studio, add **External MCP Tool**, apply the returned pin ID and connect the Tool Input **arguments** object to the node's **arguments** input. Connect **result** to a string Tool Output field to receive the result as JSON text. Save the draft, run the saved revision, and confirm the listed outbound calls.
+
+### Create a direct re-export draft
+
+In the project's **New capability** form, enter a display name, a unique tool name, and the external MCP tool pin ID. Open the created capability, enter its test arguments as JSON, and choose **Test saved revision**. Confirm the outbound call in the browser.
+
+To replace the pin, send `POST /api/projects/:projectId/capabilities/:capabilityId/revisions/external` with the current `expectedRevision` and a verified `pinId` from the same project. The previous revision remains available for testing. The API returns HTTP 409 if the revision has moved.
+
+### Approve and activate a tool artifact
+
+Open a direct re-export draft or save a deterministic graph in Studio. In **Deployment**, verify the tool name and revision, choose **Approve revision**, then choose **Activate approved revision**. To restore an earlier deployment, choose it under **Previously published version**, click **Roll back**, and confirm the target. A draft edit in another session requires reviewing the new revision. An active version change requires refreshing deployment status. HTTPS and external MCP graph nodes are available for draft testing.
+
+Apply the deployment migration. Use an owner dashboard session and send the dashboard origin on writes. The base path is `/api/projects/:projectId/capabilities/:capabilityId/deployments`.
+
+| Request                 | Body and result                                                                                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET` base path         | Read the active deployment ID, draft and active revisions, eligible approval, and history. Pass `?before=` with the returned `nextCursor` to read older versions. |
+| `POST` to `/approvals`  | Submit the reviewed `revision` and public tool `name`. The response supplies an approval `id` and expiration.                                                     |
+| `POST` to the base path | Submit `approvalId` and `expectedDeploymentId` as the owner who approved the draft.                                                                               |
+| `POST` to `/rollback`   | Submit a previously published `deploymentId` for this capability and the current `expectedDeploymentId`.                                                          |
+
+HTTP 409 signals a stale active version or unavailable approval. Reload the active head and review the draft before retrying. These routes update deployment state. Public MCP access depends on the execution-plane OAuth path.
+
+### Enable the protected project MCP route
+
+Set `EXECUTION_MCP_ORIGIN` to the canonical HTTPS origin, `EXECUTION_OAUTH_ISSUER` to the exact issuer identifier, and `EXECUTION_OAUTH_JWKS_URL` to its trusted HTTPS key-set URL. Configure `DATABASE_URL` and the same `EXTERNAL_MCP_TARGETS` used to approve the upstream. The development launcher loads `backend/.env`. The listener stays on loopback, and any authorized HTTPS proxy must preserve the canonical Host header.
+
+Set `EXECUTION_MCP_GRANTS` to a JSON array of `projectId`, OAuth `subject`, and `capabilityIds` entries. The issuer and subject must identify a current project member. The authorization server must issue a signed RS256 access token with `mcp:tools` and a single audience of `https://<execution-host>/mcp/projects/<projectId>`. For bearer-backed upstreams, configure the vault keyring in the execution plane and grant a project owner.
+
+The endpoint advertises authorization metadata at `/.well-known/oauth-protected-resource/mcp/projects/<projectId>`. With no execution OAuth configuration, the process serves liveness only. Live OAuth and upstream verification remain part of the MVP acceptance checks.

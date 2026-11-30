@@ -1,4 +1,4 @@
-import type { GraphDefinition } from '@orchera/contracts';
+import type { CapabilityRevisionSource, DeploymentOverview } from '@orchera/contracts';
 import { headers } from 'next/headers';
 import { controlOrigin } from '../../control-origin';
 
@@ -17,6 +17,7 @@ export interface Capability {
 type Result<T> =
   | { status: 'ready'; value: T }
   | { status: 'signed-out' | 'missing' | 'unavailable' };
+export type DeploymentRead = Result<DeploymentOverview>;
 
 async function read<T>(path: string): Promise<Result<T>> {
   const requestHeaders = await headers();
@@ -44,7 +45,13 @@ export function listCapabilities(projectId: string) {
   return read<Capability[]>(`/api/projects/${encodeURIComponent(projectId)}/capabilities`);
 }
 export function readDraft(projectId: string, capabilityId: string, revision: number) {
-  return read<{ graph: GraphDefinition; revision: number }>(
+  return read<CapabilityRevisionSource & { revision: number }>(
     `/api/projects/${encodeURIComponent(projectId)}/capabilities/${encodeURIComponent(capabilityId)}/revisions/${revision}`
+  );
+}
+
+export function readDeployment(projectId: string, capabilityId: string): Promise<DeploymentRead> {
+  return read<DeploymentOverview>(
+    `/api/projects/${encodeURIComponent(projectId)}/capabilities/${encodeURIComponent(capabilityId)}/deployments`
   );
 }

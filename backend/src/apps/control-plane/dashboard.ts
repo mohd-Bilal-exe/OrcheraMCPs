@@ -2,12 +2,21 @@ import { parseCookie, stringifySetCookie } from 'cookie';
 import * as oidc from 'openid-client';
 import { Pool } from 'pg';
 import { AuthoringRepository } from '../../modules/authoring/index.ts';
+import { CredentialVault, readCredentialKeys } from '../../modules/credential-vault/index.ts';
+import type { CredentialKeys } from '../../modules/credential-vault/index.ts';
+import { DirectToolDeployments } from '../../modules/deployments/index.ts';
 import {
   DashboardSessions,
   loginLifetimeSeconds,
   sessionLifetimeSeconds,
 } from '../../modules/dashboard-auth/index.ts';
 import { buildControlApp } from './app.ts';
+import { readHttpsTargets } from '../../modules/https-request/index.ts';
+import {
+  ExternalMcp,
+  ExternalMcpPins,
+  readExternalMcpTargets,
+} from '../../modules/external-mcp/index.ts';
 
 const callbackPath = '/api/auth/callback';
 
@@ -17,6 +26,9 @@ interface DashboardConfig {
   readonly clientId: string;
   readonly clientSecret: string;
   readonly databaseUrl: string;
+  readonly credentialKeys?: CredentialKeys;
+  readonly httpsTargets?: ReadonlySet<string>;
+  readonly mcpTargets?: ReturnType<typeof readExternalMcpTargets>;
 }
 
 export function readDashboardConfig(env: NodeJS.ProcessEnv): DashboardConfig | undefined {
@@ -47,7 +59,17 @@ export function readDashboardConfig(env: NodeJS.ProcessEnv): DashboardConfig | u
   if (!provider || provider.protocol !== 'https:' || provider.href !== `${provider.origin}/`) {
     throw new Error('DASHBOARD_OIDC_ISSUER must be an HTTPS issuer origin');
   }
-  return { origin, issuer: provider, clientId, clientSecret, databaseUrl };
+  const credentialKeys = readCredentialKeys(env);
+  return {
+    origin,
+    issuer: provider,
+    clientId,
+    clientSecret,
+    databaseUrl,
+    httpsTargets: readHttpsTargets(env.HTTPS_REQUEST_TARGETS),
+    mcpTargets: readExternalMcpTargets(env.EXTERNAL_MCP_TARGETS),
+    ...(credentialKeys ? { credentialKeys } : {}),
+  };
 }
 
 export async function discoverDashboardProvider(settings: DashboardConfig) {
@@ -67,6 +89,9 @@ export async function discoverDashboardProvider(settings: DashboardConfig) {
 export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Configuration) {
   const pool = new Pool({ connectionString: settings.databaseUrl, connectionTimeoutMillis: 5000 });
   const repository = new AuthoringRepository(pool);
+  const vault = settings.credentialKeys
+    ? new CredentialVault(pool, settings.credentialKeys)
+    : undefined;
   const sessions = new DashboardSessions(pool);
   const secure = settings.origin.startsWith('https:');
   const sessionCookie = secure ? '__Host-orchera_session' : 'orchera_session';
@@ -77,8 +102,17 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
   const app = buildControlApp(
     {
       repository,
+      deployments: new DirectToolDeployments(pool),
       dashboardOrigin: settings.origin,
       resolveSession: header => sessions.resolveSession(parseCookie(header ?? '')[sessionCookie]),
+      ...(settings.httpsTargets ? { httpsTargets: settings.httpsTargets } : {}),
+      ...(settings.mcpTargets?.size
+        ? {
+            externalMcp: new ExternalMcp(settings.mcpTargets, vault),
+            externalMcpPins: new ExternalMcpPins(pool),
+          }
+        : {}),
+      ...(vault ? { credentialVault: vault } : {}),
     },
     true
   );

@@ -9,8 +9,7 @@ import { StudioEntry } from '../../entry';
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
   const projects = await listProjects();
-  if (projects.status !== 'ready')
-    return <StudioEntry unavailable={projects.status !== 'signed-out'} />;
+  if (projects.status !== 'ready') return <StudioEntry status={projects.status} />;
 
   const project = projects.value.find(item => item.id === projectId);
   const capabilities = project

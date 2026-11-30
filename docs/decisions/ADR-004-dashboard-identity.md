@@ -1,6 +1,6 @@
 # ADR-004 Dashboard identity and sessions
 
-Status: Accepted for MVP-04 implementation. Live Auth0 dashboard sign-in verification remains open.
+Status: Accepted and verified for MVP-04. Live Auth0 dashboard sign-in, protected authoring and Studio sign-out passed.
 
 Use a dedicated first-party Auth0 Regular Web Application for dashboard identity. Fastify owns the credential exchange and identifies the Orchera user by verified issuer and subject. Use `openid-client` for OIDC discovery, authorization-code exchange, PKCE S256, state, nonce and signed ID token validation. The `cookie` package parses and serializes HTTP cookies. Use a separate client for the inbound MCP OAuth proof. See the [Auth0 application settings](https://auth0.com/docs/get-started/applications/application-settings) and [openid-client example](https://github.com/panva/openid-client/blob/main/examples/oidc.diff).
 

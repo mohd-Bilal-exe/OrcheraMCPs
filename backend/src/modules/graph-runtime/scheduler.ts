@@ -5,7 +5,7 @@ import type {
   GraphExecutionResult,
 } from '@orchera/contracts';
 import { executeNode, GraphExecutionError, validateArguments } from './handlers.ts';
-import type { NodeValues } from './handlers.ts';
+import type { NodeExecutionContext, NodeValues } from './handlers.ts';
 
 /** Server ceilings. Trusted callers may lower individual limits for an invocation. */
 export const executionLimits = Object.freeze({
@@ -24,7 +24,11 @@ export interface ExecutionOptions {
   readonly signal?: AbortSignal;
   readonly limits?: Partial<ExecutionLimits>;
   /** Trusted server handler dispatch. Draft definitions cannot supply handlers. */
-  readonly dispatch?: typeof executeNode;
+  readonly dispatch?: (
+    node: GraphArtifact['nodes'][number],
+    inputs: NodeValues,
+    context: NodeExecutionContext
+  ) => NodeValues | Promise<NodeValues>;
 }
 
 function resolveLimits(overrides: ExecutionOptions['limits']): ExecutionLimits {

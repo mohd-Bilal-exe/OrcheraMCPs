@@ -9,21 +9,24 @@ const capabilityId = randomUUID();
 const url = `/api/projects/${projectId}/capabilities/${capabilityId}/revisions`;
 const headers = { cookie: 'session=valid', origin };
 
-function setup() {
+function setup(httpsTargets = new Set<string>()) {
   const repository = {
     archiveCapability: vi.fn(),
     createCapability: vi.fn(),
+    createExternalCapability: vi.fn(),
     createProject: vi.fn(),
     getProjectRole: vi.fn(),
     getRevision: vi.fn(),
     listCapabilities: vi.fn(),
     listProjects: vi.fn(),
     saveRevision: vi.fn(),
+    saveExternalRevision: vi.fn(),
     updateCapability: vi.fn(),
   };
   const app = buildControlApp({
     repository,
     dashboardOrigin: origin,
+    httpsTargets,
     resolveSession: async cookie => (cookie === headers.cookie ? { userId } : null),
   });
   cleanup.push(() => app.close());
@@ -33,6 +36,38 @@ function setup() {
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.all(cleanup.splice(0).map(close => close()));
+});
+
+it('requires owner access, POST confirmation and exact approval on each saved outbound revision', async () => {
+  const target = 'https://example.test/write';
+  const { app, repository } = setup(new Set([`POST ${target}`]));
+  const outbound = {
+    id: 'write',
+    type: 'https-request',
+    operation: 'request',
+    specVersion: 1,
+    config: { url: target, method: 'POST', retry: 'never' },
+  };
+  repository.getRevision.mockResolvedValue({
+    graph: { schemaVersion: 1, id: capabilityId, revision: 1, nodes: [outbound], edges: [] },
+  });
+  const run = (allowPost?: true) =>
+    app.inject({
+      method: 'POST',
+      url: url + '/1/run',
+      headers,
+      payload: { arguments: {}, allowPost },
+    });
+
+  repository.getProjectRole.mockResolvedValue('editor');
+  const denied = await run(true);
+  expect(denied.statusCode).toBe(403);
+  expect(denied.json()).toEqual({ error: 'PROJECT_OWNER_REQUIRED' });
+  repository.getProjectRole.mockResolvedValue('owner');
+  expect((await run()).json()).toMatchObject({ error: 'POST_CONFIRMATION_REQUIRED' });
+  expect((await run(true)).json()).toMatchObject({ error: 'INVALID_GRAPH' });
+  outbound.config.url += '/elsewhere';
+  expect((await run(true)).json()).toMatchObject({ error: 'HTTPS_TARGET_NOT_APPROVED' });
 });
 
 it('requires an active session and a matching origin for authoring mutations', async () => {

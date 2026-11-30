@@ -7,27 +7,35 @@ import type {
   GraphExecutionResult,
   NodeInstance,
 } from '@orchera/contracts';
-import {
-  ArrowCounterClockwise,
-  ArrowClockwise,
-  FloppyDisk,
-  Play,
-  Plus,
-} from '@phosphor-icons/react';
-import { useEffect, useReducer, useState } from 'react';
-import type { Capability } from '../data';
+import { ArrowCounterClockwise, ArrowClockwise, FloppyDisk, Play } from '@phosphor-icons/react';
+import { useReducer, useState } from 'react';
+import type { Capability, DeploymentRead } from '../data';
 import { DraftCanvas } from './canvas';
-import { canConnect, disconnect, nodeLabels, replaceNodes, toolSchema } from './model';
-import type { DraftEdge } from './model';
+import { DeploymentPanel } from './deployment-panel';
+import {
+  canAddNode,
+  canConnect,
+  copyNode,
+  disconnect,
+  nodeLabels,
+  pasteNode,
+  replaceNodes,
+  toolSchema,
+} from './model';
+import type { DraftEdge, NodeCopy } from './model';
 import { NodeInspector } from './node-inspector';
+import { NodePalette } from './node-palette';
+import { useDraftSave } from './use-draft-save';
 
 type History = { present: GraphDefinition; past: GraphDefinition[]; future: GraphDefinition[] };
 type Edit =
   | { kind: 'edit'; change: (graph: GraphDefinition) => GraphDefinition }
+  | { kind: 'load'; graph: GraphDefinition }
   | { kind: 'undo' | 'redo' };
 const emptyStates: readonly ExecutionNodeState[] = [];
 
 function historyReducer(state: History, action: Edit): History {
+  if (action.kind === 'load') return { present: action.graph, past: [], future: [] };
   if (action.kind === 'edit') {
     const present = action.change(state.present);
     return present === state.present
@@ -63,10 +71,12 @@ export function DraftEditor({
   projectId,
   capability,
   initialGraph,
+  deployment,
 }: {
   projectId: string;
   capability: Capability;
   initialGraph: GraphDefinition;
+  deployment?: DeploymentRead | undefined;
 }) {
   const [history, dispatch] = useReducer(historyReducer, {
     present: initialGraph,
@@ -74,32 +84,42 @@ export function DraftEditor({
     future: [],
   });
   const graph = history.present;
-  const [saved, setSaved] = useState<GraphDefinition | undefined>(
-    capability.headRevision ? initialGraph : undefined
-  );
-  const [revision, setRevision] = useState(capability.headRevision);
   const [selectedId, setSelectedId] = useState(initialGraph.nodes[0]?.id);
-  const [busy, setBusy] = useState<'saving' | 'running'>();
-  const [notice, setNotice] = useState('');
+  const [clipboard, setClipboard] = useState<NodeCopy>();
+  const [clipboardStatus, setClipboardStatus] = useState('');
+  const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
-  const [conflict, setConflict] = useState(false);
+  const [inspectorVersion, resetInspector] = useReducer(version => version + 1, 0);
   const [args, setArgs] = useState(() => initialArguments(initialGraph));
   const [run, setRun] = useState<{ revision: number; result: GraphExecutionResult }>();
-  const dirty = graph !== saved;
   const selected = graph.nodes.find(node => node.id === selectedId) ?? graph.nodes[0];
-  const endpoint = `/api/projects/${encodeURIComponent(projectId)}/capabilities/${encodeURIComponent(capability.id)}/revisions`;
-
-  useEffect(() => {
-    if (!dirty) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const { revision, dirty, state, endpoint, save, loadLatest, backup } = useDraftSave({
+    graph,
+    initialGraph,
+    capability,
+    projectId,
+    running,
+    replaceGraph(replacement) {
+      dispatch({ kind: 'load', graph: replacement });
+      setSelectedId(replacement.nodes[0]?.id);
+      setArgs(initialArguments(replacement));
+      setRun(undefined);
+      setError('');
+      resetInspector();
+    },
+  });
+  const saving = state.kind === 'saving';
+  const recovering = state.kind === 'loading';
+  const conflict = state.kind === 'conflict';
+  const busy = running || recovering;
+  const saveMessage =
+    'message' in state
+      ? state.message
+      : recovering
+        ? 'Loading the latest saved revision…'
+        : undefined;
 
   function edit(change: (value: GraphDefinition) => GraphDefinition) {
-    setNotice('');
     dispatch({ kind: 'edit', change });
   }
 
@@ -120,52 +140,58 @@ export function DraftEditor({
   }
 
   function add(type: NodeInstance['type']) {
+    if (busy || !canAddNode(graph, type)) return;
     const common = { id: crypto.randomUUID(), specVersion: 1 as const };
-    const node: NodeInstance =
-      type === 'arithmetic'
-        ? { ...common, type, operation: 'add', config: {} }
-        : type === 'tool-input'
-          ? { ...common, type, operation: 'arguments', config: { schema: toolSchema(['value']) } }
-          : { ...common, type, operation: 'result', config: { schema: toolSchema(['result']) } };
-    edit(current => ({ ...current, nodes: [...current.nodes, node] }));
+    const nodes = {
+      arithmetic: { ...common, type: 'arithmetic', operation: 'add', config: {} },
+      'tool-input': {
+        ...common,
+        type: 'tool-input',
+        operation: 'arguments',
+        config: { schema: toolSchema(['value']) },
+      },
+      'tool-output': {
+        ...common,
+        type: 'tool-output',
+        operation: 'result',
+        config: { schema: toolSchema(['result']) },
+      },
+      'https-request': {
+        ...common,
+        type: 'https-request',
+        operation: 'request',
+        config: { method: 'GET', url: '', retry: 'never' },
+      },
+      'external-mcp': {
+        ...common,
+        type: 'external-mcp',
+        operation: 'call',
+        config: { pinId: '' },
+      },
+    } satisfies Record<NodeInstance['type'], NodeInstance>;
+    const node = nodes[type];
+    edit(current =>
+      canAddNode(current, type) ? { ...current, nodes: [...current.nodes, node] } : current
+    );
     setSelectedId(node.id);
   }
 
-  async function save() {
-    setBusy('saving');
-    setError('');
-    setNotice('');
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ graph, expectedRevision: revision }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (response.status === 409) {
-        setConflict(true);
-        setError(
-          'A newer revision exists. Your changes are still here. Reload to open the latest revision.'
-        );
-        return;
-      }
-      if (response.status === 401) {
-        setError('Your session expired. Sign in again before saving.');
-        return;
-      }
-      if (!response.ok) {
-        setError('Couldn’t save the draft. Verify the graph and try again.');
-        return;
-      }
-      const result = (await response.json()) as { revision: number };
-      setSaved(graph);
-      setRevision(result.revision);
-      setNotice(`Saved revision ${result.revision}.`);
-    } catch {
-      setError('Couldn’t confirm the save. Check the latest revision before retrying.');
-    } finally {
-      setBusy(undefined);
-    }
+  function insertCopy(copy: NodeCopy) {
+    if (busy || !canAddNode(graph, copy.node.type)) return;
+    const id = crypto.randomUUID();
+    edit(current => pasteNode(current, copy, id));
+    setSelectedId(id);
+  }
+
+  function downloadGraph(snapshot: GraphDefinition) {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${capability.name}-unsaved.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function execute() {
@@ -182,12 +208,33 @@ export function DraftEditor({
       setError('Test arguments must be a JSON object.');
       return;
     }
-    setBusy('running');
+    const postTargets = graph.nodes.flatMap(node =>
+      node.type === 'https-request' && node.config.method === 'POST' ? [node.config.url] : []
+    );
+    const externalPins = graph.nodes.flatMap(node =>
+      node.type === 'external-mcp' ? [node.config.pinId] : []
+    );
+    const outboundCalls = [
+      ...postTargets.map(url => `POST ${url}`),
+      ...externalPins.map(id => `External MCP tool pin ${id}`),
+    ];
+    if (
+      outboundCalls.length &&
+      !window.confirm(
+        `Run revision ${revision} with these outbound calls? They may change external data.\n\n${outboundCalls.join('\n')}`
+      )
+    )
+      return;
+    setRunning(true);
     try {
       const response = await fetch(`${endpoint}/${revision}/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ arguments: input }),
+        body: JSON.stringify({
+          arguments: input,
+          ...(postTargets.length ? { allowPost: true } : {}),
+          ...(externalPins.length ? { allowExternalMcp: true } : {}),
+        }),
         signal: AbortSignal.timeout(10_000),
       });
       if (response.status === 422) {
@@ -199,6 +246,10 @@ export function DraftEditor({
         setError('Your session expired. Sign in again before running a draft.');
         return;
       }
+      if (response.status === 403) {
+        setError('A project owner must run drafts that contain outbound calls.');
+        return;
+      }
       if (!response.ok) {
         setError('Couldn’t run this revision. Try again.');
         return;
@@ -207,7 +258,7 @@ export function DraftEditor({
     } catch {
       setError('The draft run couldn’t be confirmed.');
     } finally {
-      setBusy(undefined);
+      setRunning(false);
     }
   }
 
@@ -224,25 +275,52 @@ export function DraftEditor({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="studio-meta text-muted" role="status">
-            {revision ? `Draft r${revision}` : 'New draft'}
-            {dirty ? ' · Unsaved' : ''}
+          <span className="studio-meta text-muted" role="status" aria-atomic="true">
+            {revision ? `Draft r${revision}` : 'New draft'} ·{' '}
+            {saving ? 'Saving' : dirty ? 'Unsaved' : 'Saved'}
           </span>
           <button
             className="studio-action"
             type="button"
             onClick={save}
-            disabled={Boolean(busy) || !dirty || conflict}
+            disabled={busy || saving || !dirty || conflict}
           >
             <FloppyDisk size={16} aria-hidden="true" />{' '}
-            {busy === 'saving' ? 'Saving…' : 'Save draft'}
+            {saving ? 'Saving…' : state.kind === 'error' ? 'Retry save' : 'Save draft'}
           </button>
         </div>
       </header>
-      {notice && (
-        <p role="status" className="mb-3 text-sm text-accent">
-          {notice}
-        </p>
+      {saveMessage && (
+        <div className="mb-3 space-y-3 border border-error/30 bg-panel p-3 text-sm">
+          <p role={recovering ? 'status' : 'alert'} className="text-error">
+            {saveMessage}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(conflict || recovering) && (
+              <button
+                type="button"
+                className="studio-button"
+                disabled={recovering}
+                onClick={loadLatest}
+              >
+                Load latest and keep a backup
+              </button>
+            )}
+            <button type="button" className="studio-button" onClick={() => downloadGraph(graph)}>
+              Download unsaved graph
+            </button>
+          </div>
+        </div>
+      )}
+      {backup && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 border border-line bg-panel p-3 text-sm">
+          <p role="status" className="text-muted">
+            The previous edits are backed up in this tab.
+          </p>
+          <button type="button" className="studio-button" onClick={() => downloadGraph(backup)}>
+            Download backup
+          </button>
+        </div>
       )}
       {error && (
         <p
@@ -255,26 +333,19 @@ export function DraftEditor({
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-4">
           <section className="min-w-0 border border-line bg-panel" aria-label="Graph editor">
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2 p-3">
+              <NodePalette graph={graph} busy={busy} add={add} />
               <div className="flex flex-wrap gap-2">
-                {(['tool-input', 'arithmetic', 'tool-output'] as const)
-                  .filter(
-                    type => type === 'arithmetic' || !graph.nodes.some(node => node.type === type)
-                  )
-                  .map(type => (
-                    <button
-                      key={type}
-                      type="button"
-                      className="studio-button"
-                      onClick={() => add(type)}
-                      disabled={Boolean(busy) || graph.nodes.length >= 256}
-                    >
-                      <Plus size={14} aria-hidden="true" />{' '}
-                      {type === 'arithmetic' ? 'Add arithmetic' : nodeLabels[type]}
-                    </button>
-                  ))}
-              </div>
-              <div className="flex gap-2">
+                <button
+                  className="studio-button"
+                  type="button"
+                  disabled={busy || !clipboard || !canAddNode(graph, 'arithmetic')}
+                  onClick={() => {
+                    if (clipboard) insertCopy(clipboard);
+                  }}
+                >
+                  Paste node
+                </button>
                 <button
                   className="studio-button"
                   type="button"
@@ -333,11 +404,10 @@ export function DraftEditor({
                   <button
                     className="studio-button"
                     type="button"
-                    disabled={Boolean(busy) || dirty || !revision}
+                    disabled={busy || saving || dirty || !revision || conflict}
                     onClick={execute}
                   >
-                    <Play size={16} aria-hidden="true" />{' '}
-                    {busy === 'running' ? 'Running…' : 'Run saved draft'}
+                    <Play size={16} aria-hidden="true" /> {running ? 'Running…' : 'Run saved draft'}
                   </button>
                   <button
                     className="studio-button"
@@ -379,7 +449,7 @@ export function DraftEditor({
                   </>
                 ) : (
                   <p className="mt-2 text-sm text-muted">
-                    {busy === 'running'
+                    {running
                       ? 'Running the saved revision…'
                       : 'Run a saved draft to inspect its output and node states.'}
                   </p>
@@ -388,8 +458,9 @@ export function DraftEditor({
             </div>
           </section>
         </div>
-        <fieldset disabled={Boolean(busy)} className="min-w-0">
+        <fieldset disabled={busy} className="min-w-0">
           <NodeInspector
+            key={inspectorVersion}
             graph={graph}
             selected={selected}
             select={setSelectedId}
@@ -409,12 +480,30 @@ export function DraftEditor({
                 )
               )
             }
+            copy={node => {
+              setClipboard(copyNode(graph, node));
+              setClipboardStatus(`${nodeLabels[node.type]} copied. Use Paste node on the canvas.`);
+            }}
+            duplicate={node => insertCopy(copyNode(graph, node))}
             connect={connect}
             clear={(node, port) => edit(current => disconnect(current, node, port))}
             bind={bind}
           />
+          <span className="sr-only" role="status">
+            {clipboardStatus}
+          </span>
         </fieldset>
       </div>
+      {revision > 0 && (
+        <DeploymentPanel
+          key={revision}
+          endpoint={endpoint.replace(/\/revisions$/, '/deployments')}
+          draftName={capability.name}
+          revision={revision}
+          initial={revision === capability.headRevision ? deployment : undefined}
+          draftBusy={dirty || saving || busy}
+        />
+      )}
     </div>
   );
 }

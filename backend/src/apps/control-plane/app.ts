@@ -1,6 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AuthoringRepository } from '../../modules/authoring/index.ts';
+import { credentialInputSchema } from '../../modules/credential-vault/index.ts';
+import type { CredentialVault } from '../../modules/credential-vault/index.ts';
+import type { DirectToolDeployments } from '../../modules/deployments/index.ts';
+import {
+  discoveryInput,
+  ExternalMcpError,
+  pinnedTestInput,
+  toolPinInput,
+  toolTestInput,
+} from '../../modules/external-mcp/index.ts';
+import type { ExternalMcp, ExternalMcpPins } from '../../modules/external-mcp/index.ts';
 import {
   graphSchema,
   GraphTopologyError,
@@ -14,15 +25,22 @@ interface AuthoringOptions {
     AuthoringRepository,
     | 'archiveCapability'
     | 'createCapability'
+    | 'createExternalCapability'
     | 'createProject'
     | 'getProjectRole'
     | 'getRevision'
     | 'listCapabilities'
     | 'listProjects'
     | 'saveRevision'
+    | 'saveExternalRevision'
     | 'updateCapability'
   >;
   readonly dashboardOrigin: string;
+  readonly credentialVault?: CredentialVault;
+  readonly httpsTargets?: ReadonlySet<string>;
+  readonly externalMcp?: ExternalMcp;
+  readonly externalMcpPins?: Pick<ExternalMcpPins, 'save' | 'get' | 'getMany'>;
+  readonly deployments?: DirectToolDeployments;
   /** Resolves an active browser session to its server-owned local user ID. */
   readonly resolveSession: (cookieHeader: string | undefined) => Promise<{ userId: string } | null>;
 }
@@ -33,6 +51,8 @@ type AuthoringHandler = (
   reply: FastifyReply
 ) => Promise<unknown>;
 const projectParams = z.strictObject({ projectId: z.uuid() });
+const pinParams = projectParams.extend({ pinId: z.uuid() });
+const credentialParams = projectParams.extend({ credentialId: z.uuid() });
 const capabilityParams = projectParams.extend({ capabilityId: z.uuid() });
 const revisionParams = capabilityParams.extend({
   revision: z
@@ -49,6 +69,11 @@ const capabilityBody = z.strictObject({
     .max(64)
     .regex(/^[A-Za-z0-9_-]+$/),
   title,
+});
+const createCapabilityBody = capabilityBody.extend({ pinId: z.uuid().optional() });
+const externalRevisionBody = z.strictObject({
+  expectedRevision: z.int().min(1).max(2_147_483_646),
+  pinId: z.uuid(),
 });
 const revisionBody = z.strictObject({
   expectedRevision: z.int().min(0).max(2_147_483_646),
@@ -91,6 +116,19 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
           }
           return await handler(session.userId, request, reply);
         } catch (error) {
+          if (error instanceof ExternalMcpError) {
+            const statuses = {
+              TARGET_NOT_APPROVED: 403,
+              TOOL_NOT_APPROVED: 403,
+              SCHEMA_CHANGED: 409,
+              CREDENTIAL_UNAVAILABLE: 409,
+              INVALID_ARGUMENTS: 422,
+              UPSTREAM_FAILED: 502,
+              UPSTREAM_TIMEOUT: 504,
+              BUSY: 429,
+            } as const;
+            return reply.code(statuses[error.code]).send({ error: error.code });
+          }
           if (error instanceof z.ZodError) {
             return reply.code(400).send({
               error: 'INVALID_REQUEST',
@@ -119,8 +157,204 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
     return reply.code(201).send(await repo.createProject(actor, body.name));
   });
 
+  const externalMcp = options.externalMcp;
+  const pins = options.externalMcpPins;
+  if (externalMcp) {
+    const path = '/projects/:projectId/external-mcp';
+    function forOwner(
+      action: (
+        actor: string,
+        projectId: string,
+        request: FastifyRequest,
+        reply: FastifyReply
+      ) => Promise<unknown>
+    ): AuthoringHandler {
+      return async (actor, request, reply) => {
+        const { projectId } = projectParams.strip().parse(request.params);
+        const role = await repo.getProjectRole(actor, projectId);
+        if (!role) return notFound(reply);
+        if (role !== 'owner') return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
+        return action(actor, projectId, request, reply);
+      };
+    }
+    route(
+      'POST',
+      path + '/discover',
+      forOwner(async (actor, projectId, request) => {
+        const { url } = discoveryInput.parse(request.body);
+        return { tools: await externalMcp.discover(projectId, url, request.signal, actor) };
+      })
+    );
+    route(
+      'POST',
+      path + '/test',
+      forOwner(async (actor, projectId, request) =>
+        externalMcp.test(projectId, toolTestInput.parse(request.body), request.signal, actor)
+      )
+    );
+    if (pins) {
+      route(
+        'POST',
+        path + '/pins',
+        forOwner(async (actor, projectId, request, reply) => {
+          const input = toolPinInput.parse(request.body);
+          const { snapshot, credentialId } = await externalMcp.pin(
+            projectId,
+            input,
+            request.signal,
+            actor
+          );
+          request.signal.throwIfAborted();
+          return (
+            (await pins.save(actor, projectId, input.url, snapshot, credentialId)) ??
+            notFound(reply)
+          );
+        })
+      );
+      route(
+        'GET',
+        path + '/pins/:pinId',
+        forOwner(async (actor, projectId, request, reply) => {
+          const { pinId } = pinParams.parse(request.params);
+          return (await pins.get(actor, projectId, pinId)) ?? notFound(reply);
+        })
+      );
+      route(
+        'POST',
+        path + '/pins/:pinId/test',
+        forOwner(async (actor, projectId, request, reply) => {
+          const { pinId } = pinParams.parse(request.params);
+          const input = pinnedTestInput.parse(request.body);
+          const saved = await pins.get(actor, projectId, pinId);
+          if (!saved) return notFound(reply);
+          return externalMcp.testPinned(actor, projectId, saved, input, request.signal);
+        })
+      );
+    }
+  }
+
+  const vault = options.credentialVault;
+  if (vault) {
+    const credentials = '/projects/:projectId/credentials';
+    const credential = credentials + '/:credentialId';
+    route('GET', credentials, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      return (await vault.list(actor, projectId)) ?? notFound(reply);
+    });
+    route('POST', credentials, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      const input = credentialInputSchema.safeParse(request.body);
+      if (!input.success) return reply.code(400).send({ error: 'INVALID_CREDENTIAL' });
+      const created = await vault.create(actor, projectId, input.data);
+      if (!created) return notFound(reply);
+      request.log.info(
+        { actor, projectId, credentialId: created.id },
+        'Project credential created'
+      );
+      return reply.code(201).send(created);
+    });
+    route('POST', credential + '/rewrap', async (actor, request, reply) => {
+      const { projectId, credentialId } = credentialParams.parse(request.params);
+      const result = await vault.rewrap(actor, projectId, credentialId);
+      if (result === 'missing') return notFound(reply);
+      if (result === 'conflict') return reply.code(409).send({ error: 'CREDENTIAL_CHANGED' });
+      if (result === 'updated') {
+        request.log.info({ actor, projectId, credentialId }, 'Project credential rewrapped');
+      }
+      return reply.code(204).send();
+    });
+    route('DELETE', credential, async (actor, request, reply) => {
+      const { projectId, credentialId } = credentialParams.parse(request.params);
+      if (!(await vault.revoke(actor, projectId, credentialId))) return notFound(reply);
+      request.log.info({ actor, projectId, credentialId }, 'Project credential revoked');
+      return reply.code(204).send();
+    });
+  }
+
   const capabilities = '/projects/:projectId/capabilities';
   const capability = capabilities + '/:capabilityId';
+  const deployments = options.deployments;
+  if (deployments) {
+    const path = capability + '/deployments';
+    const activation = (
+      result: Awaited<ReturnType<DirectToolDeployments['publish']>>,
+      reply: FastifyReply
+    ) => {
+      if (result.status === 'activated') return reply.send(result);
+      if (result.status === 'not-found') return notFound(reply);
+      return reply.code(409).send({
+        error: result.status === 'conflict' ? 'DEPLOYMENT_CONFLICT' : 'APPROVAL_UNAVAILABLE',
+      });
+    };
+    const deploymentWrite = async <T>(reply: FastifyReply, write: () => Promise<T>) => {
+      try {
+        return await write();
+      } catch (error) {
+        if (error instanceof GraphValidationError || error instanceof GraphTopologyError) {
+          return reply.code(422).send({ error: 'INVALID_GRAPH', message: error.message });
+        }
+        throw error;
+      }
+    };
+    route('GET', path, async (actor, request, reply) => {
+      const { projectId, capabilityId } = capabilityParams.parse(request.params);
+      const { before } = z.strictObject({ before: z.uuid().optional() }).parse(request.query);
+      return (await deployments.getHead(actor, projectId, capabilityId, before)) ?? notFound(reply);
+    });
+    route('POST', path + '/approvals', async (actor, request, reply) => {
+      const { projectId, capabilityId } = capabilityParams.parse(request.params);
+      const { revision, name } = z
+        .strictObject({
+          revision: z.int().min(1).max(2_147_483_647),
+          name: capabilityBody.shape.name,
+        })
+        .parse(request.body);
+      return deploymentWrite(reply, async () => {
+        const approved = await deployments.approve(actor, projectId, capabilityId, revision, name);
+        return approved ? reply.code(201).send(approved) : notFound(reply);
+      });
+    });
+    route('POST', path, async (actor, request, reply) => {
+      const { projectId, capabilityId } = capabilityParams.parse(request.params);
+      const { approvalId, expectedDeploymentId } = z
+        .strictObject({
+          approvalId: z.uuid(),
+          expectedDeploymentId: z.uuid().nullable(),
+        })
+        .parse(request.body);
+      return deploymentWrite(reply, async () =>
+        activation(
+          await deployments.publish(
+            actor,
+            projectId,
+            capabilityId,
+            approvalId,
+            expectedDeploymentId
+          ),
+          reply
+        )
+      );
+    });
+    route('POST', path + '/rollback', async (actor, request, reply) => {
+      const { projectId, capabilityId } = capabilityParams.parse(request.params);
+      const { deploymentId, expectedDeploymentId } = z
+        .strictObject({
+          deploymentId: z.uuid(),
+          expectedDeploymentId: z.uuid(),
+        })
+        .parse(request.body);
+      return activation(
+        await deployments.rollback(
+          actor,
+          projectId,
+          capabilityId,
+          deploymentId,
+          expectedDeploymentId
+        ),
+        reply
+      );
+    });
+  }
   route('GET', capabilities, async (actor, request, reply) => {
     const { projectId } = projectParams.parse(request.params);
     if (!(await repo.getProjectRole(actor, projectId))) return notFound(reply);
@@ -128,8 +362,10 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
   });
   route('POST', capabilities, async (actor, request, reply) => {
     const { projectId } = projectParams.parse(request.params);
-    const { name, title } = capabilityBody.parse(request.body);
-    const created = await repo.createCapability(actor, projectId, name, title);
+    const { name, title, pinId } = createCapabilityBody.parse(request.body);
+    const created = pinId
+      ? await repo.createExternalCapability(actor, projectId, name, title, pinId)
+      : await repo.createCapability(actor, projectId, name, title);
     return created ? reply.code(201).send(created) : notFound(reply);
   });
   route('PATCH', capability, async (actor, request, reply) => {
@@ -152,12 +388,100 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
   route('POST', capability + '/revisions/:revision/run', async (actor, request, reply) => {
     const { projectId, capabilityId, revision } = revisionParams.parse(request.params);
     const body = z
-      .strictObject({ arguments: z.record(z.string(), z.unknown()) })
+      .strictObject({
+        arguments: z.record(z.string(), z.unknown()),
+        allowPost: z.literal(true).optional(),
+        allowExternalMcp: z.literal(true).optional(),
+      })
       .parse(request.body);
     const draft = await repo.getRevision(actor, projectId, capabilityId, revision);
     if (!draft) return notFound(reply);
+    if (draft.graph === null) {
+      const role = await repo.getProjectRole(actor, projectId);
+      if (!role) return notFound(reply);
+      if (role !== 'owner') return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
+      if (!body.allowExternalMcp) {
+        return reply.code(422).send({
+          error: 'EXTERNAL_MCP_CONFIRMATION_REQUIRED',
+          message: 'Confirm the external MCP call before running this revision.',
+        });
+      }
+      const saved = await pins?.get(actor, projectId, draft.externalMcpPinId);
+      if (!externalMcp || !saved) {
+        return reply.code(422).send({
+          error: 'EXTERNAL_MCP_PIN_UNAVAILABLE',
+          message: 'The external MCP pin is unavailable.',
+        });
+      }
+      const input = pinnedTestInput.parse({ arguments: body.arguments, confirm: true });
+      const output = await externalMcp.testPinned(actor, projectId, saved, input, request.signal);
+      return { success: true, output, nodes: [] };
+    }
     try {
-      return await inspectGraphDraft(draft.graph, body.arguments, request.signal);
+      const requests = draft.graph.nodes?.filter(node => node.type === 'https-request') ?? [];
+      const toolNodes = draft.graph.nodes?.filter(node => node.type === 'external-mcp') ?? [];
+      const approvedTargets = options.httpsTargets;
+      if (requests.length || toolNodes.length) {
+        const role = await repo.getProjectRole(actor, projectId);
+        if (!role) return notFound(reply);
+        if (role !== 'owner') {
+          return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
+        }
+      }
+      if (requests.length) {
+        if (requests.some(node => node.config.method === 'POST') && !body.allowPost) {
+          return reply.code(422).send({
+            error: 'POST_CONFIRMATION_REQUIRED',
+            message: 'Confirm the outbound POST requests before running this revision.',
+          });
+        }
+        if (
+          requests.some(node => !approvedTargets?.has(`${node.config.method} ${node.config.url}`))
+        ) {
+          return reply.code(422).send({
+            error: 'HTTPS_TARGET_NOT_APPROVED',
+            message: 'Each HTTPS request needs an operator-approved method and URL.',
+          });
+        }
+      }
+      let callExternal;
+      if (toolNodes.length) {
+        if (!body.allowExternalMcp) {
+          return reply.code(422).send({
+            error: 'EXTERNAL_MCP_CONFIRMATION_REQUIRED',
+            message: 'Confirm the external MCP calls before running this revision.',
+          });
+        }
+        const ids = [...new Set(toolNodes.map(node => node.config.pinId.toLowerCase()))];
+        const saved =
+          externalMcp && pins && ids.every(Boolean)
+            ? await pins.getMany(actor, projectId, ids)
+            : [];
+        if (!externalMcp || saved.length !== ids.length) {
+          return reply.code(422).send({
+            error: 'EXTERNAL_MCP_PIN_UNAVAILABLE',
+            message: 'Each external MCP node needs a tool pin from this project.',
+          });
+        }
+        const byId = new Map(saved.map(pin => [pin.id, pin]));
+        callExternal = async (id: string, args: unknown, signal: AbortSignal) => {
+          const pinned = byId.get(id.toLowerCase())!;
+          const input = pinnedTestInput.parse({ arguments: args, confirm: true });
+          return externalMcp.testPinned(actor, projectId, pinned, input, signal);
+        };
+      }
+      return await inspectGraphDraft(draft.graph, body.arguments, request.signal, {
+        ...(approvedTargets
+          ? {
+              https: {
+                approvedTargets,
+                resolveBearer: async (id, destination) =>
+                  vault?.resolveBearer(actor, projectId, id, destination),
+              },
+            }
+          : {}),
+        ...(callExternal ? { callExternal } : {}),
+      });
     } catch (error) {
       if (error instanceof GraphValidationError || error instanceof GraphTopologyError) {
         return reply.code(422).send({ error: 'INVALID_GRAPH', message: error.message });
@@ -174,6 +498,20 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
       id: capabilityId,
       ...(bindings ? { bindings } : {}),
     });
+    if (saved.status === 'not-found') return notFound(reply);
+    if (saved.status === 'conflict') return reply.code(409).send({ error: 'REVISION_CONFLICT' });
+    return reply.code(201).send(saved.revision);
+  });
+  route('POST', capability + '/revisions/external', async (actor, request, reply) => {
+    const { projectId, capabilityId } = capabilityParams.parse(request.params);
+    const { expectedRevision, pinId } = externalRevisionBody.parse(request.body);
+    const saved = await repo.saveExternalRevision(
+      actor,
+      projectId,
+      capabilityId,
+      expectedRevision,
+      pinId
+    );
     if (saved.status === 'not-found') return notFound(reply);
     if (saved.status === 'conflict') return reply.code(409).send({ error: 'REVISION_CONFLICT' });
     return reply.code(201).send(saved.revision);

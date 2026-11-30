@@ -12,7 +12,7 @@ The owner specified strict TypeScript, Next.js, Fastify, PostgreSQL, Redis, brow
 
 ### A3. Current architecture
 
-The workspace includes backend, frontend, packages/contracts, docs, scripts, and CI. The backend has separate control and execution processes. The control plane owns dashboard sign-in and membership-scoped authoring and draft tests. The execution plane serves liveness. Studio provides project and capability browsing, creation and draft graph editing. See [Architecture](architecture.md) for the current boundaries and planned runtime.
+The workspace includes backend, frontend, packages/contracts, docs, scripts, and CI. The control plane owns dashboard sign-in, membership-scoped authoring, draft tests, and publication. The execution plane serves liveness and opt-in protected discovery and invocation of active compiled graphs and direct re-exports. Studio provides browsing, draft editing, testing, and owner deployment controls. See [Architecture](architecture.md).
 
 ### A4. Technology stack
 
@@ -20,12 +20,18 @@ Node.js 24 and pnpm 12.18.0 run the workspace. Next.js 16.4.6 and Tailwind CSS 4
 
 ### A5. Architecture decision register
 
-| Decision ID | Decision                                       | Source                                 | Status   | Rationale                                                   | ADR                                                          |
-| ----------- | ---------------------------------------------- | -------------------------------------- | -------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
-| ADR-001     | TypeScript workspace and two Fastify processes | User requirement                       | Accepted | Independent plane entry points and shared types             | [ADR-001](docs/decisions/ADR-001-repository-architecture.md) |
-| ADR-001     | Node 24 and native backend development         | Agent-selected implementation decision | Accepted | Matches local LTS and keeps the development toolchain small | [ADR-001](docs/decisions/ADR-001-repository-architecture.md) |
-| ADR-004     | Auth0 dashboard identity and database sessions | User accepted the proposed direction   | Accepted | Control-plane session ownership and immediate revocation    | [ADR-004](docs/decisions/ADR-004-dashboard-identity.md)      |
-| Pending     | MCP OAuth provider                             | Deferred decision                      | Planned  | Verify protocol requirements and compatibility first        | Phase 1                                                      |
+| Decision ID | Decision                                       | Source                                 | Status   | Rationale                                                    | ADR                                                                     |
+| ----------- | ---------------------------------------------- | -------------------------------------- | -------- | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| ADR-001     | TypeScript workspace and two Fastify processes | User requirement                       | Accepted | Independent plane entry points and shared types              | [ADR-001](docs/decisions/ADR-001-repository-architecture.md)            |
+| ADR-001     | Node 24 and native backend development         | Agent-selected implementation decision | Accepted | Matches local LTS and keeps the development toolchain small  | [ADR-001](docs/decisions/ADR-001-repository-architecture.md)            |
+| ADR-004     | Auth0 dashboard identity and database sessions | User accepted the proposed direction   | Accepted | Control-plane session ownership and immediate revocation     | [ADR-004](docs/decisions/ADR-004-dashboard-identity.md)                 |
+| ADR-006     | Origin-bound project credential vault          | Agent-selected implementation decision | Accepted | Owner-scoped credential use with versioned encryption        | [ADR-006](docs/decisions/ADR-006-project-credential-vault.md)           |
+| ADR-007     | Bounded saved-draft HTTPS egress               | Agent-selected implementation decision | Accepted | Operator approval, checked destinations and bounded I/O      | [ADR-007](docs/decisions/ADR-007-draft-https-egress.md)                 |
+| ADR-008     | Project-scoped external MCP discovery          | Agent-selected implementation decision | Accepted | Exact project, endpoint and tool approval with schema checks | [ADR-008](docs/decisions/ADR-008-external-mcp-discovery.md)             |
+| ADR-009     | Graphless external tool drafts                 | Agent-selected implementation decision | Accepted | Immutable capability revisions can reference a tool pin      | [ADR-009](docs/decisions/ADR-009-direct-reexport-drafts.md)             |
+| ADR-010     | Direct tool deployment storage                 | Agent-selected implementation decision | Accepted | Bind approval to an exact revision and track activation      | [ADR-010](docs/decisions/ADR-010-direct-tool-deployment-storage.md)     |
+| ADR-011     | Project MCP resource authorization             | Agent-selected implementation decision | Accepted | Resource token, membership and active capability grants      | [ADR-011](docs/decisions/ADR-011-project-mcp-resource-authorization.md) |
+| Pending     | MCP OAuth provider                             | Deferred decision                      | Planned  | Verify protocol requirements and compatibility first         | Phase 1                                                                 |
 
 ### A6. Node and execution model
 
@@ -33,9 +39,19 @@ The roadmap calls for global authoring NodeSpecs, per-graph NodeInstances, and i
 
 ### A7. Security model
 
-The application processes bind to loopback. PostgreSQL requires a local password and Compose publishes database ports on loopback. Dashboard authoring uses verified OIDC identity, origin checks, revocable sessions and project membership. The hosted echo proof uses its own Auth0 client and resource-server access tokens. Authenticated private invocation and deployment approvals are future security boundaries.
+The application processes bind to loopback. PostgreSQL requires a local password and Compose publishes database ports on loopback. Dashboard authoring uses verified OIDC identity, origin checks, revocable sessions and project membership. The hosted echo proof uses its own Auth0 client and resource-server access tokens. Project MCP rules require a resource-bound token, current membership and a capability grant. Publication requires a single-use owner approval for the exact saved revision and name.
 
 ### A8. Current implementation status
+
+MVP-04 dashboard identity and tenant-scoped authoring passed acceptance, including browser sign-out and immediate PostgreSQL session revocation.
+
+MVP-06 visual authoring passed acceptance. Studio supports searchable built-in nodes, schema and input editing, revision-checked autosave, and testing a saved revision.
+
+MVP-07 passed a real read-only HTTPS draft run and a test of POST failure after a single write attempt. The project vault holds origin-bound credentials.
+
+MVP-08 has project-owner discovery and test routes, immutable PostgreSQL pins, optional vault-backed upstream bearer credentials, and graph or graphless saved drafts. Live upstream verification and public direct re-export remain open.
+
+MVP-09 and MVP-10 have PostgreSQL storage, dashboard APIs, and Studio controls for deterministic graph and direct tool approval, activation and rollback. Local execution-plane tests verified token-protected discovery and invocation. Published graph connector authorization, artifact caching, and live OAuth and upstream verification remain open.
 
 See [Implementation status](docs/IMPLEMENTATION_STATUS.md) for verified results and remaining limitations.
 
@@ -2064,3 +2080,1029 @@ Continue the open MVP items in the tracker. Apply the authoring and dashboard se
 ### Evidence references
 
 CODEX-0025 through CODEX-0029, docs/MVP_TRACKER.md and .github/workflows/ci.yml.
+
+## CODEX-0031 — Autosave Studio drafts and recover stale edits
+
+Date: 2026-11-30
+Status: Complete
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+
+### User prompt
+
+> Proceed with next steps
+
+Prompt fidelity: Exact
+
+### User intent
+
+Continue after the Studio editor commit by implementing the autosave and conflict recovery work identified for MVP-06.
+
+### Initial repository state
+
+Main and origin/main were at 8d626c7 with a clean working tree. Studio saved only on command. Stale revision saves showed a warning and kept edits until the author left the tab. The control plane already checked the expected revision in the write transaction.
+
+### Context consulted
+
+Product goals, requirements, stack, architecture, tracker, implementation plan and status, design reference, ADR-005, master specification section 36, Next.js navigation guidance, and the existing Studio and authoring code. This slice advances MVP-06 and criterion 4.
+
+### Implementation approach
+
+Serialize manual and background writes through the existing expected-revision API. Retain edits made while a write is pending. When another author advances the head, allow the editor to load the current saved revision and retain a downloadable backup of its previous graph.
+
+### Decisions
+
+Use a one-second debounce after applied graph edits. Leave the untouched starter available for an explicit first save. Pause automatic writes after an error or conflict. Resume after a successful retry or after loading the latest revision and editing it. Keep recovery data in the tab and avoid automatic merging or overwriting a newer draft.
+
+### Changes made
+
+Added the Studio draft save hook, save status, retry, conflict actions, backup download and unsaved navigation prompts. Loading the latest revision resets the editor history, schema controls and test inspector. Updated the tracker, implementation status, ADR and local development guide. Reused the existing endpoints and dependency set.
+
+### Verification
+
+Workspace lint, type checks, all 29 unit tests, and the default-port build passed. The isolated Next.js build and Playwright walkthrough on Chrome passed using the actual authoring routes with an in-memory repository and a synthetic session. Verified that the untouched starter produced zero writes, edits during a delayed save were committed in order, a failed save paused without looping, retry resumed, and the runner used the confirmed revision. A two-tab test verified that a stale save preserves local edits, leaving can be canceled, loading the latest revision creates no write, and the downloaded backup contains the local graph. A subsequent edit saved against the recovered revision. The walkthrough also covered narrow layout, logout and denial of signed-out access.
+
+### Issues encountered
+
+The first production build found a TypeScript narrowing error in the save status banner.
+
+### Corrections and iterations
+
+Narrowed the save message by its discriminated field and reran the build and browser walkthrough.
+
+### Outcome
+
+Studio now auto-saves edited drafts, preserves in-flight changes and offers conflict recovery and an explicit retry. The backup stays in the current tab until downloaded or the editor is closed. MVP-06 remains in progress for broader canvas tools and live Auth0 verification.
+
+### Next steps
+
+Continue with the node palette and canvas editing tools. Complete the live authenticated create-edit-run walkthrough after configuring the dedicated dashboard application.
+
+### Evidence references
+
+frontend/app/studio/editor/use-draft-save.ts, frontend/app/studio/editor/draft-editor.tsx, docs/decisions/ADR-005-studio-draft-editing.md and CODEX-0030.
+
+## CODEX-0032 — Run the local development servers
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: Working tree
+Status: Partial
+
+### User prompt
+
+run all
+
+Prompt fidelity: Exact
+
+### User intent
+
+Start all local Orchera services using the run-all skill.
+
+### Initial repository state
+
+The application ports were closed. The root .env was absent.
+
+### Context consulted
+
+Installed run-all skill, root package scripts, and previous startup evidence.
+
+### Implementation approach
+
+Use the full launcher and fall back to its four application commands if Docker is unavailable.
+
+### Decisions
+
+Leave verified application servers running in the launcher session.
+
+### Changes made
+
+Started four application servers and recorded the outcome here.
+
+### Verification
+
+The full launcher reached Compose and failed because Docker was unavailable. The frontend redirected to Studio, which returned HTTP 200. Both liveness endpoints returned HTTP 200. The MCP client connected and listed echo.
+
+### Issues encountered
+
+Docker Compose was unavailable, so PostgreSQL and Redis were not started.
+
+### Corrections and iterations
+
+Started the four existing development commands concurrently.
+
+### Outcome
+
+The four application servers are running. Compose infrastructure remains unavailable.
+
+### Next steps
+
+Full infrastructure startup requires Docker Compose and local database configuration.
+
+### Evidence references
+
+package.json and the run-all skill.
+
+## CODEX-0033 — Diagnose Studio authentication startup
+
+Date: 2026-11-30
+Status: Partial
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+
+### User prompt
+
+> Great! Proceed with next steps.
+>
+> But on browser I'm seeing "studio can't reach dashboard for authentication"
+
+Prompt fidelity: Exact
+
+### User intent
+
+Continue MVP-04 live dashboard setup and resolve the authentication message shown in Studio.
+
+### Initial repository state
+
+Main was at 8d626c7 with uncommitted autosave and local-launcher work. Studio and the control-plane health endpoint were running on loopback. No backend local environment file or PostgreSQL listener on the Compose port was present. The working tree changed independently during this task to include `scripts/dev-stack.mjs` and its root scripts.
+
+### Context consulted
+
+MVP tracker, product and architecture references, dashboard identity ADR, prior Auth0 proof evidence, local development guide, Studio entry page, and the dashboard startup code. The work advances MVP-04 and the authenticated MVP-06 walkthrough.
+
+### Implementation approach
+
+Probe Studio, authoring and liveness independently, prepare the local database, and determine whether the dedicated Auth0 application can be configured in the existing admin browser.
+
+### Decisions
+
+Use an isolated password-authenticated PostgreSQL 17.9 cluster on loopback port 55441 because Docker is unavailable. Put its connection string in Git-ignored `backend/.env` and keep the Auth0 configuration separate from the hosted MCP proof. Treat an absent project API on the control plane as a dashboard setup state in the frontend.
+
+### Changes made
+
+Started the local PostgreSQL cluster and applied the authoring and session migrations. Added optional `backend/.env` loading to the local control-plane command and Prisma, documented the setup, and updated Studio to distinguish unconfigured sign-in from a connection problem. Opened Auth0 Dashboard in a separate Chrome tab.
+
+### Verification
+
+Before the change, Studio returned 200 and displayed the original message. The control plane returned 200 on liveness and 404 on both the project and login routes. After the change, the running Studio returned 200 with the dashboard setup message, and the two unconfigured routes still returned 404. Prisma loaded `backend/.env` and reported both migrations applied on the loopback PostgreSQL database. Git confirmed the local settings file is ignored. A separate control process using public Auth0 discovery and dummy client settings registered both routes, returned 401 for unsigned authoring, and generated a 302 login redirect with the localhost callback and S256. No sign-in was attempted with those settings. Lint, type checks, all 29 unit tests, builds, edited-file formatting and evidence validation passed. Repository-wide formatting still flagged the independently added launcher.
+
+### Issues encountered
+
+The Chrome tab opened at the Auth0 admin login screen. The Computer Use skill prohibits operating user authentication dialogs and requires action-time confirmation before creating persistent OAuth credentials in the UI. The initial repository-wide formatting check flagged the new evidence entry and an independently added `scripts/dev-stack.mjs`.
+
+### Corrections and iterations
+
+Used the portable PostgreSQL package to prepare the database. Formatted the evidence and changed source files and used scoped formatting checks. Left the independently added launcher files in place. Asked the user to sign in to the Auth0 dashboard in Chrome while local verification continued.
+
+### Outcome
+
+The local database is running with both migrations and Studio displays the correct setup status. The control plane still runs in health-only mode while the dedicated Auth0 application's credentials are unavailable.
+
+### Next steps
+
+After Auth0 admin sign-in, inspect the development tenant for a dedicated Orchera dashboard application, configure the localhost callback and wire the application credentials securely. Restart the control plane and verify the live Studio sign-in and sign-out flow.
+
+### Evidence references
+
+CODEX-0027, CODEX-0032, docs/guides/LOCAL_DEVELOPMENT.md and docs/decisions/ADR-004-dashboard-identity.md.
+
+### Auth0 admin sign-in follow-up
+
+The user reported “dashboard is now open” and then asked to “continue.” Verified that Chrome was signed in to the development tenant. The Applications list showed the default application, Orchera ChatGPT OAuth and the Orchera MCP Proof test application. No dedicated Studio application was listed. Opened the creation form, entered Orchera Studio, selected Regular Web Application, and verified that third-party ownership was off. The form is ready to submit. The Computer Use skill requires action-time confirmation for creating persistent OAuth credentials. No application was created and no credentials were accessed.
+
+### Dedicated application creation follow-up
+
+The user reported “ive created the application and selected next.js” and supplied a masked Auth0 quickstart. Independently verified the Orchera Studio Regular Web Application and its Next.js quickstart page. The supplied quickstart reports a localhost `/auth/callback` and Client Secret (Post). The existing control plane expects `http://127.0.0.1:3000/api/auth/callback` and Client Secret (Basic). Prefilled the Git-ignored backend environment with the verified tenant issuer, public client identifier, and existing Studio origin. The Auth0 client secret field is blank. Chrome switched away from the application while opening Settings. No Auth0 callback or credential setting was changed, and no secret was accessed. The user can enter the client secret directly in the local environment file. A live sign-in remains pending until the Auth0 settings and secret are in place.
+
+### Local secret and callback verification follow-up
+
+The user reported “added th secret.” Checked only that the required settings were populated. An isolated control-plane process loaded the local configuration and returned HTTP 302 from the login route. An Auth0 request with `prompt=none` returned HTTP 403 with an explicit callback mismatch for `http://127.0.0.1:3000/api/auth/callback`. No credentials were displayed. The running control plane remains in health-only mode under the shared development launcher. Its supervisor stops companion processes if a child exits, so the isolated probe was used while Auth0 still rejects the callback. Chrome state capture timed out twice while trying to prepare the callback allowlist. Auth0 settings were not changed and the token endpoint method remains unverified.
+
+### Saved Auth0 configuration and stack restart follow-up
+
+The user replied “done” after being asked to save the callback and Basic authentication settings. Verified the old shared supervisor and replaced its control-plane watcher, then started all four application services with `pnpm dev:local`. Left the launcher running. Studio returned 200 and displayed Sign in to Studio. Unauthenticated projects returned 401, the login route returned 302, and Auth0 sent an anonymous request to the exact configured callback with `login_required`. Auth0 returned `invalid_grant` for a deliberately invalid code sent with the configured Basic credentials and the advertised issuer parameter. This verifies the callback and token client authentication. The earlier diagnostic without the issuer parameter failed local response validation. The live browser sign-in was handed to the user because it requires their Auth0 account interaction.
+
+### Live authenticated Studio walkthrough follow-up
+
+The user reported “done proceed with next steps” after signing in. Verified one active PostgreSQL dashboard session and saw the signed-in Studio capabilities screen. In the user's open project, created a synthetic capability named Studio verification (`studio_auth0_check`). Saved its starter graph as revision 1 and ran it with `{"left":4,"right":2}`. The inspector returned `{"sum":6}` and showed all three nodes completed. Changed the addition node's right input to the constant `8`. Studio autosaved revision 2, which returned `{"sum":12}` for the same arguments with all three nodes completed. PostgreSQL confirmed a head of 2, two stored revisions and an active session. Anonymous reads and runs of revision 2 both returned 401. Left the verification capability and the user's session in place. Updated the tracker, implementation status and ADR to record live sign-in and the create-edit-run walkthrough. Live logout remains open.
+
+## CODEX-0034 — Add local and tunneled development modes
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: Working tree
+Status: Complete
+
+### User prompt
+
+The user asked to make "run all dev" start the local servers and "run tunneled" or "run tunnel" start the servers and tunnel their traffic. They mentioned prior use of ngrok and Cloudflare, requested updates to the existing skill or scripts, and asked to open the tunnels immediately.
+
+Prompt fidelity: Summarized
+
+### User intent
+
+Reach Studio and the local application servers from another device.
+
+### Initial repository state
+
+The four HTTP servers were already running. Other Studio and authentication work was present in the working tree.
+
+### Context consulted
+
+Run-all skill, workspace scripts, local development guide, Studio rewrites, control-plane dashboard configuration, MCP proof transport, and Cloudflare Quick Tunnel documentation.
+
+### Implementation approach
+
+Add dev:local and dev:tunnel package scripts backed by one launcher and update the installed run-all skill.
+
+### Decisions
+
+Use Cloudflare Quick Tunnels for the four HTTP services. Reuse verified local processes. Keep database ports local and preserve Studio's existing same-origin API proxy and Auth0 settings.
+
+### Changes made
+
+Added scripts/dev-stack.mjs and the package commands. Documented remote setup and updated the installed skill. Opened and left running four verified public HTTPS tunnels.
+
+### Verification
+
+Local-only command, repository lint, workspace typecheck, launcher syntax, scoped formatting, and diff checks passed. The public Studio and both liveness routes returned HTTP 200. A remote MCP SDK connection listed echo. Studio's proxied project route returned 404 because the running control plane is in health-only mode.
+
+### Issues encountered
+
+Docker was unavailable. Redis was listening locally, and no process was listening on the default PostgreSQL port. Initial tunnel probes timed out while new hostnames propagated and the system resolver cached failed lookups.
+
+### Corrections and iterations
+
+Used direct public DNS resolution for new tunnel hostnames while retaining hostname and TLS certificate verification. Re-ran the launcher and verified each remote service.
+
+### Outcome
+
+Both invocation modes are available and the requested four HTTP tunnels are active. Authenticated remote authoring remains dependent on dashboard identity and database setup.
+
+### Next steps
+
+For authenticated remote Studio, configure the dashboard database and dedicated Auth0 application using a stable HTTPS origin and its exact callback.
+
+### Evidence references
+
+package.json, scripts/dev-stack.mjs, docs/guides/LOCAL_DEVELOPMENT.md, and the installed run-all skill.
+
+## CODEX-0035 — Verify MVP-04 dashboard logout
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+> [MVP_TRACKER.md](docs/MVP_TRACKER.md) proceed with next steps
+
+### User intent
+
+Advance the next working item in the MVP tracker.
+
+### Initial repository state
+
+MVP-04 had verified live sign-in and authoring, with live logout remaining. The working tree contained prior Studio, dashboard configuration, launcher, and evidence changes. The control plane and Studio were running on loopback outside the command sandbox.
+
+### Context consulted
+
+MVP tracker, project goals, requirements, stack, architecture, security policy, implementation plan and status, ADR-004, local development guide, earlier evidence, and dashboard sign-out code.
+
+### Implementation approach
+
+Reuse the local services and exercise logout through Studio. Verify protected routes and the corresponding session state.
+
+### Decisions
+
+Prioritize MVP-04 as the tracker's first working item and a dependency of subsequent work.
+
+### Changes made
+
+Updated the MVP tracker, implementation plan and status, ADR-004, and this evidence record.
+
+### Verification
+
+The live Chrome session showed revision 2 of the verification capability as saved. Clicking Sign out returned Studio to its sign-in screen. The active PostgreSQL session count changed from one to zero. Requests through the Studio proxy to the project list, draft revision read and draft run routes returned HTTP 401. Workspace lint, type checks, production builds, 29 unit tests and four PostgreSQL and Redis integration tests passed.
+
+### Issues encountered
+
+The command sandbox could not connect to the local servers or canonicalize the pnpm workspace. Root-level TypeScript had no project config. Chrome element input failed while the window was occluded.
+
+### Corrections and iterations
+
+Host-side checks confirmed the original processes and database were already running. Used the repository's workspace type checks and verified live sign-out with a screenshot-backed click after bringing Chrome forward.
+
+### Outcome
+
+MVP-04 is complete. The local Studio browser session is signed out.
+
+### Next steps
+
+Continue MVP-06 Studio editing and MVP-07 connectivity. MVP-05 remains open for live OAuth verification.
+
+### Evidence references
+
+CODEX-0033, CODEX-0034, docs/MVP_TRACKER.md, and docs/decisions/ADR-004-dashboard-identity.md.
+
+## CODEX-0036 — Expand MVP-06 Studio canvas editing
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+> next steps
+
+### User intent
+
+Continue implementation of the next working item in the MVP tracker.
+
+### Initial repository state
+
+MVP-04 was complete. MVP-06 had a verified starter flow with direct add buttons, typed binding and schema controls, revision-checked autosave, and a draft runner.
+
+### Context consulted
+
+The MVP tracker, product goals, requirements, stack, architecture, implementation plan and status, security policy, ADR-005, master specification § 36 and criteria 4–5, Studio design language, Next.js client component guidance, editor code, and shared NodeSpecs.
+
+### Implementation approach
+
+Add a searchable palette and reusable node editing actions through the existing editor history and persistence paths.
+
+### Decisions
+
+Show supported built-in nodes in the palette and keep copy and paste within the current draft editor.
+
+### Changes made
+
+Replaced direct canvas add buttons with a categorized, searchable palette. Added computation-node duplicate, copy and paste actions, input source numbering to distinguish identical node types, and two copy behavior regression tests. Updated the tracker, implementation status, ADR-005 and local development guide.
+
+### Verification
+
+Lint, workspace type checks, production builds, 31 unit tests and four PostgreSQL and Redis integration tests passed. Playwright on Chrome used actual Fastify authoring routes with an in-memory repository and synthetic session. It verified project and capability creation, palette search and singleton controls, duplicate and paste, retained inputs, undo and redo, autosave and reload, and a saved graph that returned a sum of 20. The 360-pixel layout fit without horizontal overflow and its screenshot was reviewed. The earlier Auth0 and PostgreSQL walkthrough remains the live identity and persistence evidence.
+
+### Issues encountered
+
+The first Playwright check expected a project link after creation. Studio navigates straight to the created project's page. A root TypeScript invocation has no project config, and the standalone frontend TypeScript invocation inside the sandbox reported linked workspace dependency typing errors.
+
+### Corrections and iterations
+
+Adjusted the browser walkthrough to verify the automatic navigation. The repository's workspace type checks and production build passed on the host.
+
+### Outcome
+
+MVP-06 passed its tracker acceptance checks.
+
+### Next steps
+
+Start MVP-07 connectivity. MVP-05 still needs live OAuth verification.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-005-studio-draft-editing.md, and frontend/app/studio/editor.
+
+## CODEX-0037 — Implement the MVP-07 credential vault
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+> Next steps please
+
+### User intent
+
+Proceed with the next unblocked MVP tracker work.
+
+### Initial repository state
+
+MVP-06 was complete and MVP-07 was open. The control plane supported authenticated, tenant-scoped authoring. The project had no credential storage or outbound HTTP node.
+
+### Context consulted
+
+MVP tracker, architecture, security policy, requirements, technology stack, implementation plan and status, master specification §§ 20, 29–30 and criteria 8, 24–25, ADR-004, local development guide, PostgreSQL repository, and Node.js crypto documentation.
+
+### Implementation approach
+
+Implement and verify the encrypted vault as the first MVP-07 slice. Use the existing dashboard session and project membership boundaries.
+
+### Decisions
+
+Start with HTTPS bearer credentials scoped to one project and one destination origin. Owners manage and use the credentials.
+
+### Changes made
+
+Added the Prisma model and migration, the AES-256-GCM vault with versioned keys, and control-plane routes for creation, metadata listing, rewrap and revocation. Runtime resolution is server-only and checks project ownership and the exact HTTPS origin. Wired optional keyring configuration into the existing dashboard app, added tests, and updated the tracker, status, architecture and local setup. Recorded the key custody and authorization choices in ADR-006.
+
+### Verification
+
+Lint, backend and workspace type checks, production build, Prisma schema validation, 33 unit tests and five local PostgreSQL and Redis integration tests passed. The vault integration test used a disposable schema and exercised owner-only HTTP access, CSRF rejection, metadata-only replies, encrypted storage, origin and project isolation, rewrap with fresh ciphertext and nonce, tamper rejection, and revocation. Unit tests checked keyring validation and authenticated identity fields. Formatting for the changed files, evidence validation and diff checks passed.
+
+### Issues encountered
+
+No implementation blocker. The new migration was verified in disposable schemas. The existing Studio database and local key configuration were left untouched.
+
+### Corrections and iterations
+
+Used a narrow HTTPS bearer credential type and the existing dashboard session and origin checks. Active encryption key version changes require coordinated process configuration before rewrap.
+
+### Outcome
+
+The MVP-07 credential vault slice passed verification. MVP-07 remains in progress pending outbound HTTPS execution.
+
+### Next steps
+
+Implement the bounded HTTPS node with destination and DNS validation, time and size limits, redaction, a real read-only request, and duplicate-write prevention tests.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-006-project-credential-vault.md, backend/tests/credential-vault.test.ts and backend/tests/integration/authoring.integration.test.ts.
+
+## CODEX-0038 — Implement the MVP-07 HTTPS request node
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: In progress
+Prompt fidelity: Exact
+
+### User prompt
+
+> Proceed with next steps
+>
+> proceed with next steps use [design.md](design.md) if you are making FE changes
+
+### User intent
+
+Continue the tracker after the credential vault and follow the Studio design reference for frontend changes.
+
+### Initial repository state
+
+Prior Studio and vault changes were present in the working tree. MVP-07 had project credentials and no outbound graph operation.
+
+### Context consulted
+
+Tracker, architecture, security policy, requirements, stack, implementation plan and status, master specification §§ 20 and 38, credential vault ADR, Studio design and editor, compiler and runtime code, and the IANA IPv4 special-purpose registry.
+
+### Implementation approach
+
+Add the HTTPS operation to contracts, compilation, saved-draft execution, and Studio.
+
+### Decisions
+
+Use exact operator-approved URLs and methods. Disable automatic retries and redirects.
+
+### Changes made
+
+Opened this evidence entry after the initial interrupted turn.
+
+### Verification
+
+Pending.
+
+### Issues encountered
+
+The user interrupted the initial investigation and then requested continuation with design.md.
+
+### Corrections and iterations
+
+Resumed from the existing working tree.
+
+### Outcome
+
+In progress.
+
+### Next steps
+
+Implement the operation and verify the execution boundaries.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-006-project-credential-vault.md, design.md, and backend/src/modules/graph-runtime.
+
+Follow-up in CODEX-0039 completed the pending runtime, editor and verification work.
+
+## CODEX-0039 — Continue MVP-07 HTTPS verification
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+> See mvptracker and proceed with next steps
+
+### User intent
+
+Continue the next unblocked tracker item, MVP-07 and master criteria 8, 26 and 27.
+
+### Initial repository state
+
+The working tree already contained Studio, vault and development-launcher changes, plus the HTTPS node contract and compiler edits from CODEX-0038. The HTTPS handler, authorized draft execution and editor controls remained open.
+
+### Context consulted
+
+Repository instructions, product goals, requirements, stack, security policy, implementation plan and status, tracker, specification §§ 20 and 38, ADR-004 through ADR-006, Studio design, development guide, contributor guide, prior evidence, Node HTTPS documentation and the IANA special-purpose IPv4 registry.
+
+### Implementation approach
+
+Finish the existing request contract and compiler path, bridge owner-scoped draft execution to a bounded HTTPS transport and reuse the Studio palette and inspector controls.
+
+### Decisions
+
+Require exact method and URL approval from operators and current project ownership at each run. Pin a checked public IPv4 address through TLS, use the existing two-second node deadline, cap request and response bodies at 32 KiB and disable redirects and retries. Require explicit POST confirmation for the saved revision. Expose status only for bearer-authenticated responses to prevent reflected credentials from entering graph results. Record these decisions in ADR-007.
+
+### Changes made
+
+Wired node handles and dispatch, outbound DNS and TLS checks, scoped vault resolution, control-plane environment configuration and per-revision run approval. Added palette and inspector controls for method, URL and optional credential ID. Added route and transport regression tests. Rewrote vault constructor parameter properties as ordinary fields to restore Node's strip-only development startup. Updated the tracker, implementation status, plan, architecture, vault ADR, local development guide and evidence core. No dependencies were added to the repository.
+
+### Verification
+
+`pnpm test` passed 40 tests. The five PostgreSQL and Redis integration tests passed using the existing loopback services and disposable authoring schemas. Lint, workspace type checks, production builds, Prisma schema validation, repository-wide formatting, evidence validation and Git diff whitespace checks passed. A native Node/Fastify smoke ran an owner-scoped saved draft with a synthetic repository and session against `https://www.iana.org/domains/reserved`. It returned HTTP 200, 11,009 response bytes and three completed node states. Playwright in headless Chrome against the built frontend and real Fastify routes verified palette search, adding and configuring the node, binding its status, autosave, reload, a live HTTPS 200 and no horizontal overflow at 360px. The browser test also used synthetic identity and in-memory revisions. Database and vault behavior were verified separately by integration tests.
+
+### Issues encountered
+
+The first native run failed on vault parameter properties that Node strip-only mode cannot load. A second run found the host refused direct c-ares DNS requests while operating-system resolution and direct TLS worked.
+
+### Corrections and iterations
+
+Used explicit class fields and switched to system DNS lookup with cancellation of the wait and address pinning. Fixed the historical request-node entry by appending a pointer to this completion record.
+
+### Outcome
+
+MVP-07 acceptance is complete. Credentialed requests expose status only. HTTPS draft execution uses public IPv4, exact approved targets, and a single attempt per node. Live bearer authentication was covered with a synthetic response and database integration rather than an external credential.
+
+### Next steps
+
+MVP-08 is unblocked. MVP-05 live OAuth negative checks remain in progress separately.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-007-draft-https-egress.md, backend/tests/https-request.test.ts, backend/tests/authoring-routes.test.ts, and CODEX-0037 through CODEX-0038.
+
+## CODEX-0040 — Begin external MCP discovery and testing
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Partial
+Prompt fidelity: Exact
+
+### User prompt
+
+> Next steps then
+
+### User intent
+
+Advance MVP-08 after completion of the bounded HTTPS node.
+
+### Initial repository state
+
+The working tree contained the completed MVP-07 work and earlier Studio, dashboard and local launcher changes. The isolated MCP proof used the official SDK for tests. The control plane had no project-scoped MCP client.
+
+### Context consulted
+
+Product goals, requirements, stack, architecture and security boundaries, tracker, implementation plan and status, master specification §§ 26–27 and criteria 12–16, ADR-003 and ADR-007, local SDK types, and the MCP Streamable HTTP specification.
+
+### Implementation approach
+
+Add the discovery and test routes as the first MVP-08 slice. Use the pinned MCP SDK for protocol handling and extract MVP-07's checked TLS connection and response buffering for both callers.
+
+### Decisions
+
+Use operator configuration for per-project endpoint and tool approval and the dashboard session for the current owner check. Start with stateless anonymous JSON exchanges. Return a digest of current metadata at discovery and confirm it against a new listing before the test call. Validate inputs locally, filter results to text and structured data, and cap network operations with no redirect or invocation retry. Record the limits and chosen transport in ADR-008.
+
+### Changes made
+
+Added the external MCP service, configuration and owner-scoped API routes. Moved the already pinned client package into backend runtime dependencies and updated the lockfile. Extracted shared HTTPS transport code while preserving MVP-07 behavior. Added tests for the official SDK wire round trip, project scope, fingerprint stability across discovery and test, safe outbound behavior and fail-closed arguments. Updated the tracker, implementation status and plan, architecture, development guide and evidence core.
+
+### Verification
+
+`pnpm test` passed 44 tests. The five PostgreSQL and Redis integration tests passed against the existing loopback services. Lint, workspace type checks, production builds, repository formatting and Git diff whitespace checks passed. The stateless SDK fixture used real loopback HTTP with test substitutes for DNS and the HTTPS socket. The native MVP-07 HTTPS regression check returned 200 from the IANA reserved-domains page through the shared TLS transport.
+
+### Issues encountered
+
+The MCP SDK's wire schema type is broader than its JSON Schema validator type. The first type check surfaced that distinction.
+
+### Corrections and iterations
+
+Provided a per-operation SDK Ajv validator. The adapter checks schema depth and rejects unsafe schema keys before validation, then Ajv validates the received schema and arguments. Added a real SDK server round trip as well as mocked failure cases.
+
+### Outcome
+
+Discovery and test form a working control-plane slice. MVP-08 remains in progress. This slice uses anonymous stateless JSON upstreams, and the fingerprint remains a client-held value. The repository had no approved live upstream configured for this test, so verification used a synthetic MCP server.
+
+### Next steps
+
+Persist immutable tool snapshots, add vault-backed server authentication and verify an approved live upstream. Wire direct re-export and graph composition to the stored pins.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-008-external-mcp-discovery.md, backend/tests/external-mcp.test.ts, backend/tests/https-request.test.ts and CODEX-0039.
+
+## CODEX-0041 — Persist external MCP tool pins and connect the vault
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Partial
+Prompt fidelity: Exact
+
+### User prompt
+
+> proceed
+>
+> next steps then
+
+### User intent
+
+Continue MVP-08 from owner-scoped discovery and test.
+
+### Initial repository state
+
+The working tree already contained the previous MVP slices and their evidence. External MCP targets were anonymous and tests accepted only a client-carried fingerprint. No approved live target was configured in the previous slice.
+
+### Context consulted
+
+Tracker, requirements, product goals, stack and architecture, implementation plan and status, prior evidence, ADR-006 through ADR-008, existing MCP transport, authoring routes, credential vault, graph compiler and Studio inspector.
+
+### Implementation approach
+
+Persist server-verified MCP snapshots with a PostgreSQL migration and tenant-scoped queries. Reuse the stored pin for both direct tests and draft graphs, and resolve configured upstream credentials through the existing vault.
+
+### Decisions
+
+Make pins insert-only and deduplicate concurrent requests by project and fingerprint. Check the current connection credential ID before using a saved pin and resolve origin-bound bearer material again before every POST. Reject literal credential reflection in JSON and return success only for authenticated tool results. Draft graph nodes accept the Tool Input arguments object, return a JSON string for the result, and require owner confirmation for the saved revision.
+
+### Changes made
+
+Added the tool-pin Prisma model, migration, repository and owner-scoped create/read/test routes. Extended endpoint configuration with an optional project credential ID. Added compiler, runtime and Studio support for an External MCP Tool node. Added tests for stale selections, pin tests, graph execution, bearer isolation and revocation, and PostgreSQL pin deduplication and tenant scope. Updated the tracker, plan, status, architecture, development guide and ADR-008.
+
+### Verification
+
+46 unit tests passed with two Vitest workers. Six PostgreSQL and Redis integration tests passed using disposable schemas, including concurrent duplicate pin writes and cross-project reads. Prisma schema validation, lint, workspace type checks and production builds passed. The Fastify regression test exercised discovery, pin creation, a direct test, and a composed saved draft with a synthetic upstream. Headless Chrome verified adding the Studio node, entering a pin, typed wiring, autosave, declining and accepting the run prompt, successful invocation and reload. The Chrome check used an in-memory repository, a synthetic owner session and a stub upstream.
+
+### Issues encountered
+
+The Windows sandbox blocked pnpm directory canonicalization and Vitest cache writes. A native unit run also needed a rebuilt contracts package because its stale JavaScript did not include the new node. That rebuild surfaced a project-only path parser rejecting the new pin ID parameter. Running multiple Node verification commands concurrently exceeded host memory. The standard control-plane port was occupied during the first browser check.
+
+### Corrections and iterations
+
+Used reviewed verification outside the Windows sandbox, rebuilt the shared contracts, separated project membership parsing from full pin path validation, and ran the unit suite with two workers. The user requested the next steps during verification, and work continued on the same MVP-08 slice. The browser walkthrough passed on separate loopback ports.
+
+### Outcome
+
+MVP-08 remains in progress. Approved pins can be used directly or composed in saved drafts, and bearer-authenticated draft results expose only a success flag. The external endpoint in verification was synthetic. The migration was exercised in disposable schemas.
+
+### Next steps
+
+Use the authenticated execution and publication path for public direct re-export, and verify discovery and invocation against an approved live upstream.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-008-external-mcp-discovery.md, backend/tests/external-mcp.test.ts, backend/tests/integration/authoring.integration.test.ts, and CODEX-0040.
+
+## CODEX-0042 — Author graphless external tool re-exports
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Partial
+Prompt fidelity: Exact
+
+### User prompt
+
+> proceed with next steps
+
+### User intent
+
+Continue the direct re-export work in MVP-08 after tool pins and draft composition.
+
+### Initial repository state
+
+The working tree already contained the earlier MVP changes. External MCP pins could be tested independently or called by graph nodes. Capability revisions required graphs. The execution-plane entry point exposed liveness only, and the provider and human approval path remained open in MVP-05, MVP-09, and MVP-10.
+
+### Context consulted
+
+Tracker, requirements, product goals, stack, architecture, plan, status, security policy, OAuth proof evidence, master criteria 14 and 18–20, and the existing authoring, external MCP, and Studio implementations.
+
+### Implementation approach
+
+Add the graphless capability revision that public re-export can consume after approval. Reuse the project tool-name namespace, immutable revision history, expected-revision writes and approved pin invocation path.
+
+### Decisions
+
+Use a project-scoped foreign key to the immutable tool pin and require exactly one execution source per revision. Create the capability and initial pin revision atomically. Replacing a pin appends a new revision and leaves the source kind fixed. Draft testing requires current owner authorization and explicit confirmation for the selected revision. Public invocation depends on the authenticated deployment and approval milestone.
+
+### Changes made
+
+Added the Prisma migration and shared revision source contract. Extended the capability API to create a named direct re-export draft or append a replacement pin. Enabled owner-only tests through the saved-revision endpoint and routed them through the shared pin client. Updated Studio creation and saved-revision testing, the tracker, architecture, plan, status and local development guide. Added ADR-009 and extended Fastify and PostgreSQL regression coverage.
+
+### Verification
+
+46 unit tests passed with two Vitest workers. All six PostgreSQL and Redis integration tests passed using disposable schemas. Tests covered graphless creation and testing, the existing capability name constraint, cross-project and editor rejection, one winner on a concurrent pin replacement, retained revision history, and denial after archive. Prisma schema validation, lint, workspace type checks and production builds passed. Headless Chrome verified creating a graphless draft, viewing the saved revision, declining and confirming the test, and displaying the result against an in-memory repository and synthetic upstream.
+
+### Issues encountered
+
+The first Chrome walkthrough used an exact label that omitted the tool-name field's hint text.
+
+### Corrections and iterations
+
+Updated the browser check to match the field's full accessible name and reran it successfully. Used the existing reviewed verification route for Windows pnpm and Vite cache access.
+
+### Outcome
+
+The graphless authoring and saved-test path is available. MVP-08 remains in progress. The migration was verified in disposable schemas, and upstream testing used a synthetic server. The execution plane still lacks the approved public deployment path.
+
+### Next steps
+
+Finish live OAuth proof checks for MVP-05, then wire publication and direct re-export through the authenticated execution plane and verify an approved live upstream.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-009-direct-reexport-drafts.md, backend/tests/external-mcp.test.ts, backend/tests/integration/authoring.integration.test.ts, and CODEX-0041.
+
+## CODEX-0043 — Store approved direct re-export deployments
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Partial
+Prompt fidelity: Exact
+
+### User prompt
+
+> next steps
+
+### User intent
+
+Continue from graphless draft authoring into the approved deployment path for direct re-exports.
+
+### Initial repository state
+
+Previous MVP changes were present in the working tree. The control plane stored graphless external tool revisions and could test them. No deployment storage existed. The execution plane exposed liveness, and live OAuth proof checks remained open.
+
+### Context consulted
+
+Product goals, requirements, stack, architecture and security boundaries, plan, status and tracker, master specification §§ 31–32, the OAuth proof status, ADR-008 and ADR-009, and the existing control plane, pins and revision storage.
+
+### Implementation approach
+
+Implement the initial MVP-09 persistence and MVP-10 approval API path for direct external tools. Use PostgreSQL to store the approval, immutable artifact, active pointer and audit history.
+
+### Decisions
+
+Bind a single-use approval to the current saved revision, reviewed alias and dashboard owner for 15 minutes. Freeze pin metadata and the credential reference in the artifact. Serialize deployment changes by project and check the expected active deployment. Permit rollback only to an already published artifact of the same capability. Keep archived tools out of active resolution.
+
+### Changes made
+
+Added a Prisma migration and the direct deployment repository. Wired same-origin owner-session API routes for approval, head reads, activation and rollback. Added database immutability and audit records, integration coverage and ADR-010. Updated the MVP tracker, implementation plan and status, architecture, and local development guide.
+
+### Verification
+
+46 unit tests and seven PostgreSQL and Redis integration tests passed with two Vitest workers. The deployment integration exercised the Fastify owner-session API and PostgreSQL state, including no-session and wrong-origin denial, expiry, replay, stale revision and version rejection, project isolation, a concurrent activation, rollback, audit records and archival. Prisma validation, workspace type checks, lint, production builds, formatting, evidence validation and diff whitespace checks passed.
+
+### Issues encountered
+
+The first TypeScript check found a readonly tuple passed to the PostgreSQL integration test's mutable parameters overload.
+
+### Corrections and iterations
+
+Passed a mutable parameter array. Used reviewed test commands to run pnpm outside the Windows sandbox and applied migrations only to disposable integration schemas.
+
+### Outcome
+
+Owner-approved direct tool artifacts can be activated and rolled back in the control plane. Public execution, graph artifact publication and the Studio approval screens remain open. The execution plane was never exposed to external traffic for this work.
+
+### Next steps
+
+Complete the live OAuth proof, then integrate resource-token authorization and active artifact resolution into MCP discovery and invocation. Verify public direct re-export with an approved upstream.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-010-direct-tool-deployment-storage.md, backend/tests/integration/authoring.integration.test.ts, and CODEX-0042.
+
+## CODEX-0044 — Authorize execution-plane direct MCP tools
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Partial
+Prompt fidelity: Exact
+
+### User prompt
+
+> proceed with next steps
+
+### User intent
+
+Continue authenticated MCP discovery and invocation after deployment storage.
+
+### Initial repository state
+
+The working tree contained owner approval and activation of immutable direct tool artifacts. The execution plane exposed liveness. The local environment had no execution OAuth settings or approved external MCP target configuration for an end-to-end live check.
+
+### Context consulted
+
+Tracker, goals, requirements, technology stack, plan, implementation status, master authorization and deployment requirements, MCP authorization specification, SDK types and transport implementation, ADR-010, the OAuth proof, dashboard identity and vault, and direct deployment storage.
+
+### Implementation approach
+
+Enable the execution route only when resource settings are supplied. Authorize each request before loading the current active artifacts. Reuse the official MCP SDK and the bounded upstream pin client.
+
+### Decisions
+
+Use an explicitly configured issuer and JWKS URL while the production provider remains open. Use one project-specific audience and an `mcp:tools` scope. Map the verified issuer and subject to current project membership and require a per-project capability-ID grant. Require current owner access and an available origin-bound vault credential for bearer-backed calls. Keep the loopback listener and preserve liveness when disabled.
+
+### Changes made
+
+Added execution-plane configuration, token verification, protected-resource metadata, and MCP discovery and invocation. Added tenant-scoped active artifact queries, per-tool grant checks, and upstream target and vault checks. Suppressed raw MCP request URL logging. Added signed-token tests using both SDK protocol modes and a disposable PostgreSQL test that exercised the newly activated artifact. Updated architecture, status, plan, tracker, and local configuration guidance and added ADR-011.
+
+### Verification
+
+49 unit tests passed, including actual MCP SDK clients in both protocol modes. Tests covered missing and wrong tokens, wrong issuer and audience, multi-audience tokens, expiration and not-before, missing scope, absent grants, removed membership, removed upstream approval and revoked vault credentials. All seven PostgreSQL and Redis tests passed, including a signed request resolving and invoking the current PostgreSQL artifact with a synthetic upstream. Workspace lint and type checks passed. The contracts and backend production builds passed sequentially, and the frontend production build passed with one page worker. The native launcher returned HTTP 200 for liveness and HTTP 404 for the MCP path without OAuth configuration.
+
+### Issues encountered
+
+The first SDK invocation test used the wrong cancellation field. The first modern discovery attempt also omitted the SDK's MCP routing headers at the Fastify adapter. The parallel workspace build exhausted available Windows memory.
+
+### Corrections and iterations
+
+Combined the transport and SDK request signals through `context.mcpReq.signal`. Passed the modern MCP method and name headers to the internal protocol adapter. The upstream client continues to receive only its own separately constructed request headers. Retried the frontend build with the installed Next.js worker-count setting for that process.
+
+### Outcome
+
+Authenticated direct tool discovery and invocation pass local verification. The execution resource was not configured or exposed publicly. The tests used synthetic signing keys and upstream behavior, and no production OAuth provider was selected.
+
+### Next steps
+
+Run remaining live OAuth negative checks and verify an approved live upstream. Finish graph artifact support and the Studio approval screens in their respective tracker items.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-011-project-mcp-resource-authorization.md, backend/tests/execution-mcp.test.ts, backend/tests/integration/authoring.integration.test.ts, and CODEX-0043.
+
+## CODEX-0045 — Add Studio approval and rollback controls
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: None
+Status: Partial
+Prompt fidelity: Exact
+
+### User prompt
+
+> next steps
+
+### User intent
+
+Continue the next locally verifiable MVP work while live direct re-export requires an authorized OAuth resource and upstream.
+
+### Initial repository state
+
+The working tree contained the prior MVP changes. The Studio direct draft screen could test a saved revision, but owner approval, activation and rollback were available only through the API. The execution route was opt-in and verified with synthetic signed tokens.
+
+### Context consulted
+
+Tracker, goals, requirements, stack, implementation plan and status, architecture, master specification § 31, Studio design guidance, ADR-010, and the existing direct draft, approval API and deployment queries.
+
+### Implementation approach
+
+Add a deployment panel to the direct draft screen. Extend the owner-scoped overview endpoint to supply the active version, current draft, pending approval and bounded deployment history.
+
+### Decisions
+
+Keep approval and activation separate. Send the reviewed revision and tool name when approving and the displayed active deployment ID when activating or rolling back. Recover an unused approval from PostgreSQL after reload. A conflict refreshes the overview and requires another explicit action. Return history metadata and omit artifact payloads. Page older versions using a deployment cursor.
+
+### Changes made
+
+Added the browser-safe deployment overview contract, owner-scoped history and approval queries, and the Studio deployment panel. Updated local setup, status, implementation plan, tracker, and ADR-010. Extended PostgreSQL integration coverage for overview authorization, approval recovery and consumption, and cursor paging.
+
+### Verification
+
+49 unit tests and seven PostgreSQL and Redis integration tests passed. Lint, sequential workspace type checks, and production builds passed. Playwright in headless Chrome exercised approval, pending approval recovery after reload, activation, detection of a changed draft, activation of its replacement, and a cancelled and confirmed rollback. The page fit a 360-pixel viewport without horizontal overflow. The temporary loopback test used the real Fastify routes and a disposable PostgreSQL schema with a synthetic owner session. PostgreSQL confirmed the restored artifact and the three expected audit records.
+
+### Issues encountered
+
+The parallel workspace type check exhausted available Windows memory. The production build succeeded with one Next.js page worker and reported a nonfatal Turbopack cache write failure under the same memory pressure.
+
+### Corrections and iterations
+
+Used reviewed execution for pnpm under the Windows sandbox and reran workspace type checks sequentially. The database fixture was isolated in a disposable schema.
+
+### Outcome
+
+The direct draft owner flow passed local browser verification. MVP-09 and MVP-10 remain in progress for graph artifact publication and live release verification.
+
+### Next steps
+
+Apply the same approval boundary to compiled graph artifacts and complete the approved live OAuth and upstream checks.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-010-direct-tool-deployment-storage.md, frontend/app/studio/editor/deployment-panel.tsx, and backend/tests/integration/authoring.integration.test.ts.
+
+## CODEX-0046 — Publish deterministic graph artifacts
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 8d626c7
+Resulting commit: The commit containing this entry
+Status: Partial
+Prompt fidelity: Exact
+
+### User prompt
+
+> proceed with next steps
+
+> Commit the changes made till now with phase ref done till now and stuff
+
+### User intent
+
+Continue the next unblocked MVP work identified by the tracker and the previous Studio deployment task.
+
+### Initial repository state
+
+The working tree already contained the direct re-export approval, activation, rollback, and authenticated MCP implementation. Graph revisions could be run in Studio and had no publication path. Live OAuth negative checks and approved upstream verification were still open.
+
+### Context consulted
+
+MVP-09 and MVP-10, product goals, requirements, stack, architecture, security policy, implementation plan and status, local development instructions, master specification §§ 31–32 and 36, ADR-010, ADR-011, and direct deployment, graph compiler, bounded runtime, and Studio code.
+
+### Implementation approach
+
+Extend the existing revision-bound owner approval and PostgreSQL activation path to compiled deterministic graphs. Reuse the Studio deployment panel and the execution plane's resource-token, membership and capability-grant checks.
+
+### Decisions
+
+Compile on approval for validation and on activation from the same immutable revision. Persist the indexed graph plus the input and output schemas. Keep the existing artifact table, single-use approval, active pointer, and rollback history. Restrict this graph publication slice to built-in operations without outbound calls pending runtime authorization for published graph connectors. The user then authorized a local commit of the accumulated workspace changes with phase references.
+
+### Changes made
+
+Added graph artifact publication and execution, compilation errors in the deployment API and Studio, and deployment controls for saved graph revisions. Added a regression test across Fastify, PostgreSQL and signed MCP requests. Updated the architecture, tracker, status, implementation plan, development guide and ADRs. The requested checkpoint also includes the previously accumulated Studio improvements, outbound HTTPS and vault implementation, external MCP pins and direct re-exports, owner deployment controls, and authenticated MCP execution.
+
+### Verification
+
+49 unit tests and eight PostgreSQL and Redis integration tests passed. The new integration test checked invalid and outbound graphs, editor approval denial, exact schemas and arguments, stale approvals, replacement, rollback, and archival. Workspace lint, sequential type checks, and sequential production builds passed.
+
+### Issues encountered
+
+The sandbox denied pnpm path resolution. The first database probe lacked the required SCRAM credential. The first graph integration assertion treated the legacy MCP response as bare JSON. The SDK's schema type required mutable copies of the stored required-field arrays.
+
+### Corrections and iterations
+
+Used reviewed pnpm execution outside the sandbox, loaded the ignored local database setting without printing it, decoded the MCP event-stream envelope, and copied the required-field arrays into the SDK response.
+
+### Outcome
+
+Deterministic graph publication, invocation and rollback passed local backend integration. The Studio wiring passed production build and type checks. Browser verification of the new graph deployment flow and the remaining live release checks are pending.
+
+### Next steps
+
+Verify the graph deployment flow in Studio, add published graph connector authorization and cache integration, and complete the approved live OAuth and upstream checks.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/decisions/ADR-010-direct-tool-deployment-storage.md, backend/tests/integration/authoring.integration.test.ts, and CODEX-0045.

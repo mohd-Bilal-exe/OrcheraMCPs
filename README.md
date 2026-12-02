@@ -4,7 +4,7 @@
 
 Orchera is open-source, harness-independent capability infrastructure. Build and test reusable capabilities in Studio, re-export existing tools directly, and publish approved revisions through MCP for compatible agent harnesses.
 
-[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [Self-hosting](docs/guides/SELF_HOSTING.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [Self-hosting](docs/guides/SELF_HOSTING.md) · [Google Cloud staging](docs/guides/GCP_STAGING.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
 ## Current status
 

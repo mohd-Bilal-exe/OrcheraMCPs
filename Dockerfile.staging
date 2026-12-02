@@ -1,0 +1,29 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+
+# Prisma uses OpenSSL both during installation and when deploying migrations.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY frontend/package.json frontend/package.json
+COPY backend/package.json backend/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+RUN npm install --global "$(node -p "require('./package.json').packageManager")" \
+    && pnpm install --frozen-lockfile
+
+COPY LICENSE tsconfig.base.json ./
+COPY backend/src backend/src
+COPY backend/prisma backend/prisma
+COPY backend/prisma.config.ts backend/tsconfig.build.json backend/tsconfig.json backend/
+COPY packages/contracts/src packages/contracts/src
+COPY packages/contracts/tsconfig.json packages/contracts/
+COPY frontend/app frontend/app
+COPY frontend/control-origin.ts frontend/next.config.ts frontend/postcss.config.mjs frontend/tsconfig.json frontend/
+COPY scripts/check-mcp-oauth.mjs scripts/
+
+ENV CONTROL_HOST=control NEXT_TELEMETRY_DISABLED=1
+RUN pnpm build && chown -R node:node /app/frontend/.next
+USER node
+CMD ["node", "backend/dist/apps/control-plane/index.js"]

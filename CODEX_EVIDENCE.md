@@ -39,7 +39,7 @@ Node.js 24 and pnpm 12.18.0 run the workspace. Next.js 16.4.6 and Tailwind CSS 4
 
 ### A6. Node and execution model
 
-The graph path uses versioned NodeSpecs, per-graph NodeInstances, indexed transfers, and a bounded DAG runtime. Direct re-export uses a pinned MCP mapping. Planned Studio port exposure stays in authoring metadata. Published Resend will reuse the bounded graph path with live send authorization.
+The graph path uses versioned NodeSpecs, per-graph NodeInstances, indexed transfers, and a bounded DAG runtime. Direct re-export uses a pinned MCP mapping. Studio port exposure stays in authoring metadata. Published graph and direct calls share active deployment checks, cancellation, a call deadline, and redacted telemetry. Published Resend uses the bounded graph path with live send authorization.
 
 ### A7. Security model
 
@@ -3473,3 +3473,383 @@ Continue the approved live provider and HTTPS walkthrough checks in the tracker 
 ## What changed
 
 The evidence records the move to capability-first infrastructure, verified compact Studio nodes, local approval-gated Resend publication, management MCP review requests, external MCP authoring in Studio, initial performance baselines, and local release checks and public OAuth preflight evidence.
+
+## CODEX-0052 — Run the local development stack
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: fda1de3
+Resulting commit: Working tree
+Status: Complete
+
+### User prompt
+
+run all
+
+Prompt fidelity: Exact
+
+### User intent
+
+Start the Orchera development services locally.
+
+### Initial repository state
+
+The working tree was clean. The run-all skill and local launcher were available.
+
+### Context consulted
+
+Run-all skill, package scripts, local development guide, product goals, requirements, stack, architecture, and MVP tracker.
+
+### Implementation approach
+
+Run pnpm dev:local in a persistent session and check the local endpoints.
+
+### Decisions
+
+Use local mode and leave the application servers running. Reuse the existing PostgreSQL and Redis processes.
+
+### Changes made
+
+Started four application servers and added this evidence entry.
+
+### Verification
+
+Studio and both backend liveness endpoints returned HTTP 200. The MCP proof logged that it was listening and responded with HTTP 405 to GET. The unauthenticated projects API returned 401. PostgreSQL was listening on loopback port 55441 and Redis on port 6379.
+
+### Issues encountered
+
+Docker was unavailable, so the launcher skipped Compose.
+
+### Corrections and iterations
+
+Checked PostgreSQL process-owned listeners after finding no listener on the default Compose port.
+
+### Outcome
+
+The four local application servers are running, and both infrastructure processes are listening.
+
+### Next steps
+
+None for this startup request.
+
+### Evidence references
+
+package.json, scripts/dev-stack.mjs, and docs/guides/LOCAL_DEVELOPMENT.md.
+
+## CODEX-0053 — Share published capability invocation policy
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: fda1de3
+Resulting commit: Working tree
+Status: Complete
+
+### User prompt
+
+continue building next steps [MVP_TRACKER.md](docs/MVP_TRACKER.md)
+
+Prompt fidelity: Exact
+
+### User intent
+
+Advance the next unblocked MVP work in the current checkout.
+
+### Initial repository state
+
+The working tree already contained CODEX-0052 in this evidence file. The current Git head was fda1de3.
+
+### Context consulted
+
+MVP tracker, product goals, requirements, technology stack, architecture, security policy, implementation plan and status, local development and release guides, master specification § 9 and criteria 19, 24, 26 and 27, ADR-011, ADR-013, and ADR-015.
+
+### Implementation approach
+
+Advance MVP-09 with the capability-first plan's shared invocation policy for published graphs and direct MCP re-exports.
+
+### Decisions
+
+Use the existing signed-token execution path and keep schema validation and per-implementation limits in the graph runtime and direct MCP adapter. Start the shared five-second deadline before the active deployment lookup so a cancelled or expired invocation cannot dispatch when the lookup finishes. Use deployment identifiers and outcomes for logs. The outstanding live tests require authorized environments and test credentials.
+
+### Changes made
+
+Added a published invocation domain module and wired the production MCP route to it. Moved the shared active deployment and connector checks, cancellation, error handling, and redacted completion logging into the module. Kept the Resend retry guidance and audit fields. Added regression coverage for a cancellation while deployment lookup is pending and asserted redacted logging through both supported SDK modes. Updated the tracker, implementation plan and status, architecture, and ADR-011.
+
+### Verification
+
+All 61 unit tests and 11 integration tests passed. The integration run loaded loopback PostgreSQL settings from the existing ignored backend environment file and used local Redis. It covered both published implementation kinds, exact revisions, rollback and warm-cache revocation. `npm run lint`, `npx --no-install tsc --noEmit -p backend/tsconfig.json`, `pnpm typecheck`, and `pnpm build` passed.
+
+### Issues encountered
+
+The managed sandbox denied pnpm path resolution and the sandboxed direct compiler invocation reported dependency type errors. The reviewed workspace commands resolved the configured dependencies and passed. Live OAuth, approved upstream, and Resend acceptance remain pending.
+
+### Corrections and iterations
+
+Verified the checkout's actual committed baseline and updated the tracker reference from 1871648 to fda1de3.
+
+### Outcome
+
+The shared invocation slice passed local checks. The MVP-09 tracker entry remains in progress.
+
+### Next steps
+
+Complete the live OAuth, approved upstream and Resend checks in the authorized test environments.
+
+### Evidence references
+
+[MVP tracker](docs/MVP_TRACKER.md) and [implementation plan](docs/IMPLEMENTATION_PLAN.md).
+
+## CODEX-0054 — Prepare the HTTPS staging gateway
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: fda1de3
+Resulting commit: Working tree
+Status: Complete
+
+### User prompt
+
+keep builinding untill i need to test live with gpt and need to host before we move further
+
+Prompt fidelity: Exact
+
+### User intent
+
+Finish locally verifiable MVP work up to the hosting and live ChatGPT handoff.
+
+### Initial repository state
+
+The working tree contained the shared invocation work and its evidence. The self-hosting guide listed required routes and settings. Only the isolated echo proof had a checked-in deployment artifact.
+
+### Context consulted
+
+MVP-09 and MVP-12, master specification § 32 and criteria 18, 19 and 28, the release walkthrough, self-hosting guide, and current execution and management resource routes.
+
+### Implementation approach
+
+Provide a runnable HTTPS gateway configuration that follows the existing single-host self-hosting guide.
+
+### Decisions
+
+Use Caddy as the worked example and keep the existing three loopback services. Use two DNS hosts. The MCP host serves execution and optional management under their existing distinct paths, audience values, and scopes. Use Caddy's default streaming behavior for disconnect propagation.
+
+### Changes made
+
+Added the deployable Caddyfile with an explicit MCP route allowlist and fallback HTTP 404. Updated the self-hosting guide and tracker with the local rehearsal and staging handoff. The first ChatGPT smoke test uses an approved addition graph in a dedicated project.
+
+### Verification
+
+Caddy v2.11.9 formatting and validation passed. A loopback TLS rehearsal with a locally trusted CA reached Studio and its protected authoring API through the proxy. Built Fastify execution and management routes returned their project-specific OAuth metadata and 401 challenges. The gateway rejected the execution token at the management resource, and forwarded signed tool discovery and invocation at the execution resource with a synthetic upstream. Closing the client socket cancelled an in-flight tool call through the proxy. The MCP host returned 404 for liveness.
+
+### Issues encountered
+
+The first rehearsal hit `EADDRINUSE` because local services were already running. Public staging has yet to be provisioned.
+
+### Corrections and iterations
+
+Reran the rehearsal using ephemeral ports for the built MCP fixtures and reused the running Studio. Caddy bound to loopback and used a temporary CA without changing the system trust store.
+
+### Outcome
+
+The local HTTPS gateway and hosted-test instructions are ready. The public deployment and live ChatGPT check are the next release gate.
+
+### Next steps
+
+Host the staging services with the intended public DNS names and dedicated OAuth client. Verify public discovery and invoke the owner-approved addition graph from ChatGPT before expanding the release walkthrough.
+
+### Evidence references
+
+[Self-hosting guide](docs/guides/SELF_HOSTING.md) and [release walkthrough](docs/guides/MVP_RELEASE_WALKTHROUGH.md).
+
+## CODEX-0055 — Document Google Cloud staging deployment
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: fda1de3
+Resulting commit: Working tree
+Status: Complete
+
+### User prompt
+
+Add detailed step by step guide to host this, and imma use gcp to host
+
+Prompt fidelity: Exact
+
+### User intent
+
+Add a detailed Google Cloud guide for hosting the full Orchera MVP and running the first ChatGPT smoke test.
+
+### Initial repository state
+
+The working tree contained the earlier shared invocation and Caddy staging changes, plus an unrelated untracked index.html.
+
+### Context consulted
+
+MVP-09 and MVP-12, master specification § 32 and criteria 18, 19 and 28, the repository hosting and OAuth guides, runtime entry points, and official Google Cloud, Auth0, OpenAI, Node.js and Caddy documentation.
+
+### Implementation approach
+
+Write a Compute Engine runbook aligned with the checked-in Caddyfile and loopback listeners.
+
+### Decisions
+
+Use a single Debian staging VM, colocated PostgreSQL and IAP SSH. Separate Studio sign-in from the ChatGPT OAuth client and document the exact resource and grant bootstrap order.
+
+### Changes made
+
+Added the Google Cloud staging runbook and linked it from the README, self-hosting guide and tracker. It covers packaging a reviewed revision, provisioning a Compute Engine VM with static IPv4 and IAP-only SSH, installing Linux dependencies and PostgreSQL, migrating, configuring systemd and Caddy, setting up Auth0, and verifying an approved tool from ChatGPT.
+
+### Verification
+
+Validated all 15 Bash blocks with Bash syntax checks. Checked local links and anchors, the example execution grant JSON, and service commands against the repository. Lint, workspace and backend type checks, all 61 unit tests, scoped formatting, evidence validation, and git diff whitespace checks passed.
+
+### Issues encountered
+
+The hosted echo proof and project execution verifier apply different audience checks. The guide records the full endpoint's exact single-audience requirement and the possible additional audience when the issuer advertises OIDC scopes. No GCP or Auth0 resources were changed. The public deployment and authenticated ChatGPT invocation remain unverified.
+
+### Corrections and iterations
+
+Put Studio sign-in and the first project creation ahead of the project-specific Auth0 API and execution grant because the project UUID is generated in Studio.
+
+### Outcome
+
+The GCP runbook is ready for a staging deployment.
+
+### Next steps
+
+Deploy the reviewed staging revision and run the public OAuth preflight and ChatGPT smoke test.
+
+### Evidence references
+
+[Self-hosting guide](docs/guides/SELF_HOSTING.md) and [MVP tracker](docs/MVP_TRACKER.md).
+
+## CODEX-0056 — Package single-host Docker staging
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: fda1de3
+Resulting commit: Working tree
+Status: Partial
+
+### User prompt
+
+More over could you do that for me??&#x20;
+
+OR MAYBE A DOCKER IMAGE THAT SIMPLIFIES HOSTING THROUGHA SINGLE FILE?
+
+Prompt fidelity: Exact
+
+### User intent
+
+Simplify hosting the full Orchera MVP on GCP with Docker and a single entry-point configuration.
+
+### Initial repository state
+
+The working tree included the shared invocation module, bare-metal Caddy configuration and Compute Engine runbook. Existing Docker artifacts cover the isolated MCP proof and local database dependencies.
+
+### Context consulted
+
+MVP-09 and MVP-12, master specification § 32 and criteria 18, 19 and 28, goals, requirements, architecture, technology stack, hosting guides, runtime entry points, and official Docker and Caddy documentation.
+
+### Implementation approach
+
+Build one application image and run its Studio, control, execution, and migration roles from a single hosting Compose file with Caddy and PostgreSQL.
+
+### Decisions
+
+Keep bare-metal loopback defaults, compile Studio's container rewrite to the control service hostname, and publish only Caddy ports 80 and 443. Place PostgreSQL on a separate internal network. Start control and execution after the migration job succeeds.
+
+### Changes made
+
+Added the staging Dockerfile, build-context allowlist, Compose file, and private environment template. Parameterized the listener and existing Caddy upstreams for internal container networking. Added a Linux CI job for a migration and gateway startup smoke test. Linked the Compose path from the Google Cloud runbook and self-hosting guide, and updated the architecture and MVP tracker.
+
+### Verification
+
+Docker Compose v5.8.1 validated the model. Inspected migration ordering, isolated PostgreSQL networking, and the gateway's exclusive published ports. Caddy v2.11.9 validated the same configuration with loopback and Compose upstream addresses. Docker Hub resolved the pinned Caddy and PostgreSQL tags. All 61 unit tests and 11 local integration tests passed. Workspace lint, TypeScript, application production build, scoped formatting, and evidence validation passed.
+
+### Issues encountered
+
+Docker was absent on the Windows host and in Ubuntu WSL. A checksum-verified temporary Engine started in WSL, but its layer store returned an input/output error while unpacking the official Node base image. A subsequent WSL diagnostic failed with `Wsl/Service/CreateInstance/E_FAIL`. The container image build and CI smoke test have yet to finish on a working Linux runner. Public GCP deployment was outside the Docker packaging work.
+
+### Corrections and iterations
+
+Validated the Compose configuration with the official standalone binary and added the repeatable Linux smoke test for the first CI run.
+
+### Outcome
+
+The repository contains the Compose deployment and operator setup. The container build and full stack startup remain unverified.
+
+### Next steps
+
+Run the Compose smoke test on a working Docker host, then deploy the reviewed revision to the GCP staging VM.
+
+### Evidence references
+
+[GCP staging runbook](docs/guides/GCP_STAGING.md) and [MVP tracker](docs/MVP_TRACKER.md).
+
+## CODEX-0057 — Commit and push GCP staging and MVP work
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: fda1de3
+Resulting commit: This commit
+Status: Complete
+
+### User prompt
+
+COMMIT AND PUSH THE CHANGES
+
+Prompt fidelity: Exact
+
+### User intent
+
+Commit the accumulated Orchera MVP and staging work and publish it to the configured GitHub branch.
+
+### Initial repository state
+
+Local main and GitHub main both pointed to fda1de3. Shared invocation policy, the GCP runbook, and Docker staging were present in the working tree. An unrelated untracked index.html contained a glucometer landing page.
+
+### Context consulted
+
+MVP tracker, requirements, architecture, release history, staged-path candidates and the caveman-commit skill.
+
+### Implementation approach
+
+Review and stage the Orchera files explicitly, run release checks, and make a normal fast-forward push.
+
+### Decisions
+
+Use the existing main branch and preserve the unrelated file. Keep the Docker image acceptance open pending Linux CI evidence.
+
+### Changes made
+
+Reviewed and staged 20 Orchera files for one release checkpoint. The snapshot includes shared published invocation policy, GCP staging instructions, the Compose deployment, and the Linux CI smoke test.
+
+### Verification
+
+Verified the remote branch matched the local starting commit. Scoped formatting, lint, workspace type checks, production builds, 61 unit tests, 11 PostgreSQL and Redis integrations, evidence validation, and staged whitespace checks passed. Checked new deployment and source paths for common credential patterns.
+
+### Issues encountered
+
+The last local Docker build was blocked by a WSL storage error, recorded in CODEX-0056.
+
+### Corrections and iterations
+
+None.
+
+### Outcome
+
+The reviewed snapshot is ready for a normal fast-forward push. Remote publication is verified after the commit is created.
+
+### Next steps
+
+Check the hosted Linux smoke test and continue to the public staging and ChatGPT acceptance checks.
+
+### Evidence references
+
+[MVP tracker](docs/MVP_TRACKER.md) and [GCP staging runbook](docs/guides/GCP_STAGING.md).

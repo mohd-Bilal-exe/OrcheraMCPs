@@ -16,7 +16,10 @@ export async function listen(
 ) {
   try {
     const port = portSchema.parse(process.env[portVariable] ?? String(defaultPort));
-    await app.listen({ host: '127.0.0.1', port });
+    const host = z
+      .enum(['127.0.0.1', '0.0.0.0'])
+      .parse(process.env.ORCHERA_BIND_HOST ?? '127.0.0.1');
+    await app.listen({ host, port });
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
         void app.close().catch((error: unknown) => {

@@ -1,6 +1,6 @@
 # Orchera MVP tracker
 
-Updated 2026-12-02. The committed implementation baseline is main at `1871648`.
+Updated 2026-12-02. The committed implementation baseline is main at `fda1de3`.
 
 Use this file to pick the next unblocked item and track it through verification. Update the affected item and its evidence when implementation changes. Mark an item complete once its acceptance check passes. Record task history in the [Codex evidence log](../CODEX_EVIDENCE.md).
 
@@ -61,6 +61,12 @@ MVP-11 passed signed-token integration for draft creation, conflict-safe revisio
 
 The local release tests list and invoke a compiled graph and a direct re-export through the same signed project MCP resource, reject oversized requests before dispatch, and cancel an in-flight call after the HTTP client disconnects. The production migration command applied all eight migrations in a fresh disposable PostgreSQL schema and reported none pending on rerun. See the [self-hosting guide](guides/SELF_HOSTING.md).
 
+The single-host TLS gateway passed a loopback rehearsal with a local CA. It forwarded Studio and its protected authoring rewrite, served the execution and management OAuth challenges and metadata on separate resource paths, and carried a signed tool call. Disconnecting the client through the gateway cancelled dispatch in progress. The next end-to-end gate is hosting the test project on public HTTPS and invoking an approved graph from ChatGPT. See the [staging gateway and first invocation](guides/SELF_HOSTING.md#https-reverse-proxy).
+
+The [Google Cloud staging runbook](guides/GCP_STAGING.md) covers Compute Engine provisioning through the first ChatGPT invocation. Verify the full project endpoint with a live token whose only audience is the project URL. The echo proof applied a different audience check.
+
+For MVP-12 staging, [the Compose deployment](guides/GCP_STAGING.md#quick-path-with-docker-compose) packages the applications in one image and starts PostgreSQL, migrations, and the HTTPS gateway in order. The public deployment and live ChatGPT verification remain open.
+
 Local redaction checks cover rejected OAuth and MCP URLs, management traces from successful and failed tests, and published Resend artifacts and audit logs. Resend artifacts retain their approved configuration and vault credential reference. Invocation logs record the authorized revision, timing, and outcome.
 
 MVP-04 passed live Auth0 sign-in, protected authoring and Studio sign-out. PostgreSQL confirmed session revocation, and signed-out project and draft requests returned HTTP 401. Integration tests verified tenant isolation, atomic owner creation and concurrent revision saves. See the [dashboard identity decision](decisions/ADR-004-dashboard-identity.md) and [verification evidence](../CODEX_EVIDENCE.md#codex-0035--verify-mvp-04-dashboard-logout).
@@ -72,6 +78,8 @@ MVP-07 passed a real read-only HTTPS request from a saved draft. Tests covered d
 MVP-08 supports owner-scoped discovery, immutable PostgreSQL tool pins, origin-bound bearer authentication, draft graph composition, and graphless re-export drafts. Studio lets owners choose a project-approved server, review schemas, confirm a test, pin the tool, and create a direct re-export. The browser flow passed with a synthetic upstream. Protected direct re-export discovery and invocation passed locally. Live verification still requires an approved upstream and OAuth resource. See the [Studio walkthrough](guides/LOCAL_DEVELOPMENT.md#discover-and-test-an-external-mcp-tool) and the [direct re-export decision](decisions/ADR-009-direct-reexport-drafts.md).
 
 MVP-09 and MVP-10 have owner-session approval and activation APIs, immutable PostgreSQL artifacts, rollback, and audit events. Studio supports review, approval, activation, and rollback for direct re-exports and deterministic graphs. Playwright verified graph approval recovery after reload, invalid revision rejection, replacement, rollback, and editor access restrictions. The execution plane serves both artifact types through resource-token protected discovery and invocation. Signed local tests cover both SDK protocol modes. PostgreSQL integration verifies exact graph revision activation and rollback through MCP. Memory and Redis artifact reads passed integration checks for hits, fallback, and tenant isolation. The Resend connector passed local publication authorization. Live OAuth and upstream verification remain open. See the [browser verification](../CODEX_EVIDENCE.md#codex-0047--verify-graph-publication-in-studio), [deployment decision](decisions/ADR-010-direct-tool-deployment-storage.md), [resource authorization decision](decisions/ADR-011-project-mcp-resource-authorization.md), and [artifact cache decision](decisions/ADR-012-immutable-artifact-cache.md).
+
+MVP-09 now shares active deployment and connector eligibility checks, a five-second invocation deadline, and redacted execution logs across published graphs and direct MCP tools. Local tests cover cancellation during artifact lookup, both SDK protocol modes, and the existing approval, rollback and revocation flows. See the [invocation policy](decisions/ADR-011-project-mcp-resource-authorization.md) and [verification evidence](../CODEX_EVIDENCE.md#codex-0053--share-published-capability-invocation-policy).
 
 For MVP-05, the hosted echo proof returned the expected OAuth challenge and metadata on hello-00002-4t5. ChatGPT sign-in, discovery and invocation passed with a predefined Auth0 client, and a repeat invocation through the connected plugin returned the expected echo. The repeatable public preflight passed again on 2026-12-01. Complete the remaining [live verification checks](architecture/MCP_ARCHITECTURE.md#mvp-05-live-verification), including invalid PKCE and wrong-audience token rejection, before selecting a production provider.
 

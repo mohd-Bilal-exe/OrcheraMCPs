@@ -8,6 +8,7 @@ import {
   grantKey,
   readExecutionConfig,
 } from '../src/apps/execution-plane/auth.ts';
+import { publishedInvocations } from '../src/modules/published-invocation/index.ts';
 
 const project = '028dec92-6d83-4c33-9b9a-524534ffec75';
 const other = '2ef9b71f-ddbc-40af-8c4e-6af6c7aee0df';
@@ -63,14 +64,18 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
   const resolveMember = vi.fn().mockResolvedValue({ id: 'verified-user', role: 'owner' });
   const testPinned = vi.fn().mockResolvedValue({ text: ['synthetic echo'] });
   const isTargetApproved = vi.fn().mockReturnValue(true);
-  const app = buildExecutionApp({
-    origin,
-    issuer,
-    grants: new Map([[grantKey(project, 'granted-subject'), [capability]]]),
-    verify: createExecutionVerifier(issuer, async () => publicKey),
-    deployments: { listGranted: granted, resolveProjectMember: resolveMember },
-    upstream: { isTargetApproved, testPinned },
-  });
+  const logs: string[] = [];
+  const app = buildExecutionApp(
+    {
+      origin,
+      issuer,
+      grants: new Map([[grantKey(project, 'granted-subject'), [capability]]]),
+      verify: createExecutionVerifier(issuer, async () => publicKey),
+      deployments: { listGranted: granted, resolveProjectMember: resolveMember },
+      upstream: { isTargetApproved, testPinned },
+    },
+    { stream: { write: line => logs.push(line) } }
+  );
   try {
     const metadata = await app.inject({ url: metadataPath, headers: { host: origin.host } });
     expect(metadata.json()).toMatchObject({
@@ -158,6 +163,22 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
       { arguments: { message: 'test' }, confirm: true },
       expect.any(AbortSignal)
     );
+    const invocations = logs
+      .map(line => JSON.parse(line))
+      .filter(log => log.msg === 'Capability invocation completed');
+    expect(invocations).toHaveLength(2);
+    for (const log of invocations) {
+      expect(log).toMatchObject({
+        projectId: project,
+        capabilityId: capability,
+        deploymentId: 'active',
+        revision: 1,
+        durationMs: expect.any(Number),
+        outcome: 'succeeded',
+      });
+      expect(JSON.stringify(log)).not.toContain('synthetic echo');
+      expect(log).not.toHaveProperty('arguments');
+    }
     isTargetApproved.mockReturnValue(false);
     const revokedTarget = await send(token);
     expect(revokedTarget.body).toContain('"tools":[]');
@@ -166,6 +187,59 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
   } finally {
     await app.close();
   }
+});
+
+it('skips dispatch when a published call is cancelled during active deployment resolution', async () => {
+  const pending = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  const testPinned = vi.fn();
+  const listGranted = vi.fn(async () => {
+    await pending.promise;
+    return [
+      {
+        id: 'active',
+        capabilityId: capability,
+        name: 'external_echo',
+        artifact: {
+          type: 'external-mcp' as const,
+          schemaVersion: 1 as const,
+          revision: 1,
+          pin: {
+            id: 'pin',
+            url: 'https://upstream.example.test/mcp',
+            credentialId: null,
+            snapshot: {
+              name: 'echo',
+              description: '',
+              fingerprint: 'ab'.repeat(32),
+              inputSchema: { type: 'object' as const },
+            },
+          },
+        },
+      },
+    ];
+  });
+  const { invoke } = publishedInvocations(
+    {
+      deployments: { listGranted, resolveProjectMember: async () => undefined },
+      upstream: { isTargetApproved: () => true, testPinned },
+    },
+    project,
+    { id: 'member', role: 'owner' },
+    [capability],
+    [capability]
+  );
+  const log = { info: vi.fn() };
+  const invocation = invoke('external_echo', {}, controller.signal, log);
+  expect(listGranted).toHaveBeenCalledWith(project, [capability], 'external_echo');
+  controller.abort();
+  pending.resolve();
+  expect(await invocation).toMatchObject({ isError: true });
+  expect(testPinned).not.toHaveBeenCalled();
+  expect(log.info).toHaveBeenCalledWith(
+    expect.objectContaining({ outcome: 'failed' }),
+    expect.any(String)
+  );
 });
 
 it('requires the live project vault credential before exposing a bearer-backed tool', async () => {

@@ -1,0 +1,144 @@
+name: orchera-staging
+
+x-application: &application
+  image: orchera-staging:local
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+
+x-database-url: &database-url postgresql://orchera:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.staging}@postgres:5432/orchera
+
+services:
+  postgres:
+    image: postgres:17.9-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: orchera
+      POSTGRES_USER: orchera
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.staging}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'orchera', '-d', 'orchera']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *application
+    build:
+      context: .
+      dockerfile: Dockerfile.staging
+    restart: 'no'
+    command: ['pnpm', 'db:deploy']
+    environment:
+      DATABASE_URL: *database-url
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  control:
+    <<: *application
+    environment:
+      ORCHERA_BIND_HOST: 0.0.0.0
+      DATABASE_URL: *database-url
+      DASHBOARD_ORIGIN: https://${ORCHERA_STUDIO_HOST:?Set ORCHERA_STUDIO_HOST}
+      DASHBOARD_OIDC_ISSUER: ${DASHBOARD_OIDC_ISSUER:?Set DASHBOARD_OIDC_ISSUER}
+      DASHBOARD_OIDC_CLIENT_ID: ${DASHBOARD_OIDC_CLIENT_ID:?Set DASHBOARD_OIDC_CLIENT_ID}
+      DASHBOARD_OIDC_CLIENT_SECRET: ${DASHBOARD_OIDC_CLIENT_SECRET:?Set DASHBOARD_OIDC_CLIENT_SECRET}
+    networks: [edge, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:3001/health/live").then(r => { if (!r.ok) process.exitCode = 1 })',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  execution:
+    <<: *application
+    command: ['node', 'backend/dist/apps/execution-plane/index.js']
+    environment:
+      ORCHERA_BIND_HOST: 0.0.0.0
+      DATABASE_URL: *database-url
+      EXECUTION_MCP_ORIGIN: ${EXECUTION_MCP_ORIGIN:-}
+      EXECUTION_OAUTH_ISSUER: ${EXECUTION_OAUTH_ISSUER:-}
+      EXECUTION_OAUTH_JWKS_URL: ${EXECUTION_OAUTH_JWKS_URL:-}
+      EXECUTION_MCP_GRANTS: ${EXECUTION_MCP_GRANTS:-}
+    networks: [edge, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:3002/health/live").then(r => { if (!r.ok) process.exitCode = 1 })',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  studio:
+    <<: *application
+    working_dir: /app/frontend
+    command: ['node', 'node_modules/next/dist/bin/next', 'start', '--hostname', '0.0.0.0']
+    networks: [edge]
+    depends_on:
+      control:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:3000/studio").then(r => { if (!r.ok) process.exitCode = 1 })',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      ORCHERA_STUDIO_HOST: ${ORCHERA_STUDIO_HOST:?Set ORCHERA_STUDIO_HOST}
+      ORCHERA_MCP_HOST: ${ORCHERA_MCP_HOST:?Set ORCHERA_MCP_HOST}
+      ORCHERA_STUDIO_UPSTREAM: studio:3000
+      ORCHERA_CONTROL_UPSTREAM: control:3001
+      ORCHERA_EXECUTION_UPSTREAM: execution:3002
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge]
+    depends_on:
+      studio:
+        condition: service_healthy
+      execution:
+        condition: service_healthy
+
+networks:
+  edge:
+  data:
+    internal: true
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:

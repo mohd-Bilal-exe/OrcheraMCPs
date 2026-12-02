@@ -32,3 +32,46 @@ jobs:
       - run: pnpm infra:up
       - run: pnpm db:deploy
       - run: pnpm test:integration
+
+  staging-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: 0123456789abcdef0123456789abcdef
+      ORCHERA_STUDIO_HOST: http://studio.example.test
+      ORCHERA_MCP_HOST: http://mcp.example.test
+      DASHBOARD_OIDC_ISSUER: https://issuer.example.test/
+      DASHBOARD_OIDC_CLIENT_ID: ci-client
+      DASHBOARD_OIDC_CLIENT_SECRET: ci-fixture
+      EXECUTION_MCP_ORIGIN: https://mcp.example.test
+      EXECUTION_OAUTH_ISSUER: https://issuer.example.test/
+      EXECUTION_OAUTH_JWKS_URL: https://issuer.example.test/jwks
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start the staging stack and check both gateway routes
+        run: |
+          override="$RUNNER_TEMP/orchera-staging-ci.yaml"
+          # Keep dashboard OIDC offline for this packaging smoke test.
+          cat > "$override" <<'EOF'
+          services:
+            control:
+              environment:
+                DASHBOARD_ORIGIN: ''
+                DASHBOARD_OIDC_ISSUER: ''
+                DASHBOARD_OIDC_CLIENT_ID: ''
+                DASHBOARD_OIDC_CLIENT_SECRET: ''
+          EOF
+          export COMPOSE_FILE="compose.staging.yaml:$override"
+          docker compose up --build --wait --wait-timeout 120
+          curl -fsS --retry 5 --retry-connrefused -H 'Host: studio.example.test' http://127.0.0.1/studio >/dev/null
+          curl -sS -H 'Host: studio.example.test' http://127.0.0.1/api/projects | grep -F 'Route GET:/api/projects not found'
+          project_path=/mcp/projects/028dec92-6d83-4c33-9b9a-524534ffec75
+          curl -fsS -H 'Host: mcp.example.test' "http://127.0.0.1/.well-known/oauth-protected-resource$project_path" |
+            jq -e --arg resource "https://mcp.example.test$project_path" '.resource == $resource and .scopes_supported == ["mcp:tools"]'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: mcp.example.test' "http://127.0.0.1$project_path")" = 401
+      - name: Print staging logs on failure
+        if: failure()
+        run: docker compose -f compose.staging.yaml logs --no-color
+      - name: Remove CI containers
+        if: always()
+        run: docker compose -f compose.staging.yaml down --volumes

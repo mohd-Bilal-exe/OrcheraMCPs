@@ -16,6 +16,10 @@ Orchera provides reusable capabilities to compatible agent harnesses through MCP
 
 The compiler and bounded execution engine are internal backend modules. Draft graphs compile explicit edges and implicit binding dependencies into indexed transfers. The executor schedules ready nodes from dependency counts and propagates cancellation through the invocation signal. The echo proof runs separately from the two Fastify processes. See the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
 
+The published invocation module resolves eligible active deployments for the execution plane and shares cancellation, the call deadline, and redacted logs across compiled graphs and direct MCP mappings. Graph execution and MCP forwarding validate against their own schemas and apply their respective runtime limits. See the [project MCP resource authorization decision](docs/decisions/ADR-011-project-mcp-resource-authorization.md).
+
+Single-host staging can run Studio, control, and execution as separate containers from the same application image. Compose waits for PostgreSQL and migrations before starting the application, then Caddy publishes HTTPS. PostgreSQL stays on a dedicated internal network. The application and database ports stay inside Docker. See the [Compose deployment steps](docs/guides/GCP_STAGING.md#quick-path-with-docker-compose).
+
 Studio projects the shared graph definition into React Flow. Canvas positions are optional draft metadata. The control plane stores them with the revision and the compiler uses the graph semantics to generate the artifact. Studio tests a named revision through the membership-scoped authoring API. See the [Studio draft editing decision](docs/decisions/ADR-005-studio-draft-editing.md).
 
 ## Proposed MVP architecture

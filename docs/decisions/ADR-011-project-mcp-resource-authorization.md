@@ -10,6 +10,8 @@ The MCP SDK serves both supported protocol eras. Requests authorize before artif
 
 The same configured grants cover deterministic graph artifacts. Discovery uses their stored tool schemas and invocation passes the stored compilation and request cancellation signal to the bounded runtime. Published Resend uses a separate owner-managed PostgreSQL capability grant. Its local authorization checks are verified. Live OAuth negative cases, provider selection, and release verification remain open. [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
+Published invocation uses the same deployment and connector eligibility checks as discovery. The call combines HTTP and MCP cancellation with a five-second deadline starting before active deployment lookup. Once lookup returns, cancellation or an expired deadline prevents dispatch. The graph runtime and direct MCP adapter validate arguments against their respective schemas and enforce their own concurrency and size limits. Resend still checks the live grant and credential when resolving its bearer. Resolved calls log project, capability, deployment, revision, duration, and outcome. Request arguments and upstream results stay outside those logs.
+
 ## What changed
 
 The project resource token, current membership, and capability grant stay mandatory for published Resend. The connector also checks its approved send policy and current credential. See [ADR-015](ADR-015-published-resend-capability.md).

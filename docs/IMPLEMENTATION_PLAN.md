@@ -21,7 +21,7 @@ Each phase depends on the preceding contracts and security boundaries. Authoriza
 1. Baseline Studio interactions and cold, worker-memory, and Redis artifact reads. Use a controlled upstream to isolate forwarding overhead.
 2. Deliver compact Studio nodes and the Resend node through a confirmed draft run and a published MCP call. Require exact-revision approval, scoped credential resolution, and runtime send authorization. See [ADR-014](decisions/ADR-014-progressive-node-configuration.md) and [ADR-015](decisions/ADR-015-published-resend-capability.md).
 3. Optimize measured costs. Profile active-version digest computation and catalog pagination before changing storage or retrieval. Finish the open live OAuth and upstream checks.
-4. Share invocation policy across graph and direct implementations. Deliver capability profiles before permission-aware static, discovery, and hybrid exposure. Follow with adapters, provenance, and Marketplace dependency reuse.
+4. Published graphs and direct MCP mappings now share deployment and connector eligibility checks, a call deadline, and redacted telemetry. Deliver capability profiles before permission-aware static, discovery, and hybrid exposure. Follow with adapters, provenance, and Marketplace dependency reuse.
 
 ## MVP-04 authenticated authoring
 

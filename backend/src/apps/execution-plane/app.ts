@@ -2,19 +2,12 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { createMcpHandler, Server } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type {
-  CredentialVault,
-  PublishedResendScope,
-} from '../../modules/credential-vault/index.ts';
-import type { DirectToolDeployments } from '../../modules/deployments/index.ts';
-import { pinnedTestInput } from '../../modules/external-mcp/index.ts';
-import type { ExternalMcp } from '../../modules/external-mcp/index.ts';
-import { executeGraphArtifact, executeNode } from '../../modules/graph-runtime/index.ts';
-import { resendEventId, sendResendEmail } from '../../modules/resend/index.ts';
+import { publishedInvocations } from '../../modules/published-invocation/index.ts';
+import type { PublishedInvocationDependencies } from '../../modules/published-invocation/index.ts';
 import { buildHealthApp } from '../../shared/health-app.ts';
 import { grantKey, scope } from './auth.ts';
 
-interface ExecutionOptions {
+interface ExecutionOptions extends PublishedInvocationDependencies {
   origin: URL;
   issuer: string;
   grants: ReadonlyMap<string, readonly string[]>;
@@ -22,14 +15,6 @@ interface ExecutionOptions {
     token: string,
     audience: string
   ) => Promise<{ subject: string; hasScope: boolean } | undefined>;
-  deployments: Pick<DirectToolDeployments, 'listGranted' | 'resolveProjectMember'>;
-  upstream: Pick<ExternalMcp, 'isTargetApproved' | 'testPinned'>;
-  vault?: Pick<CredentialVault, 'list'>;
-  resendVault?: Pick<
-    CredentialVault,
-    'listResendGrants' | 'hasPublishedResendCredential' | 'resolvePublishedResendBearer'
-  >;
-  sendResend?: typeof sendResendEmail;
 }
 
 const projectParams = z.strictObject({
@@ -37,17 +22,12 @@ const projectParams = z.strictObject({
 });
 const mcpPath = '/mcp/projects/';
 const metadataPrefix = '/.well-known/oauth-protected-resource';
-const toolUnavailable = () => ({
-  isError: true,
-  content: [{ type: 'text' as const, text: 'Tool unavailable or call failed.' }],
-});
-
 export function buildExecutionApp(
   options: ExecutionOptions,
   logger: Parameters<typeof buildHealthApp>[1] = false
 ) {
   const app = buildHealthApp('execution', logger);
-  const { origin, issuer, grants, verify, deployments, vault, resendVault, upstream } = options;
+  const { origin, issuer, grants, verify, deployments, resendVault } = options;
   app.get(metadataPrefix + mcpPath + ':projectId', async (request, reply) => {
     const parsed = projectParams.safeParse(request.params);
     if (!parsed.success || request.headers.host !== origin.host) return reply.code(404).send();
@@ -104,60 +84,13 @@ export function buildExecutionApp(
         if (!allowed.length) return reply.code(403).send();
         if (request.method !== 'POST') return reply.code(405).header('Allow', 'POST').send();
 
-        const available = async (name?: string) => {
-          const published = await deployments.listGranted(projectId, allowed, name);
-          const credentials =
-            member.role === 'owner' &&
-            published.some(
-              ({ artifact }) => artifact.type === 'external-mcp' && artifact.pin.credentialId
-            )
-              ? await vault?.list(member.id, projectId)
-              : undefined;
-          const available = await Promise.all(
-            published.map(async tool => {
-              const { artifact, capabilityId } = tool;
-              if (artifact.type === 'graph') {
-                const resend = artifact.graph.nodes.find(node => node.type === 'resend-email');
-                if (resend) {
-                  if (!resendVault) return;
-                  const scope: PublishedResendScope = {
-                    projectId,
-                    memberId: member.id,
-                    capabilityId,
-                    deploymentId: tool.id,
-                  };
-                  if (
-                    !(await resendVault.hasPublishedResendCredential(
-                      scope,
-                      resend.config.credentialId
-                    ))
-                  )
-                    return;
-                  return { tool, resend: scope };
-                }
-                return configured.includes(capabilityId) ? { tool } : undefined;
-              }
-              if (!configured.includes(capabilityId)) return;
-              const { pin } = artifact;
-              const allowed =
-                upstream.isTargetApproved(
-                  projectId,
-                  pin.url,
-                  pin.snapshot.name,
-                  pin.credentialId
-                ) &&
-                (!pin.credentialId ||
-                  credentials?.some(
-                    credential =>
-                      credential.id === pin.credentialId &&
-                      credential.origin === new URL(pin.url).origin
-                  ));
-              return allowed ? { tool } : undefined;
-            })
-          );
-          return available.filter(item => item !== undefined);
-        };
-
+        const { available, invoke } = publishedInvocations(
+          options,
+          projectId,
+          member,
+          configured,
+          allowed
+        );
         const handler = createMcpHandler(
           () => {
             const server = new Server(
@@ -204,99 +137,14 @@ export function buildExecutionApp(
                 ...(tools.length > page.length ? { nextCursor: page.at(-1)!.tool.name } : {}),
               };
             });
-            server.setRequestHandler('tools/call', async ({ params }, context) => {
-              try {
-                const [resolved] = await available(params.name);
-                if (!resolved) return toolUnavailable();
-                const { tool, resend } = resolved;
-                const signal = AbortSignal.any([request.signal, context.mcpReq.signal]);
-                if (tool.artifact.type === 'graph') {
-                  let argumentsForGraph = params.arguments ?? {};
-                  if (resend) {
-                    const { eventId, ...inputs } = argumentsForGraph;
-                    const parsed = resendEventId.safeParse(eventId);
-                    if (!parsed.success || !resendVault) return toolUnavailable();
-                    argumentsForGraph = inputs;
-                    const started = performance.now();
-                    const result = await executeGraphArtifact(
-                      tool.artifact.graph,
-                      argumentsForGraph,
-                      {
-                        signal,
-                        dispatch: (node, inputs, context) =>
-                          node.type === 'resend-email'
-                            ? (options.sendResend ?? sendResendEmail)(node.config, inputs, {
-                                projectId,
-                                capabilityId: resend.capabilityId,
-                                eventId: parsed.data,
-                                signal: context.signal,
-                                resolveBearer: id =>
-                                  resendVault.resolvePublishedResendBearer(resend, id),
-                              })
-                            : executeNode(node, inputs, context),
-                      }
-                    );
-                    request.log.info(
-                      {
-                        projectId,
-                        capabilityId: resend.capabilityId,
-                        deploymentId: resend.deploymentId,
-                        revision: tool.artifact.revision,
-                        durationMs: Math.round(performance.now() - started),
-                        outcome: result.success ? 'accepted' : 'failed-or-unknown',
-                      },
-                      'Resend invocation completed'
-                    );
-                    if (!result.success)
-                      return {
-                        isError: true,
-                        content: [
-                          {
-                            type: 'text' as const,
-                            text: 'Resend invocation failed or its outcome is unknown. For a retry, submit the same event ID and arguments within 24 hours.',
-                          },
-                        ],
-                      };
-                    return {
-                      content: [{ type: 'text' as const, text: JSON.stringify(result.output) }],
-                      structuredContent: result.output,
-                    };
-                  }
-                  const result = await executeGraphArtifact(
-                    tool.artifact.graph,
-                    argumentsForGraph,
-                    { signal }
-                  );
-                  if (!result.success) return toolUnavailable();
-                  return {
-                    content: [{ type: 'text' as const, text: JSON.stringify(result.output) }],
-                    structuredContent: result.output,
-                  };
-                }
-                const input = pinnedTestInput.parse({
-                  arguments: params.arguments ?? {},
-                  confirm: true,
-                });
-                const result = await upstream.testPinned(
-                  member.id,
-                  projectId,
-                  tool.artifact.pin,
-                  input,
-                  signal
-                );
-                return 'success' in result
-                  ? {
-                      content: [{ type: 'text' as const, text: 'External tool completed.' }],
-                      structuredContent: { success: result.success },
-                    }
-                  : {
-                      content: result.text.map(text => ({ type: 'text' as const, text })),
-                      ...(result.data ? { structuredContent: result.data } : {}),
-                    };
-              } catch {
-                return toolUnavailable();
-              }
-            });
+            server.setRequestHandler('tools/call', ({ params }, context) =>
+              invoke(
+                params.name,
+                params.arguments ?? {},
+                AbortSignal.any([request.signal, context.mcpReq.signal]),
+                request.log
+              )
+            );
             return server;
           },
           { maxSubscriptions: 0 }

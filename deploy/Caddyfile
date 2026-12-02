@@ -1,0 +1,19 @@
+{$ORCHERA_STUDIO_HOST} {
+	reverse_proxy {$ORCHERA_STUDIO_UPSTREAM:127.0.0.1:3000}
+}
+
+{$ORCHERA_MCP_HOST} {
+	@execution path /mcp/projects/* /.well-known/oauth-protected-resource/mcp/projects/*
+	handle @execution {
+		reverse_proxy {$ORCHERA_EXECUTION_UPSTREAM:127.0.0.1:3002}
+	}
+
+	@management path /mcp/management/projects/* /.well-known/oauth-protected-resource/mcp/management/projects/*
+	handle @management {
+		reverse_proxy {$ORCHERA_CONTROL_UPSTREAM:127.0.0.1:3001}
+	}
+
+	handle {
+		respond 404
+	}
+}

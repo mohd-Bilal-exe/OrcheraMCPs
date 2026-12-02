@@ -6,8 +6,8 @@ The hosted echo proof exercised Auth0 with ChatGPT. The full project endpoint ha
 
 | Public hostname      | Where requests go                                                                                                                      |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `studio.example.com` | Caddy → Studio on port 3000 → control plane on port 3001 for the dashboard API                                                         |
-| `mcp.example.com`    | Caddy → execution plane on port 3002 for project MCP. The gateway can also route management MCP to the control plane if later enabled. |
+| `studio.orchera.xyz` | Caddy → Studio on port 3000 → control plane on port 3001 for the dashboard API                                                         |
+| `mcps.orchera.xyz`   | Caddy → execution plane on port 3002 for project MCP. The gateway can also route management MCP to the control plane if later enabled. |
 
 ## Quick path with Docker Compose
 
@@ -28,7 +28,7 @@ sudo docker compose --env-file .env.staging -f compose.staging.yaml ps -a
 
 Compose builds the application image from the release, waits for PostgreSQL, runs migrations, then starts Studio and both Fastify services. Expect the migration container to show `Exited (0)` and the application services to become healthy. Caddy listens on ports 80 and 443. PostgreSQL data and Caddy certificates live in named Docker volumes. The app ports and PostgreSQL stay inside Docker networks.
 
-5. Visit `https://studio.example.com/studio`. Follow [step 7’s Studio instructions](#7-start-https-and-publish-the-first-capability) to create the project, save and test the addition graph, and approve and activate its revision. Compose already provides the gateway, so you can start at the browser instructions in that step.
+5. Visit `https://studio.orchera.xyz/studio`. Follow [step 7’s Studio instructions](#7-start-https-and-publish-the-first-capability) to create the project, save and test the addition graph, and approve and activate its revision. Compose already provides the gateway, so you can start at the browser instructions in that step.
 6. Set up the MCP API and client in Auth0 as described in [step 8](#8-configure-project-mcp-and-oauth). Put its four execution variables in `.env.staging` instead of the systemd environment file. Recreate the execution container to apply them.
 
 ```bash
@@ -41,7 +41,7 @@ sudo docker compose --env-file .env.staging -f compose.staging.yaml logs --tail=
 ```bash
 sudo docker compose --env-file .env.staging -f compose.staging.yaml exec -T execution \
   node scripts/check-mcp-oauth.mjs \
-  'https://mcp.example.com/mcp/projects/REPLACE_WITH_PROJECT_UUID' \
+  'https://mcps.orchera.xyz/mcp/projects/REPLACE_WITH_PROJECT_UUID' \
   'https://YOUR_TENANT.REGION.auth0.com/' mcp:tools
 ```
 
@@ -50,7 +50,7 @@ For startup failures, run `sudo docker compose --env-file .env.staging -f compos
 ## 1. Prepare the project, domain, and release
 
 1. Select a GCP project with billing enabled. Use a dedicated staging project with permission to enable APIs, create Compute Engine resources, and manage IAP and OS Login. VM, disk, external IPv4, and outbound traffic can incur charges. [Google Cloud billing setup](https://docs.cloud.google.com/billing/docs/how-to/modify-project)
-2. Pick two hostnames on a domain you control. Replace `studio.example.com`, `mcp.example.com`, and all placeholder IDs and secrets throughout this guide. DNS records are configured after you reserve the IP.
+2. This guide uses `mcps.orchera.xyz` for MCP and `studio.orchera.xyz` for Studio. If you use a different Studio hostname, replace it throughout the guide. Replace all placeholder IDs and secrets. DNS records are configured after you reserve the IP.
 3. In the local repository, identify the reviewed commit you want to deploy. Confirm it includes `deploy/Caddyfile`. A Git archive contains files from that commit. Any work still in your working tree must be included in the release commit before packaging.
 
 ```bash
@@ -106,11 +106,16 @@ The account connecting to the VM needs IAP tunnel access and OS Login administra
 
 ## 3. Set DNS and upload the release
 
-At your DNS provider, create an **A** record for each hostname and point both at `PUBLIC_IP`. If your DNS provider also proxies traffic, use DNS-only mode for these records in this walkthrough. Remove any stale AAAA records for these names if you are only serving IPv4. Check the published addresses before requesting certificates.
+In the `orchera.xyz` DNS zone, create two **A** records pointing at the reserved `PUBLIC_IP`. If your DNS provider also proxies traffic, use DNS-only mode for these records in this walkthrough. Remove any stale AAAA records for these names if you are only serving IPv4. Check the published addresses before requesting certificates.
+
+| Name     | Type | Value                                        |
+| -------- | ---- | -------------------------------------------- |
+| `mcps`   | A    | The Compute Engine VM's reserved public IPv4 |
+| `studio` | A    | The same reserved public IPv4                |
 
 ```bash
-dig +short A studio.example.com
-dig +short A mcp.example.com
+dig +short A studio.orchera.xyz
+dig +short A mcps.orchera.xyz
 ```
 
 In the Cloud Shell menu, choose **Upload file** and upload `orchera-staging.tar.gz` from step 1. Then copy it to the VM and connect.
@@ -226,12 +231,12 @@ sudo systemd-run --wait --pipe --collect --uid=orchera --gid=orchera \
 
 ## 6. Configure Studio sign-in and start Orchera
 
-In your dedicated Auth0 test tenant, create or reuse a **Regular Web Application** for Studio. Enable Authorization Code, use RS256 for ID tokens and `client_secret_basic` for token exchange. Allow `https://studio.example.com/api/auth/callback`. Enable the intended test connection and add a test user. The account used for first ChatGPT sign-in will also need to sign in to Studio through this same connection so it has the same issuer and subject.
+In your dedicated Auth0 test tenant, create or reuse a **Regular Web Application** for Studio. Enable Authorization Code, use RS256 for ID tokens and `client_secret_basic` for token exchange. Allow `https://studio.orchera.xyz/api/auth/callback`. Enable the intended test connection and add a test user. The account used for first ChatGPT sign-in will also need to sign in to Studio through this same connection so it has the same issuer and subject.
 
 Edit `/etc/orchera/control.env` with `sudoedit`. Use the issuer from the tenant’s OpenID discovery document, including its trailing slash.
 
 ```dotenv
-DASHBOARD_ORIGIN=https://studio.example.com
+DASHBOARD_ORIGIN=https://studio.orchera.xyz
 DASHBOARD_OIDC_ISSUER=https://YOUR_TENANT.REGION.auth0.com/
 DASHBOARD_OIDC_CLIENT_ID=REPLACE_WITH_STUDIO_CLIENT_ID
 DASHBOARD_OIDC_CLIENT_SECRET=REPLACE_WITH_STUDIO_CLIENT_SECRET
@@ -294,36 +299,36 @@ sudo install -m 0644 /opt/orchera/deploy/Caddyfile /etc/caddy/Caddyfile
 sudo install -d -m 0755 /etc/systemd/system/caddy.service.d
 sudo tee /etc/systemd/system/caddy.service.d/orchera.conf >/dev/null <<'EOF'
 [Service]
-Environment=ORCHERA_STUDIO_HOST=studio.example.com
-Environment=ORCHERA_MCP_HOST=mcp.example.com
+Environment=ORCHERA_STUDIO_HOST=studio.orchera.xyz
+Environment=ORCHERA_MCP_HOST=mcps.orchera.xyz
 EOF
-sudo -H -u caddy env ORCHERA_STUDIO_HOST=studio.example.com ORCHERA_MCP_HOST=mcp.example.com \
+sudo -H -u caddy env ORCHERA_STUDIO_HOST=studio.orchera.xyz ORCHERA_MCP_HOST=mcps.orchera.xyz \
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl daemon-reload
 sudo systemctl enable caddy
 sudo systemctl restart caddy
 
-curl -fsS -o /dev/null -w '%{http_code}\n' https://studio.example.com/studio
-curl -sS -o /dev/null -w '%{http_code}\n' https://studio.example.com/api/projects
+curl -fsS -o /dev/null -w '%{http_code}\n' https://studio.orchera.xyz/studio
+curl -sS -o /dev/null -w '%{http_code}\n' https://studio.orchera.xyz/api/projects
 ```
 
 Expect HTTP 200 for Studio and HTTP 401 for the unsigned authoring request. If certificate issuance is still running, inspect `sudo journalctl -u caddy -n 80 --no-pager` and retry after issuance.
 
-1. In a browser, open `https://studio.example.com/studio` and sign in as the test user. Create a project and a capability with tool name `staging_add`.
+1. In a browser, open `https://studio.orchera.xyz/studio` and sign in as the test user. Create a project and a capability with tool name `staging_add`.
 2. Open the capability. The URL has the form `/studio/projects/<project-uuid>/capabilities/<capability-uuid>`. Copy both UUIDs. The tool name and capability UUID serve different purposes. The OAuth grant uses the capability UUID.
 3. Save the starter graph and run the saved draft with `{"left":4,"right":2}`. Expect `{"sum":6}`.
 4. In the deployment section, approve that revision and choose **Activate approved revision**. Confirm the tested revision is active.
 
 ## 8. Configure project MCP and OAuth
 
-1. Define the exact resource URL as `https://mcp.example.com/mcp/projects/<project-uuid>`. Use the lowercase project UUID and omit the trailing slash.
+1. Define the exact resource URL as `https://mcps.orchera.xyz/mcp/projects/<project-uuid>`. Use the lowercase project UUID and omit the trailing slash.
 2. In Auth0, create an API with that full URL as its identifier, RS256 signing, and the permission `mcp:tools`. Enable **Resource Parameter Compatibility Profile** in the dedicated test tenant if needed so Auth0 honors the resource parameter sent by ChatGPT. [Auth0 resource parameter guidance](https://support.auth0.com/center/s/article/mcp-audience-error-with-auth0)
 3. Create a **separate** predefined OAuth application for ChatGPT. The echo proof used a third-party Regular Web Application with Authorization Code and PKCE S256. Enable the same dedicated test connection used for Studio. For a third-party client, Auth0 may require promoting that connection to the tenant domain before enabling it on the application. Use a test connection with public sign-ups disabled. Under the API's Application Access settings, grant this client **User-Delegated Access** to `mcp:tools`. If the API enforces user permissions through RBAC, grant that permission to the test user as well. In ChatGPT, read the exact callback URL shown for the connection, add it to this client's allowed callbacks, and save the Auth0 settings before authorizing. [Auth0 API access policies](https://auth0.com/blog/developers-guide-api-access-policies-auth0/) · [OpenAI predefined OAuth client and callback setup](https://developers.openai.com/plugins/build/auth)
 4. In Auth0 **User Management → Users**, open the user who created the Studio project and copy the user ID as the OAuth subject. The identity used in ChatGPT must resolve to the same issuer and subject as the Studio member. An email address is insufficient.
 5. Edit `/etc/orchera/execution.env` with `sudoedit`. Use the issuer and `jwks_uri` from the tenant discovery document. Replace both example UUIDs and the example subject. Keep the grant JSON on one line and retain the surrounding single quotes in the systemd environment file.
 
 ```dotenv
-EXECUTION_MCP_ORIGIN=https://mcp.example.com
+EXECUTION_MCP_ORIGIN=https://mcps.orchera.xyz
 EXECUTION_OAUTH_ISSUER=https://YOUR_TENANT.REGION.auth0.com/
 EXECUTION_OAUTH_JWKS_URL=https://YOUR_TENANT.REGION.auth0.com/.well-known/jwks.json
 EXECUTION_MCP_GRANTS='[{"projectId":"028dec92-6d83-4c33-9b9a-524534ffec75","subject":"auth0|YOUR_TEST_USER_ID","capabilityIds":["cd7300d1-cc8e-4d3f-bc30-c900901ae231"]}]'
@@ -342,7 +347,7 @@ On the VM, run the public preflight. You can also run it from the checkout on a 
 
 ```bash
 cd /opt/orchera
-PROJECT_MCP_URL='https://mcp.example.com/mcp/projects/REPLACE_WITH_PROJECT_UUID'
+PROJECT_MCP_URL='https://mcps.orchera.xyz/mcp/projects/REPLACE_WITH_PROJECT_UUID'
 ISSUER='https://YOUR_TENANT.REGION.auth0.com/'
 node scripts/check-mcp-oauth.mjs "$PROJECT_MCP_URL" "$ISSUER" mcp:tools
 ```

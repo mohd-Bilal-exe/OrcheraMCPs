@@ -3853,3 +3853,129 @@ Check the hosted Linux smoke test and continue to the public staging and ChatGPT
 ### Evidence references
 
 [MVP tracker](docs/MVP_TRACKER.md) and [GCP staging runbook](docs/guides/GCP_STAGING.md).
+
+## CODEX-0058 — Configure staging hostnames
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: 95e0974
+Resulting commit: Working tree
+Status: Complete
+
+### User prompt
+
+ill be using mcps.orchera.xyz as domain and i own orchera.xyz
+
+Prompt fidelity: Exact
+
+### User intent
+
+Use the owned Orchera domain for the GCP staging deployment and the named MCP endpoint.
+
+### Initial repository state
+
+Local and remote main were synchronized at 95e0974, with an unrelated untracked index.html. The staging guide and template still used example hostnames.
+
+### Context consulted
+
+MVP-12, the Google Cloud runbook, Caddy and Compose configuration, and the GitHub Actions run for 95e0974.
+
+### Implementation approach
+
+Materialize the hostname in the staging template, document the exact OAuth identifiers and DNS records, and fix any immediately actionable staging verification blocker.
+
+### Decisions
+
+Use studio.orchera.xyz for the separate Studio site. Preserve the apex.
+
+### Changes made
+
+Updated the staging environment template and GCP runbook with the two hostnames, DNS records, and exact OAuth callback and resource URLs. Moved the workspace build before unit tests in hosted verification.
+
+### Verification
+
+DNS returned NXDOMAIN for both subdomains. GitHub's clean-runner annotations confirmed Vitest could not resolve the unbuilt shared contracts package. Compose and Caddy validated with the selected domains. Formatting, lint, backend types, shared contracts build followed by 61 unit tests, and evidence validation passed.
+
+### Issues encountered
+
+The previous hosted run reported failures in both verification and the staging image smoke test. Public job annotations did not identify the smoke-test failure. The job log was unavailable through public requests. Automatic review blocked the proposed use of a stored GitHub credential for the logs because that credential use was outside the request.
+
+### Corrections and iterations
+
+Corrected the order of the regular CI build and unit-test steps using the public annotations.
+
+### Outcome
+
+Hostnames and configuration changes are ready in the working tree. Public DNS and GCP deployment remain pending. The staging image CI failure remains unverified.
+
+### Next steps
+
+Map the reserved GCP IPv4 to both DNS names. Rerun hosted CI on the updated commit once published. Obtain the staging job's failing log excerpt if its smoke test still fails.
+
+### Evidence references
+
+[GCP staging runbook](docs/guides/GCP_STAGING.md) and [GitHub Actions run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/46828477651).
+
+## CODEX-0059 — Commit and push staging hostname updates
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: 95e0974
+Resulting commit: This commit
+Status: Complete
+
+### User prompt
+
+commit and push
+
+Prompt fidelity: Exact
+
+### User intent
+
+Commit the staging hostname configuration and CI ordering fix, then push them to GitHub main.
+
+### Initial repository state
+
+Local main and GitHub main pointed to 95e0974. Four tracked files had changes. An unrelated index.html was untracked. No changes were staged.
+
+### Context consulted
+
+Staging hostname evidence, the GCP runbook, the CI workflow diff, and the caveman-commit skill.
+
+### Implementation approach
+
+Stage the four reviewed files explicitly and publish a normal fast-forward commit.
+
+### Decisions
+
+Keep the hostname template, runbook, CI ordering fix, and evidence in one commit. Exclude the unrelated index.html.
+
+### Changes made
+
+Recorded the publication request and reviewed the hostname and CI changes from CODEX-0058.
+
+### Verification
+
+Verified the remote branch base, formatting, evidence structure and staged whitespace. The hostname work passed Compose and Caddy validation with the selected domains, lint, backend types and all 61 unit tests after building the shared contracts.
+
+### Issues encountered
+
+The previous hosted run's staging image failure remains open.
+
+### Corrections and iterations
+
+None.
+
+### Outcome
+
+The staged snapshot is ready for publication. Verify the remote ref after the push.
+
+### Next steps
+
+Check the hosted workflow for this commit and complete public DNS and staging verification.
+
+### Evidence references
+
+[Staging hostname work](#codex-0058--configure-staging-hostnames) and [GCP staging runbook](docs/guides/GCP_STAGING.md).

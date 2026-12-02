@@ -27,8 +27,8 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
       - run: pnpm build
+      - run: pnpm test
       - run: pnpm infra:up
       - run: pnpm db:deploy
       - run: pnpm test:integration

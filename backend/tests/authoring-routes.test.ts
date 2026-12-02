@@ -70,6 +70,31 @@ it('requires owner access, POST confirmation and exact approval on each saved ou
   expect((await run(true)).json()).toMatchObject({ error: 'HTTPS_TARGET_NOT_APPROVED' });
 });
 
+it('requires the owner to confirm the saved Resend revision with an event ID and configured vault', async () => {
+  const { app, repository } = setup();
+  repository.getRevision.mockResolvedValue({ graph: { nodes: [{ type: 'resend-email' }] } });
+  const run = (payload: object) =>
+    app.inject({
+      method: 'POST',
+      url: url + '/1/run',
+      headers,
+      payload: { arguments: {}, ...payload },
+    });
+
+  repository.getProjectRole.mockResolvedValue('editor');
+  expect((await run({ allowResend: true, resendEventId: 'event-1' })).statusCode).toBe(403);
+  repository.getProjectRole.mockResolvedValue('owner');
+  expect((await run({ resendEventId: 'event-1' })).json()).toMatchObject({
+    error: 'RESEND_CONFIRMATION_REQUIRED',
+  });
+  expect((await run({ allowResend: true })).json()).toMatchObject({
+    error: 'RESEND_CONFIRMATION_REQUIRED',
+  });
+  expect((await run({ allowResend: true, resendEventId: 'event-1' })).json()).toMatchObject({
+    error: 'RESEND_VAULT_UNAVAILABLE',
+  });
+});
+
 it('requires an active session and a matching origin for authoring mutations', async () => {
   const { app, repository } = setup();
   for (const cookie of ['session=expired', undefined]) {

@@ -7,3 +7,7 @@ Use the official SDK server and client packages at 2.4.0 and Node adapter at 2.1
 Using the legacy v1 package would simplify older client examples and require separate work for the current protocol. The split v2 packages give the proof a direct migration path to the runtime transport. The SDK owns protocol parsing. Orchera applies endpoint, Host, Origin and body-size boundaries.
 
 [Upstream HTTP serving guidance](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/docs/serving/http.md)
+
+## What changed
+
+The echo proof remains a transport and authorization baseline. MCP now serves as the primary interoperability boundary for capabilities across compatible harnesses. See [ADR-013](ADR-013-capability-first-architecture.md).

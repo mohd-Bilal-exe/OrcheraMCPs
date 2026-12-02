@@ -5,7 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
 import type { Project } from './data';
 
-export function CreateItem({ projectId }: { projectId?: string }) {
+export function CreateItem({
+  projectId,
+  toolPin,
+}: {
+  projectId?: string;
+  toolPin?: { value: string; set: (value: string) => void };
+}) {
   const router = useRouter();
   const titleRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -76,6 +82,7 @@ export function CreateItem({ projectId }: { projectId?: string }) {
         return;
       }
       form.reset();
+      toolPin?.set('');
       setCreated(`${title} was created.`);
       startTransition(() => router.refresh());
     } catch {
@@ -96,6 +103,7 @@ export function CreateItem({ projectId }: { projectId?: string }) {
             {projectId ? 'Display name' : 'Project name'}
             <input
               ref={titleRef}
+              id={projectId ? 'capability-title' : undefined}
               className="studio-field"
               name="title"
               maxLength={120}
@@ -129,6 +137,9 @@ export function CreateItem({ projectId }: { projectId?: string }) {
                 maxLength={36}
                 pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
                 aria-describedby="external-pin-hint"
+                {...(toolPin
+                  ? { value: toolPin.value, onChange: event => toolPin.set(event.target.value) }
+                  : {})}
               />
               <span id="external-pin-hint" className="text-xs text-muted">
                 Enter an approved pin from this project to create a direct re-export draft.

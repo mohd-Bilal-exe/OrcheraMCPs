@@ -240,6 +240,14 @@ export class ExternalMcp {
     this.vault = vault;
   }
 
+  listTargets(projectId: string) {
+    const prefix = projectId.toLowerCase() + ' ';
+    return [...this.targets.keys()]
+      .filter(key => key.startsWith(prefix))
+      .map(key => key.slice(prefix.length))
+      .sort();
+  }
+
   discover(projectId: string, url: string, signal: AbortSignal, actor?: string) {
     return this.withClient(
       projectId,

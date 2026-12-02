@@ -4,7 +4,7 @@
 
 Act as the principal software architect, senior TypeScript engineer, security engineer and implementation agent for Orchera.
 
-You are responsible for designing and incrementally implementing a production-oriented, open-source, MCP-native orchestration platform from scratch.
+Design and incrementally implement open-source, harness-independent capability infrastructure. Inspect the existing workspace and use the tracker to select the next vertical slice.
 
 This is a greenfield repository.
 
@@ -20,15 +20,15 @@ Build functional vertical slices rather than generating a large repository of pl
 
 **Product name:** Orchera
 
-**Positioning:** One platform. Every capability.
+**Positioning:** Build once. Empower any agent.
 
-**Product description:** An open-source MCP orchestration, aggregation, development and hosting platform.
+**Product description:** Open-source infrastructure for building, governing, distributing, and executing reusable capabilities across compatible agent harnesses.
 
 Orchera eliminates the hassle of manually creating, configuring, deploying, authenticating and maintaining individual MCP servers.
 
 It allows humans and AI agents to connect existing MCP servers, create custom capabilities, compose tools with business logic and expose those capabilities through managed MCP endpoints.
 
-Orchera is ChatGPT-first but MCP-native by architecture. Support Codex, Claude and other MCP-compatible clients without coupling the core execution engine to any particular AI platform.
+MCP is the primary interoperability protocol. ChatGPT is an initial integration target. Keep authoring, versioned contracts, and execution independent of ChatGPT, Codex, Claude, or any other harness. Verify each advertised client independently. The harness owns model interaction and tool selection. Orchera owns capability composition, policy, and execution.
 
 The product should operate at three levels:
 
@@ -93,6 +93,7 @@ Exclude the following from the initial product:
 - Unrestricted executable community plugins.
 - A separate physical server or container for every project.
 - Mandatory Orchera-funded LLM inference.
+- A replacement agent harness, chat interface, or general-purpose model reasoning loop.
 - Proprietary extensions that unnecessarily restrict non-ChatGPT MCP clients.
 
 Ordinary asynchronous I/O, streaming, telemetry batching and narrowly scoped infrastructure maintenance are permitted.
@@ -441,7 +442,7 @@ Responsibilities:
 
 - Incoming MCP requests.
 - Resource-server token verification.
-- Project and bundle resolution.
+- Project and capability profile resolution.
 - Published tool discovery.
 - Artifact retrieval and caching.
 - Argument validation.
@@ -487,8 +488,8 @@ Design the database schema around the following conceptual entities:
 - FileReference.
 - ExternalMcpConnection.
 - ExternalMcpTool.
-- McpBundle.
-- BundleTool.
+- CapabilityProfile.
+- ProfileCapability.
 - AccessGrant.
 - ToolPermission.
 - ApprovalRequest.
@@ -511,11 +512,11 @@ Use migrations and clear relation ownership.
 
 ### Project model
 
-Each project represents a logical MCP server.
+Each project owns capabilities and may expose its approved capabilities through a logical MCP endpoint.
 
 A project can contain multiple capabilities.
 
-Each capability contains one primary execution graph or a direct external-tool mapping.
+Each revision selects one implementation kind. Compiled graphs and pinned external MCP mappings are the existing kinds. Direct HTTP, adapters, version-pinned internal references, and trusted native implementations can be added as individual slices. Reuse the same invocation pipeline for live authorization, argument validation, budgets, cancellation, and redacted telemetry across implementation kinds. Reuse the existing DAG runtime for graph composition.
 
 A project may contain reusable subgraphs that are not directly exposed as MCP tools.
 
@@ -530,7 +531,7 @@ A capability contains:
 - Description.
 - Input JSON Schema.
 - Optional output JSON Schema.
-- Graph reference.
+- Implementation kind and its configuration or immutable reference.
 - Revision.
 - Execution policy.
 - Required permissions.
@@ -729,6 +730,8 @@ Reject invalid cycles, missing node references and impossible execution dependen
 ---
 
 ## 13. Handles and input/output system
+
+Distinguish the runtime operation schema, logical typed ports, and visible canvas handles. Show one primary typed input and one primary typed output by default where the operation has them. Show explicitly exposed ports and any ports with saved wire connections. Internal bindings can target logical ports independently of canvas visibility. Preserve structurally required ports for terminal, branch, and synchronization nodes. Retain stable port IDs across display-label changes. Keep exposure and labels in authoring metadata and compile data transfers through the existing compiler.
 
 Support:
 
@@ -1146,6 +1149,12 @@ Outputs: body, status, headers, duration, pagination metadata, success and error
 Enforce SSRF protection, DNS/redirect revalidation, network policies and bounded responses.
 
 Cache keys must include relevant tenant, principal and authorization context.
+
+### Resend Email
+
+Implement a transactional email node with one recipient per call and a provider email ID output. Configure a fixed sender, recipient allowlist, a project vault reference for `https://api.resend.com`, and subject plus plain-text or HTML content. Allow subject and content to be configured or bound. Validate the fixed destination and allowlist before dispatch.
+
+Require owner confirmation for saved-draft sends. For publication, bind approval to the exact saved revision and its sender, recipients, and credential reference. Check the project resource token, current membership, active deployment and explicit capability grant before resolving that credential. Use bounded HTTPS and a stable caller event ID for provider idempotency. Make one send attempt per invocation. Record sanitized outcomes and treat the email ID as provider acceptance. See [ADR-015](../decisions/ADR-015-published-resend-capability.md) for authorization and acceptance details.
 
 ### GraphQL Request
 
@@ -1915,12 +1924,12 @@ Example:
 
 Exports the published capabilities of a particular project.
 
-### Custom bundle endpoint
+### Capability profiles
 
 Example:
 
 ```text
-/mcp/bundles/:bundleId
+/mcp/profiles/:profileId
 ```
 
 Exports explicitly selected tools from:
@@ -1930,7 +1939,7 @@ Exports explicitly selected tools from:
 - External MCP connections.
 - Installed marketplace capabilities.
 
-Support aliases, descriptions and permission restrictions.
+The planned capability profile replaces the planned MCP bundle. Support aliases, description overrides, and restrictions within the caller’s existing grants. Share the execution plane across profiles. Start with static exposure of selected tools. Add permission-aware search, describe, and invoke for discovery exposure. Hybrid exposure combines explicitly selected native tools with discovery. Apply the same capability authorization and argument validation to native and discovery invocation.
 
 Simple external-tool forwarding should not require a graph.
 
@@ -2168,7 +2177,7 @@ Bounded per-worker LRU cache.
 
 Cache project artifacts by project, environment and deployment version.
 
-Do not duplicate the complete bundle for every tool unnecessarily.
+Share immutable payload references across exposure views when safe.
 
 ### L2 — Redis
 
@@ -2270,8 +2279,7 @@ Do not duplicate domain logic.
 - `list_mcp_connections`
 - `register_mcp_connection`
 - `discover_mcp_tools`
-- `create_mcp_bundle`
-- `update_mcp_bundle`
+- Capability profile creation and updates when profile management lands.
 
 ### Data and connections
 
@@ -2411,7 +2419,7 @@ Do not create a generic marketing-dashboard aesthetic for the editor.
 
 - Projects.
 - Existing MCP connections.
-- Bundles.
+- Capability profiles when available.
 - Recently edited capabilities.
 - Deployment status.
 - Invocation summaries.
@@ -2440,9 +2448,11 @@ Do not create a generic marketing-dashboard aesthetic for the editor.
 - Copy/paste.
 - Graph validation.
 - Execution highlighting.
-- Structured configuration panel.
+- Compact node summaries and a keyboard-accessible configuration modal.
 
 ### Node configuration
+
+Open the modal from the node. Stage edits locally, validate fields and show changes to exposed ports. Require explicit confirmation before removing connected ports. Cancel without editing the draft. Apply configuration, exposures, and any confirmed edge changes together as one undoable edit. Existing revisions must load with their bindings and connected handles intact.
 
 Support:
 
@@ -2471,7 +2481,7 @@ Support:
 - Test invocation.
 - Add-to-graph.
 - Re-export.
-- Bundle builder.
+- Capability profile builder.
 - Refresh.
 - Reauthorization.
 - Invocation history.
@@ -2642,7 +2652,9 @@ Measure:
 - External MCP forwarding overhead.
 - Graph composition overhead.
 
-Use representative benchmark graphs and repeatable benchmark scripts.
+Baseline Studio selection, drag, configuration apply, and handle counts on representative graphs. Use cold PostgreSQL, warm worker memory, and Redis-hit workloads for publication reads. Record p50 and p95 latency and query counts, and separate upstream latency from Orchera overhead. Measure digest work and catalog pagination before optimizing either path. Use the same workloads for before-and-after comparisons.
+
+Measure composition and discovery with model-mediated call counts and total schema and discovery bytes. Record time to first capability, cross-harness reuse, and distinct published capabilities successfully invoked more than once in a rolling seven-day period. Exclude tests, failed calls, and duplicate retries from weekly reuse. Treat these as product hypotheses until observed.
 
 Record real measured results and test hardware/environment.
 
@@ -2811,7 +2823,7 @@ Do not expose sensitive data in this proof.
 - Internal capability calls.
 - Reusable subgraphs.
 - Direct re-export.
-- Custom bundles.
+- Capability profiles.
 - Universal hub endpoint.
 - Dependency validation.
 
@@ -2889,7 +2901,7 @@ The complete product must demonstrate:
 14. Re-export an external tool without creating a graph.
 15. Compose external MCP tools with local graph operations.
 16. Compose internal capabilities.
-17. Publish a custom MCP bundle.
+17. Publish a custom capability profile over MCP. This supersedes the planned custom bundle under the same acceptance ID.
 18. Connect a published endpoint to ChatGPT.
 19. Authenticate and authorize private tool invocation.
 20. Create a graph through the management MCP.
@@ -3399,9 +3411,7 @@ Do not hide operational failures behind commands that always exit successfully.
 
 Begin by inspecting the current repository.
 
-If it is empty, initialize the greenfield workspace according to this specification.
-
-First:
+For an initialized workspace, follow the current tracker and applicable decisions. Use the following steps only for greenfield initialization:
 
 1. Establish the repository structure.
 2. Initialize AGENTS.md.
@@ -3432,6 +3442,10 @@ At the end of Phase 0, report:
 
 Every subsequent implementation task must follow AGENTS.md and update CODEX_EVIDENCE.md.
 
-The objective is a genuine, functional, secure MCP orchestration platform whose development process is transparent, reproducible and demonstrably assisted by Codex.
+The objective is secure, reusable capability infrastructure with reproducible development and verification.
 
 Build Orchera accordingly.
+
+## What changed
+
+Orchera now defines capabilities as reusable, versioned contracts across harnesses. Graphs and direct mappings implement those contracts. Studio adopts progressive typed ports and atomic modal edits, and governed Resend is the first planned published outbound graph connector. See the [implementation plan](../IMPLEMENTATION_PLAN.md) for sequence and verification.

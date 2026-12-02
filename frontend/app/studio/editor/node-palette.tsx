@@ -9,7 +9,7 @@ import { canAddNode, nodeLabels } from './model';
 const categories = [
   { name: 'Tool interface', types: ['tool-input', 'tool-output'] },
   { name: 'Computation', types: ['arithmetic'] },
-  { name: 'Connectivity', types: ['https-request', 'external-mcp'] },
+  { name: 'Connectivity', types: ['https-request', 'external-mcp', 'resend-email'] },
 ] as const;
 
 export function NodePalette({
@@ -69,7 +69,7 @@ export function NodePalette({
                     onClick={() => add(type)}
                   >
                     {nodeLabels[type]}
-                    {(type === 'tool-input' || type === 'tool-output') &&
+                    {(type === 'tool-input' || type === 'tool-output' || type === 'resend-email') &&
                       graph.nodes.some(node => node.type === type) &&
                       ' (already added)'}
                   </button>

@@ -10,4 +10,8 @@ Studio reads owner-scoped deployment metadata and history without the artifact p
 
 The execution-plane resource-token gate and fresh connector authorization were added in [ADR-011](ADR-011-project-mcp-resource-authorization.md).
 
-Graph publication uses the same approval and activation records. An owner can approve a saved revision after the compiler validates it. Activation recompiles that immutable revision under the capability lock and stores the compiled graph and its MCP schemas in the artifact. The execution plane runs the stored graph through the bounded runtime. The artifact format adds a graph type alongside the existing direct type and uses the same storage schema. The first graph publication slice covers built-in operations without outbound calls. Publishing connector graphs requires separate runtime authorization for their outbound dependencies. Live OAuth verification and cache integration remain open.
+Graph publication uses the same approval and activation records. An owner can approve a saved revision after the compiler validates it. Activation recompiles that immutable revision under the capability lock and stores the compiled graph and its MCP schemas in the artifact. The execution plane runs the stored graph through the bounded runtime. The artifact format adds a graph type alongside the existing direct type and uses the same storage schema. The first graph publication slice covers built-in operations without outbound calls. Publishing connector graphs requires separate runtime authorization for their outbound dependencies. Live OAuth verification remains open. [ADR-012](ADR-012-immutable-artifact-cache.md) describes immutable artifact retrieval.
+
+## What changed
+
+The existing approval and activation flow will govern Resend publication. Its exact approved artifact will also carry a fixed sender, recipient allowlist, and scoped credential reference. See [ADR-015](ADR-015-published-resend-capability.md).

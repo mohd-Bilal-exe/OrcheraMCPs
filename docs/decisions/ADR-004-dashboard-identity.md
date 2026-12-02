@@ -11,3 +11,7 @@ PostgreSQL stores one-time login transactions with a ten-minute expiry. The brow
 Successful sign-in rotates the current browser session. Logout deletes the server-side session and clears both dashboard cookies. Logout applies to Orchera. Auth0's single sign-on session follows the identity provider's separate policy. Database lookup on each protected request enforces revocation and expiration. Expired records are removed as new logins and sessions are created.
 
 A browser-managed token would give the frontend custody of provider credentials. A self-contained encrypted cookie would require a separate revocation mechanism. An opaque session backed by the existing database keeps authentication and membership checks under control-plane ownership and supports immediate local revocation.
+
+## What changed
+
+Dashboard ownership continues to protect authoring and exact-revision approval. Published Resend adds a separate runtime check for the approved connector and credential. See [ADR-015](ADR-015-published-resend-capability.md).

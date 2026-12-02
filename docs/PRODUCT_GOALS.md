@@ -1,6 +1,6 @@
 # Orchera product goals
 
-Orchera helps developers, teams, and authorized agents aggregate, compose, and host MCP tools. It prioritizes ChatGPT compatibility through standard MCP interfaces that also serve clients such as Codex and Claude.
+**Build once. Empower any agent.** Orchera gives developers, teams, and authorized agents a reusable, governed capability layer across compatible harnesses. MCP is the primary interoperability protocol. ChatGPT is an initial integration target. The core capability model is independent of the client.
 
 | Goal                  | User outcome                                                                                                                 |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -10,14 +10,18 @@ Orchera helps developers, teams, and authorized agents aggregate, compose, and h
 | Host and operate      | Serve published tools through shared, tenant-isolated execution infrastructure with revocation, observability, and rollback. |
 | Reuse                 | Publish, install, and fork versioned capabilities and declarative templates through Marketplace.                             |
 
-Studio owns visual authoring. Hub owns external MCP aggregation. Cloud owns hosting and execution. Agent owns management MCP. Marketplace owns discovery and reuse. These are logical product areas.
+Studio owns visual authoring and testing. Hub owns external tools, direct re-export, and planned capability profiles. Cloud owns compilation, versioned deployment, and governed execution. Agent owns management MCP and agent-assisted development. Marketplace owns planned discovery, versioned distribution, and reuse. These are logical product areas.
 
 ## Release scope
 
-The proposed MVP takes a project owner from a visually composed tool and a directly re-exported external tool to one authenticated endpoint. An authorized agent can prepare and test a draft and request publication. A human approves the exact revision. See the [MVP tracker](MVP_TRACKER.md) for the release walkthrough and remaining work.
+The proposed MVP takes a project owner from a visually composed tool and a directly re-exported external tool to one authenticated endpoint. An authorized agent can prepare and test a draft and request publication. A human approves the exact revision. The next delivery slice adds compact Studio nodes and an owner-approved Resend capability callable over MCP. See the [MVP tracker](MVP_TRACKER.md) for the release walkthrough and remaining work.
 
 ## Excluded scope
 
 Cron, scheduled or event-triggered workflows, durable background orchestration, long-running asynchronous business processes, arbitrary untrusted code, unrestricted executable community plugins, dedicated infrastructure per project, and mandatory Orchera-funded inference are outside the initial product. Normal asynchronous I/O, bounded streaming, and internal maintenance are in scope.
 
 See the [master specification](specifications/GREENFIELD_MASTER_PROMPT.md) for the full product definition.
+
+## What changed
+
+The product direction expands from MCP tool orchestration to reusable, governed capabilities across harnesses. Prove the direction with Studio and Resend first. Track time to first capability, weekly reused capabilities, cross-harness reuse, and execution overhead as measures to validate. See the [tracker](MVP_TRACKER.md).

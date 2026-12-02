@@ -30,4 +30,5 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm infra:up
+      - run: pnpm db:deploy
       - run: pnpm test:integration

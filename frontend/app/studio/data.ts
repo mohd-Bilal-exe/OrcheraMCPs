@@ -44,6 +44,12 @@ export function listProjects() {
 export function listCapabilities(projectId: string) {
   return read<Capability[]>(`/api/projects/${encodeURIComponent(projectId)}/capabilities`);
 }
+
+export function listExternalMcpTargets(projectId: string) {
+  return read<{ urls: string[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/external-mcp/targets`
+  );
+}
 export function readDraft(projectId: string, capabilityId: string, revision: number) {
   return read<CapabilityRevisionSource & { revision: number }>(
     `/api/projects/${encodeURIComponent(projectId)}/capabilities/${encodeURIComponent(capabilityId)}/revisions/${revision}`

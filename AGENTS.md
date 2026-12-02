@@ -1,6 +1,6 @@
 # Orchera repository instructions
 
-Orchera is an open-source, MCP-native platform for aggregating tools, authoring capabilities visually, and managing deployments through authorized agents. Generic asynchronous workflows, scheduled triggers, and arbitrary untrusted code are outside scope.
+Orchera is open-source, harness-independent capability infrastructure. MCP is the primary interoperability protocol. Capabilities have versioned public contracts and can execute as compiled graphs or graphless implementations. Generic asynchronous workflows, scheduled triggers, and arbitrary untrusted code are outside scope.
 
 ## References for each task
 
@@ -20,16 +20,20 @@ The master specification governs product requirements. Accepted ADRs record appr
 
 ## Engineering rules
 
-Keep strict TypeScript in pnpm workspaces. Keep Next.js in frontend/ and the two Fastify entry points in backend/. Separate control-plane authoring and deployment from execution-plane MCP invocation. Share browser-safe contracts and declarative NodeSpecs. Keep user configuration in graph instances and execute immutable compiled artifacts with tenant isolation and runtime authorization.
+Keep strict TypeScript in pnpm workspaces. Keep Next.js in frontend/ and the two Fastify entry points in backend/. Separate control-plane authoring and deployment from execution-plane MCP invocation. Share browser-safe contracts and declarative NodeSpecs. Keep graph configuration in instances, compile once, and execute immutable artifacts with tenant isolation and live authorization. Reuse invocation policy across implementation kinds as the shared pipeline lands. Keep handle exposure and labels in authoring metadata. Studio uses stable typed ports, compact summaries, and atomic modal edits while preserving branch semantics and saved graphs. Use measured results to support performance, portability, and adoption claims.
 
 Organize code by domain and export public APIs through module index.ts files. Keep routes thin, reuse domain services, justify unsafe any, and avoid forwarding layers and placeholder features.
 
 ## Task workflow
 
-1. Read applicable instructions and recent evidence, inspect the working-tree state and tagged files, and identify affected contracts, tests, and decisions. Ask the user to tag additional files when needed.
+1. Read applicable instructions and recent evidence, inspect the working tree, discover the relevant files, and identify affected contracts, tests, and decisions. Ask for file paths only if repository discovery cannot resolve them.
 2. Start a chronological entry in [CODEX_EVIDENCE.md](CODEX_EVIDENCE.md) for every repository-related task, including questions, reviews, read-only investigations, and requests that result in no implementation changes. Record follow-ups, corrections, and changed requirements in chronological order in the active entry. Use a new entry when a request starts a separate task. For implementation, follow the requested item or select the next unblocked MVP item. Record the item ID or applicable master acceptance criteria.
 3. Preserve unrelated changes. Protect validation and authorization, justify dependencies, and document significant decisions and alternatives in ADRs and the evidence core. Obtain authorization for destructive actions, commits, pushes, and deployments.
 4. Run relevant tests, lint, type checks, and builds. Review the diff and update any affected architecture, requirements, and implementation status. Update the tracker when an item advances or its blocker changes. Mark an item complete only after its acceptance checks pass.
 5. Finalize the evidence entry before the final response. Record the prompt faithfully with secrets redacted, each project change made or observed in the task, each decision and its rationale, verification commands and results, limitations, and outcome. Attribute user-reported changes and decisions to the user and distinguish reported facts from independently verified results. Record blocked, failed, partial, canceled, and reverted work. Append corrections to historical entries and keep the evidence core current when established project knowledge changes. Exclude private reasoning. If an explicit read-only restriction prevents updating the log, report the outstanding entry in the final response.
 
 Use [local development](docs/guides/LOCAL_DEVELOPMENT.md) for setup and verification commands.
+
+## What changed
+
+Repository guidance now treats graph and direct execution as capability implementations and calls for typed primary ports, lightweight authoring metadata, and benchmark-backed claims. See the [master specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md).

@@ -1,8 +1,9 @@
+import { Redis } from 'ioredis';
 import { createRemoteJWKSet } from 'jose';
 import { Pool } from 'pg';
 import { listen } from '../../config/listen.ts';
 import { CredentialVault, readCredentialKeys } from '../../modules/credential-vault/index.ts';
-import { DirectToolDeployments } from '../../modules/deployments/index.ts';
+import { ArtifactCache, DirectToolDeployments } from '../../modules/deployments/index.ts';
 import { ExternalMcp, readExternalMcpTargets } from '../../modules/external-mcp/index.ts';
 import { buildExecutionApp } from './app.ts';
 import { createExecutionVerifier, readExecutionConfig } from './auth.ts';
@@ -19,6 +20,17 @@ try {
       query_timeout: 2500,
     });
   const vault = pool && keys ? new CredentialVault(pool, keys) : undefined;
+  const redis =
+    config && process.env.REDIS_URL
+      ? new Redis(process.env.REDIS_URL, {
+          connectTimeout: 500,
+          commandTimeout: 200,
+          enableOfflineQueue: false,
+          enableAutoPipelining: true,
+          maxRetriesPerRequest: 0,
+          retryStrategy: attempt => Math.min(attempt * 500, 5000),
+        })
+      : undefined;
   const app =
     config && pool && targets
       ? buildExecutionApp(
@@ -30,16 +42,27 @@ try {
               config.issuer,
               createRemoteJWKSet(config.jwks, { timeoutDuration: 2500 })
             ),
-            deployments: new DirectToolDeployments(pool),
+            deployments: new DirectToolDeployments(pool, new ArtifactCache(redis)),
             upstream: new ExternalMcp(targets, vault),
-            ...(vault ? { vault } : {}),
+            ...(vault ? { vault, resendVault: vault } : {}),
           },
           true
         )
       : undefined;
   if (app && pool) {
     pool.on('error', () => app.log.error('Execution database connection failed'));
-    app.addHook('onClose', () => pool.end());
+    let redisUnavailable = false;
+    redis?.on('error', () => {
+      if (!redisUnavailable) app.log.warn('Execution artifact cache unavailable');
+      redisUnavailable = true;
+    });
+    redis?.on('ready', () => {
+      redisUnavailable = false;
+    });
+    app.addHook('onClose', () => {
+      redis?.disconnect();
+      return pool.end();
+    });
   }
   await listen('execution', 'EXECUTION_PORT', 3002, app);
 } catch {

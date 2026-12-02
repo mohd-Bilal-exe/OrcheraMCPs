@@ -1,8 +1,9 @@
 'use client';
 
-import type { DeploymentOverview } from '@orchera/contracts';
+import type { DeploymentOverview, ResendEmailConfig } from '@orchera/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import type { DeploymentRead } from '../data';
+import { ResendAccess } from './resend-access';
 
 export function DeploymentPanel({
   endpoint,
@@ -10,18 +11,21 @@ export function DeploymentPanel({
   revision,
   initial,
   draftBusy = false,
+  resend,
 }: {
   endpoint: string;
   draftName: string;
   revision: number;
   initial?: DeploymentRead | undefined;
   draftBusy?: boolean;
+  resend?: ResendEmailConfig | undefined;
 }) {
   const [read, setRead] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [selection, setSelection] = useState('');
+  const [confirmResend, setConfirmResend] = useState(false);
   const state = read?.status === 'ready' ? read.value : undefined;
   const approval = state?.pendingApproval;
   const nextCursor = state?.nextCursor;
@@ -170,6 +174,41 @@ export function DeploymentPanel({
               </dd>
             </div>
           </dl>
+          {state.reviewRequest && !stale && !alreadyActive && (
+            <p className="text-sm text-muted">An agent requested review of this saved revision.</p>
+          )}
+          {(resend || state.activeResend) && (
+            <ResendAccess endpoint={endpoint.replace(/\/deployments$/, '/resend-grants')} />
+          )}
+          {resend && !stale && !draftBusy && (
+            <div className="space-y-3 border-t border-line pt-4 text-sm">
+              <h3 className="font-semibold">Resend send policy</h3>
+              <dl className="grid gap-3 break-words sm:grid-cols-2">
+                <div>
+                  <dt className="text-muted">Sender</dt>
+                  <dd>{resend.sender || 'Missing'}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Project credential ID</dt>
+                  <dd className="font-mono">{resend.credentialId || 'Missing'}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Allowed recipients</dt>
+                  <dd>{resend.recipients.join(', ') || 'None'}</dd>
+                </div>
+              </dl>
+              {!approval && !alreadyActive && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={confirmResend}
+                    onChange={event => setConfirmResend(event.target.checked)}
+                  />
+                  Approve this send policy for revision {revision}
+                </label>
+              )}
+            </div>
+          )}
           {stale ? (
             <div className="grid gap-2 text-sm text-muted">
               <p>The draft changed while this page was open.</p>
@@ -218,13 +257,14 @@ export function DeploymentPanel({
                   <button
                     type="button"
                     className="studio-action"
-                    disabled={busy}
+                    disabled={busy || Boolean(resend && !confirmResend)}
                     onClick={() =>
                       void mutate(
                         '/approvals',
                         {
                           revision,
                           name: draftName,
+                          ...(resend ? { confirmResend: true } : {}),
                         },
                         `Revision ${revision} was approved.`
                       )

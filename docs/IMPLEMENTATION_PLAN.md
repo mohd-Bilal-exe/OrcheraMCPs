@@ -8,13 +8,20 @@ Use the [MVP tracker](MVP_TRACKER.md) for the current baseline, next unblocked w
 3. Add authenticated projects, revisions, deployment artifacts, cache layers and secure project MCP exposure.
 4. Add visual authoring and test execution against draft revisions.
 5. Add approved connectivity and data operations with runtime security controls.
-6. Add MCP discovery, composition, bundles and re-export.
+6. Add MCP tool discovery, composition and re-export. Evolve the planned bundle into a capability profile.
 7. Ship management MCP, inbound OAuth and approval-gated deployment flows.
 8. Add BYOK AI operations.
 9. Add marketplace and declarative extensions.
 10. Verify security, performance, self-hosting and release requirements.
 
 Each phase depends on the preceding contracts and security boundaries. Authorization controls must precede private production exposure.
+
+## Capability-first delivery sequence
+
+1. Baseline Studio interactions and cold, worker-memory, and Redis artifact reads. Use a controlled upstream to isolate forwarding overhead.
+2. Deliver compact Studio nodes and the Resend node through a confirmed draft run and a published MCP call. Require exact-revision approval, scoped credential resolution, and runtime send authorization. See [ADR-014](decisions/ADR-014-progressive-node-configuration.md) and [ADR-015](decisions/ADR-015-published-resend-capability.md).
+3. Optimize measured costs. Profile active-version digest computation and catalog pagination before changing storage or retrieval. Finish the open live OAuth and upstream checks.
+4. Share invocation policy across graph and direct implementations. Deliver capability profiles before permission-aware static, discovery, and hybrid exposure. Follow with adapters, provenance, and Marketplace dependency reuse.
 
 ## MVP-04 authenticated authoring
 
@@ -37,4 +44,8 @@ The control plane discovers and tests approved tools with the official MCP clien
 
 ## MVP-09 and MVP-10 deployment path
 
-Publication stores a revision-bound approval, then uses it once to activate an immutable PostgreSQL artifact. Project owners can review, approve, activate, and roll back direct tools and deterministic graphs in Studio. The configured execution plane authorizes project resource tokens and uses active artifacts for discovery and invocation. Remaining work includes published graph connector authorization, artifact cache integration, and verification with live OAuth and an approved external tool. See [ADR-010](decisions/ADR-010-direct-tool-deployment-storage.md) and [ADR-011](decisions/ADR-011-project-mcp-resource-authorization.md).
+Publication stores a revision-bound approval, then uses it once to activate an immutable PostgreSQL artifact. Project owners can review, approve, activate, and roll back direct tools and deterministic graphs in Studio. The configured execution plane authorizes project resource tokens and uses active artifacts for discovery and invocation. PostgreSQL resolves each active version before the execution plane checks its immutable payload caches. Remaining work includes published graph connector authorization and verification with live OAuth and an approved external tool. See [ADR-010](decisions/ADR-010-direct-tool-deployment-storage.md), [ADR-011](decisions/ADR-011-project-mcp-resource-authorization.md), and [ADR-012](decisions/ADR-012-immutable-artifact-cache.md).
+
+## What changed
+
+The first capability-first milestone pairs compact Studio authoring with a published Resend capability. The existing MVP sequence and acceptance evidence remain visible in the [tracker](MVP_TRACKER.md).

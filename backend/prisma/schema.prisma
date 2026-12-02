@@ -16,6 +16,7 @@ model User {
   sessions              DashboardSession[]
   deploymentApprovals   DeploymentApproval[]
   deploymentActivations DeploymentActivation[]
+  reviewRequests        DeploymentReviewRequest[]
 
   @@unique([issuer, subject])
 }
@@ -85,6 +86,7 @@ model ProjectMembership {
   role      ProjectRole
   project   Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
   user      User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  resendGrants ResendCapabilityGrant[]
 
   @@id([projectId, userId])
   @@index([userId])
@@ -99,9 +101,21 @@ model Capability {
   archivedAt   DateTime?
   project      Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
   revisions    CapabilityRevision[]
+  resendGrants ResendCapabilityGrant[]
 
   @@id([projectId, id])
   @@unique([projectId, name])
+}
+
+model ResendCapabilityGrant {
+  projectId String @db.Uuid
+  capabilityId String @db.Uuid
+  userId String @db.Uuid
+  capability Capability @relation(fields: [projectId, capabilityId], references: [projectId, id], onDelete: Cascade)
+  membership ProjectMembership @relation(fields: [projectId, userId], references: [projectId, userId], onDelete: Cascade)
+
+  @@id([projectId, userId, capabilityId])
+  @@index([projectId, capabilityId])
 }
 
 model CapabilityRevision {
@@ -117,6 +131,20 @@ model CapabilityRevision {
   author              User                 @relation(fields: [createdBy], references: [id], onDelete: Restrict)
   externalMcpPin      ExternalMcpToolPin?  @relation(fields: [projectId, externalMcpPinId], references: [projectId, id], onDelete: Restrict)
   deploymentApprovals DeploymentApproval[]
+  reviewRequests      DeploymentReviewRequest[]
+
+  @@id([projectId, capabilityId, revision])
+}
+
+model DeploymentReviewRequest {
+  projectId    String             @db.Uuid
+  capabilityId String             @db.Uuid
+  revision     Int
+  name         String
+  requestedBy  String             @db.Uuid
+  requestedAt  DateTime           @default(now()) @db.Timestamptz(3)
+  source       CapabilityRevision @relation(fields: [projectId, capabilityId, revision], references: [projectId, capabilityId, revision], onDelete: Restrict, map: "DeploymentReviewRequest_revision_fkey")
+  requester    User               @relation(fields: [requestedBy], references: [id], onDelete: Restrict)
 
   @@id([projectId, capabilityId, revision])
 }

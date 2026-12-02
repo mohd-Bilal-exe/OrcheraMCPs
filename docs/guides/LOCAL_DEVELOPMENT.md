@@ -49,7 +49,7 @@ To rotate encryption, add a newly generated key to the keyring and make it avail
 
 ## Test a Studio draft
 
-Open a capability from its project. A new capability starts with an unsaved addition graph. Select a node on the canvas or in **Node settings** to edit its schema, change an input source or supply a constant. Studio saves after a pause in editing. Choose **Save draft** to save immediately or save the untouched starter. When Studio shows the draft as saved, enter JSON values under **Test arguments** and choose **Run saved draft**. For the starter graph, `{"left":4,"right":2}` returns `{"sum":6}`.
+Open a capability from its project. A new capability starts with an unsaved addition graph. Use the settings button on a canvas node or choose **Configure node** in **Node settings**. Stage schema, request, and constant edits in the modal. Use **Canvas ports** to expose an additional typed port or give it a display label. Choose **Apply changes** to commit the configuration as one undoable edit. Studio saves after a pause in editing. Choose **Save draft** to save immediately or save the untouched starter. When Studio shows the draft as saved, enter JSON values under **Test arguments** and choose **Run saved draft**. For the starter graph, `{"left":4,"right":2}` returns `{"sum":6}`.
 
 Choose **Add node** to search the palette. Select an addition node and use **Duplicate node** to insert a copy, or **Copy node** and **Paste node** to reuse it later in the same draft editor. The copy retains compatible inputs. Connect its output into the graph before running the draft.
 
@@ -61,9 +61,21 @@ Add **HTTPS Request** in Studio and apply the method and approved URL. Connect *
 
 If another author saves first, Studio pauses autosave and keeps your local changes. Download the unsaved graph, or choose **Load latest and keep a backup** to switch the editor to the latest revision. The backup is available for download until you leave the editor. After a connection failure, choose **Retry save** to resume saving.
 
+### Test and publish a Resend capability
+
+Apply the database migrations and configure the vault in both planes. Use a Resend sending-only key for the verified sender and store it as an `https-bearer` project credential with origin `https://api.resend.com`. Use an authorized test recipient.
+
+Add **Resend Email** to a graph with Tool Input and Tool Output. In the modal, set the sender, exact recipient allowlist, credential ID and content format. Bind the recipient, subject and content inputs from approved tool inputs or constants. Connect the email ID output. Save the draft, enter a test event ID, and confirm the send when running that revision. Use a new ID for a distinct email. Reuse the original ID and inputs within 24 hours if the outcome is unknown.
+
+Review the displayed send policy, approve that saved revision and activate it. In **Deployment**, open **Resend invocation access**, choose a current project member, and use **Grant Resend access** or **Revoke Resend access**. Refresh access to read the current state after another owner's change or an uncertain response. Revoking the vault credential also prevents subsequent dispatch.
+
+With an active owner session, read the current members and grant state at `GET /api/projects/:projectId/capabilities/:capabilityId/resend-grants`. Send a `POST` to the same path from the dashboard origin with `{"memberId":"<local project member UUID>","enabled":true}` to grant access or use `false` to revoke it. The published MCP tool requires an extra `eventId` argument alongside its graph arguments. Reserve that name for the invocation when defining Tool Input properties.
+
 ## Discover and test an external MCP tool
 
 Apply the migrations and set `EXTERNAL_MCP_TARGETS` in `backend/.env` to a JSON array of approved connections, then restart the control plane. Each entry has `projectId`, the exact `url` and a `tools` array of upstream tool names. Use a public HTTPS endpoint that supports stateless Streamable HTTP with JSON responses. Add an optional `credentialId` from the project's vault for bearer authentication at that origin.
+
+As the project owner in Studio, open **External MCP tools**, choose an approved server, and select **Discover tools**. Inspect the tool's schemas, enter JSON arguments, and confirm **Test external tool** before Orchera invokes it. Select **Pin tool** to save the verified schema. Rediscover the tool if the server reports that its metadata changed. If a test outcome is uncertain, check the upstream for effects before repeating the call.
 
 With an owner dashboard session and the dashboard origin header, send `POST /api/projects/:projectId/external-mcp/discover` with `{"url":"https://tools.example.com/mcp"}`. Then send `POST /api/projects/:projectId/external-mcp/test` with the same `url`, the returned tool `name` and `fingerprint`, the tool's `arguments` object, and `"confirm": true`. HTTP 409 means the tool metadata changed or the tool disappeared. Discover it again before testing. A failure after sending the tool call can leave external effects, so check the upstream result before submitting another test.
 
@@ -73,7 +85,7 @@ In Studio, add **External MCP Tool**, apply the returned pin ID and connect the 
 
 ### Create a direct re-export draft
 
-In the project's **New capability** form, enter a display name, a unique tool name, and the external MCP tool pin ID. Open the created capability, enter its test arguments as JSON, and choose **Test saved revision**. Confirm the outbound call in the browser.
+Choose **Use for direct re-export** on the pinned tool to fill the pin ID in **New capability**, or enter an existing pin ID manually. Enter a display name and a unique tool name. Open the created capability, enter its test arguments as JSON, and choose **Test saved revision**. Confirm the outbound call in the browser.
 
 To replace the pin, send `POST /api/projects/:projectId/capabilities/:capabilityId/revisions/external` with the current `expectedRevision` and a verified `pinId` from the same project. The previous revision remains available for testing. The API returns HTTP 409 if the revision has moved.
 
@@ -99,3 +111,15 @@ Set `EXECUTION_MCP_ORIGIN` to the canonical HTTPS origin, `EXECUTION_OAUTH_ISSUE
 Set `EXECUTION_MCP_GRANTS` to a JSON array of `projectId`, OAuth `subject`, and `capabilityIds` entries. The issuer and subject must identify a current project member. The authorization server must issue a signed RS256 access token with `mcp:tools` and a single audience of `https://<execution-host>/mcp/projects/<projectId>`. For bearer-backed upstreams, configure the vault keyring in the execution plane and grant a project owner.
 
 The endpoint advertises authorization metadata at `/.well-known/oauth-protected-resource/mcp/projects/<projectId>`. With no execution OAuth configuration, the process serves liveness only. Live OAuth and upstream verification remain part of the MVP acceptance checks.
+
+Set `REDIS_URL` in the execution plane to enable the shared immutable artifact cache. The execution worker also holds a bounded in-memory cache. Each request still reads the authorized active version from PostgreSQL. A Redis miss, invalid payload, or connection failure falls back to the exact PostgreSQL artifact. See the [artifact cache decision](../decisions/ADR-012-immutable-artifact-cache.md).
+
+## Management MCP
+
+Apply the migrations for deployment review requests. Enable the optional control-plane resource with `MANAGEMENT_MCP_ORIGIN`, `MANAGEMENT_OAUTH_ISSUER`, `MANAGEMENT_OAUTH_JWKS_URL`, and `MANAGEMENT_MCP_USERS`. Use a stable HTTPS origin and list explicitly authorized agent principals as a JSON array of `{"projectId":"<project UUID>","subject":"<OAuth subject>"}`. The configured subject must already be a project member through the same verified issuer. Issue a token with the exact `/mcp/management/projects/:projectId` HTTPS audience and the `mcp:manage:drafts` scope. The resource publishes OAuth discovery metadata and uses the MCP SDK over Streamable HTTP.
+
+Use `create_tool` and `save_draft` to create an immutable revision. `validate_tool` compiles that revision. `test_tool` can run deterministic graphs and returns a short-lived trace ID. `get_execution_trace` returns node indexes, states and outcome codes from the same control-plane worker for up to ten minutes. Use `request_approval` with the revision and current tool name to show a review request to the project owner in Studio. The owner still reviews, approves and activates the revision through Studio.
+
+## What changed
+
+The setup above serves deterministic graph capabilities and direct MCP re-exports. Published Resend setup and a live test-recipient walkthrough will be documented when the connector lands. See [ADR-015](../decisions/ADR-015-published-resend-capability.md).

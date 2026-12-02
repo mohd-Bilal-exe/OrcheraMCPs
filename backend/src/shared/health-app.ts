@@ -1,15 +1,18 @@
 import Fastify, { LogController } from 'fastify';
+import type { FastifyServerOptions } from 'fastify';
 import type { HealthResponse, Plane } from '@orchera/contracts';
 
-export function buildHealthApp(plane: Plane, logger = false) {
+const sensitiveRequest = /^\/(?:mcp|\.well-known\/oauth-protected-resource)(?:[/?]|$)/;
+const dashboardAuthRequest = /^\/api\/auth(?:[/?]|$)/;
+
+export function buildHealthApp(plane: Plane, logger: FastifyServerOptions['logger'] = false) {
   // OIDC callbacks and rejected MCP requests can contain credentials in query parameters.
   const app = Fastify({
     logger,
     logController: new LogController({
       disableRequestLogging: request =>
-        plane === 'control'
-          ? /^\/api\/auth(?:[/?]|$)/.test(request.url)
-          : /^\/mcp(?:[/?]|$)/.test(request.url),
+        sensitiveRequest.test(request.url) ||
+        (plane === 'control' && dashboardAuthRequest.test(request.url)),
     }),
   });
 

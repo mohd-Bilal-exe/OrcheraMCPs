@@ -82,5 +82,7 @@ export function executeNode(node: NodeInstance, inputs: NodeValues, context: Nod
       throw new GraphExecutionError('HTTPS requests are disabled for this invocation');
     case 'external-mcp':
       throw new GraphExecutionError('External MCP calls are disabled for this invocation');
+    case 'resend-email':
+      throw new GraphExecutionError('Resend Email is disabled for this invocation');
   }
 }

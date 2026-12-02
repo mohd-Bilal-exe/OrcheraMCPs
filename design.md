@@ -94,3 +94,13 @@ Notes intentionally depart from the neutral node system. They behave like transl
 | Sky     | `sky-400 / 15%`     | `sky-400 / 20%`     | `sky-400 / 30%`     | `sky-200`     |
 | Rose    | `rose-400 / 15%`    | `rose-400 / 20%`    | `rose-400 / 30%`    | `rose-200`    |
 | Emerald | `emerald-400 / 15%` | `emerald-400 / 20%` | `emerald-400 / 30%` | `emerald-200` |
+
+## 4. Studio node interaction
+
+Use compact node labels and a short, non-sensitive configuration summary. Render the primary typed input and output where the operation has them, plus the ports an author exposes or has connected. Preserve terminal and branch ports where required for graph meaning.
+
+Open configuration from the node with a visible action and keyboard access. Group settings, value bindings, and exposure in the modal. Show validation beside the affected field, keep the canvas steady while editing, and return focus to the node when the modal closes. Apply changes as one undoable edit.
+
+## What changed
+
+Ordinary canvas nodes will show a small typed connection surface. Use a keyboard-accessible modal for settings, bindings, and port exposure. Keep connected ports visible and show a warning before removing their connections. See [ADR-014](docs/decisions/ADR-014-progressive-node-configuration.md).

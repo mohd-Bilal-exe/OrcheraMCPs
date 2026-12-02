@@ -33,6 +33,22 @@ export interface HttpsRequestConfig {
   readonly credentialId?: string | undefined;
 }
 
+export interface ResendEmailConfig {
+  readonly sender: string;
+  readonly recipients: readonly string[];
+  readonly credentialId: string;
+  readonly format: 'text' | 'html';
+}
+
+export function isResendMailbox(value: string) {
+  return (
+    value.length <= 254 &&
+    /^(?!\.)(?!.*\.\.)[a-z0-9_'+.-]*[a-z0-9_+-]@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(
+      value
+    )
+  );
+}
+
 export function parseHttpsTarget(value: string) {
   if (value.length > 2048) return;
   const url = URL.parse(value);
@@ -95,6 +111,18 @@ export const builtInNodeSpecs = {
     inputs: [{ id: 'arguments', type: 'object', required: true }],
     outputs: [{ id: 'result', type: 'string', required: true }],
   },
+  'resend-email': {
+    version: 1,
+    type: 'resend-email',
+    operation: 'send',
+    name: 'Resend Email',
+    inputs: [
+      { id: 'recipient', type: 'string', required: true },
+      { id: 'subject', type: 'string', required: true },
+      { id: 'content', type: 'string', required: true },
+    ],
+    outputs: [{ id: 'emailId', type: 'string', required: true }],
+  },
 } as const satisfies Record<string, NodeSpec>;
 
 export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
@@ -123,6 +151,11 @@ export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
       readonly operation: 'call';
       readonly config: { readonly pinId: string };
     }
+  | {
+      readonly type: 'resend-email';
+      readonly operation: 'send';
+      readonly config: ResendEmailConfig;
+    }
 );
 
 export function nodeHandles(node: NodeInstance): {
@@ -130,7 +163,8 @@ export function nodeHandles(node: NodeInstance): {
   outputs: readonly NodeHandle[];
 } {
   const spec = builtInNodeSpecs[node.type];
-  if (node.type === 'arithmetic' || node.type === 'external-mcp') return spec;
+  if (node.type === 'arithmetic' || node.type === 'external-mcp' || node.type === 'resend-email')
+    return spec;
   if (node.type === 'https-request') {
     const request = builtInNodeSpecs['https-request'];
     return {
@@ -181,9 +215,21 @@ export type CompiledTransfer = {
   | { readonly kind: 'output'; readonly nodeIndex: number; readonly sourceSlot: number }
 );
 
+export interface CanvasPort {
+  readonly id: string;
+  readonly label?: string | undefined;
+  readonly exposed?: boolean | undefined;
+}
+
+export interface NodeCanvasPorts {
+  readonly inputs: readonly CanvasPort[];
+  readonly outputs: readonly CanvasPort[];
+}
+
 export interface GraphDefinition {
   readonly bindings?: readonly GraphBinding[];
   readonly positions?: Readonly<Record<string, Readonly<{ x: number; y: number }>>> | undefined;
+  readonly canvasPorts?: Readonly<Record<string, NodeCanvasPorts>> | undefined;
   readonly schemaVersion: 1;
   readonly id: string;
   readonly revision: number;

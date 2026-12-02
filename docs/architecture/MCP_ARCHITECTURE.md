@@ -1,5 +1,7 @@
 # MCP compatibility proof
 
+This document records the isolated echo proof. The [system architecture](SYSTEM_ARCHITECTURE.md) covers the application and its project-scoped capability endpoint.
+
 Run `pnpm dev:mcp-proof` from the repository root. The standalone process listens at `http://127.0.0.1:3003/mcp` and exposes one read-only tool, `echo`, which returns a supplied message of 1–512 characters. It uses the official TypeScript SDK's request-scoped Streamable HTTP handler with the legacy stateless fallback. It shares no deployment, credential, or tenant state with either Fastify plane.
 
 The listener accepts loopback Host headers and absent or same-origin Origin headers. The HTTP adapter caps request bodies at 16 KiB. Use only synthetic text.
@@ -38,6 +40,22 @@ Record sanitized statuses, selected client mode, and the provider decision in th
 
 On 2026-11-30 the hosted proof returned a 401 Bearer challenge and 200 protected-resource metadata with the expected resource and `echo:read` scope. Both Auth0 discovery documents returned 200, identified the expected issuer and advertised S256. The endpoint rejected a malformed bearer token with 401 `invalid_token`, and the connected plugin returned the expected echo. A malformed-token rejection and advertised S256 do not establish live audience validation or PKCE enforcement. See [CODEX-0026](../../CODEX_EVIDENCE.md#codex-0026--continue-mvp-verification) for the verification record.
 
+Run the public OAuth preflight before authorizing a client. Supply the expected resource URL, issuer URL, and scope from the deployment configuration.
+
+```sh
+node scripts/check-mcp-oauth.mjs https://echo.example.com/mcp https://identity.example.com/ echo:read
+```
+
+The preflight reads protected-resource, OAuth authorization server, and OpenID discovery metadata. It makes one unauthenticated MCP request and one with a synthetic malformed bearer. It prints a summary without recording response bodies or using real credentials. The hosted echo deployment passed the preflight again on 2026-12-01. Authorization-code exchange, wrong-audience rejection with an issuer-signed test token, and invalid PKCE verifier rejection remain separate live checks.
+
 ### Hosted echo image
 
 The root [Dockerfile.mcp-proof](../../Dockerfile.mcp-proof) builds the isolated OAuth-protected echo server. Build from the workspace root with the Dockerfile selected explicitly. The runtime requires `MCP_RESOURCE_URL` (the exact HTTPS URL ending in `/mcp`) and `MCP_OAUTH_ISSUER` (the HTTPS Auth0 issuer). Cloud Run supplies `PORT`. The server publishes protected-resource metadata at `/.well-known/oauth-protected-resource/mcp` and requires an RS256 access token with the configured issuer, audience, expiration and `echo:read` scope. Keep the default local launcher for Inspector tests.
+
+## Management MCP
+
+The control plane serves the optional project-scoped resource at `/mcp/management/projects/:projectId`. Its resource metadata advertises the exact HTTPS audience and `mcp:manage:drafts`. Explicitly granted project members can create capabilities, save expected revisions, validate and test deterministic drafts, inspect their redacted test traces, and request review. The review request is a PostgreSQL record bound to the current revision and name. Studio applies the existing owner-session approval and activation rules. See the [management setup](../guides/LOCAL_DEVELOPMENT.md#management-mcp).
+
+## What changed
+
+The echo proof remains transport and OAuth evidence. MCP is now described as the primary interface to a harness-independent capability layer. Production compatibility claims require verification for each advertised client. See [ADR-013](../decisions/ADR-013-capability-first-architecture.md).

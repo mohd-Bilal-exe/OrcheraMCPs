@@ -15,3 +15,7 @@ The [master specification](specifications/GREENFIELD_MASTER_PROMPT.md) § 5 defi
 Use JSON Schema as the canonical serializable representation for tools and declarative configuration. Keep shared contracts browser-safe and derive compatible validation where practical.
 
 The OAuth provider remains open until live compatibility verifies protected-resource metadata, client registration or client metadata, PKCE S256, resource indicators, and resource-specific token audiences. See the [MCP architecture](architecture/MCP_ARCHITECTURE.md), [repository architecture ADR](decisions/ADR-001-repository-architecture.md), and [local development guide](guides/LOCAL_DEVELOPMENT.md).
+
+## What changed
+
+The capability-first design uses the existing TypeScript stack, compiler, vault, and bounded HTTPS transport. Introduce dependencies only when the implementing slice requires them. See [ADR-013](decisions/ADR-013-capability-first-architecture.md).

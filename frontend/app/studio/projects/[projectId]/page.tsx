@@ -1,10 +1,9 @@
 import { ArrowLeft } from '@phosphor-icons/react/ssr';
 import Link from 'next/link';
 import { StudioChrome } from '../../chrome';
-import { Collection } from '../../collection';
-import { CreateItem } from '../../create-item';
-import { listCapabilities, listProjects } from '../../data';
+import { listCapabilities, listExternalMcpTargets, listProjects } from '../../data';
 import { StudioEntry } from '../../entry';
+import { ProjectTools } from '../../project-tools';
 
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
@@ -12,9 +11,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
   if (projects.status !== 'ready') return <StudioEntry status={projects.status} />;
 
   const project = projects.value.find(item => item.id === projectId);
-  const capabilities = project
-    ? await listCapabilities(project.id)
-    : { status: 'missing' as const };
+  const [capabilities, upstreams] = project
+    ? await Promise.all([listCapabilities(project.id), listExternalMcpTargets(project.id)])
+    : [{ status: 'missing' as const }, { status: 'missing' as const }];
   if (capabilities.status === 'signed-out') return <StudioEntry />;
   if (capabilities.status !== 'ready' || !project) {
     const unavailable = capabilities.status === 'unavailable';
@@ -50,10 +49,12 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           </h1>
           <p className="mt-3 text-muted">Capabilities and their current draft revisions.</p>
         </div>
-        <div className="mt-7 grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(16rem,0.47fr)] xl:gap-8">
-          <Collection kind="capabilities" items={capabilities.value} projectId={project.id} />
-          <CreateItem key={project.id} projectId={project.id} />
-        </div>
+        <ProjectTools
+          key={project.id}
+          projectId={project.id}
+          capabilities={capabilities.value}
+          upstreamUrls={upstreams.status === 'ready' ? upstreams.value.urls : undefined}
+        />
       </section>
     </StudioChrome>
   );

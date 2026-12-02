@@ -1,6 +1,6 @@
 # Orchera MVP tracker
 
-Updated 2026-11-30. The implementation baseline is main at `3affa6f`.
+Updated 2026-12-02. The committed implementation baseline is main at `1871648`.
 
 Use this file to pick the next unblocked item and track it through verification. Update the affected item and its evidence when implementation changes. Mark an item complete once its acceptance check passes. Record task history in the [Codex evidence log](../CODEX_EVIDENCE.md).
 
@@ -40,10 +40,28 @@ Dependencies use the item IDs below.
 | MVP-08 | In progress | MVP-04, MVP-07                                       | Connect one approved external MCP server, discover and test a tool, pin its schema, re-export it directly and compose it in a graph. Apply destination, credential and permission checks at discovery and invocation.                                                  |
 | MVP-09 | In progress | MVP-03, MVP-04, MVP-05                               | Store immutable deployment artifacts, resolve project-specific published tools through the execution plane, validate caller tokens and scopes, and implement rollback. Test tenant isolation and reject stale or unauthorized artifact access.                         |
 | MVP-10 | In progress | MVP-06, MVP-09                                       | Provide draft test and deployment approval screens, a revision-bound approval record, and audit events. Publish the exact approved revision. Verify rejected, stale and cross-project approvals.                                                                       |
-| MVP-11 | Open        | MVP-04, MVP-06, MVP-09, MVP-10                       | Expose tightly scoped management MCP operations to create a draft, validate and test it, inspect a redacted trace and request approval. Verify management tools cannot publish without approval.                                                                       |
-| MVP-12 | Open        | MVP-03, MVP-06, MVP-08, MVP-09, MVP-10, MVP-11       | Run the release walkthrough against a deployed endpoint. Verify ChatGPT invocation, revoked and cross-project access rejection, trace and artifact redaction, limits and cancellation, rollback, fresh setup and reproducible CI. Publish setup and demo instructions. |
+| MVP-11 | Complete    | MVP-04, MVP-06, MVP-09, MVP-10                       | Expose tightly scoped management MCP operations to create a draft, validate and test it, inspect a redacted trace and request approval. Verify management tools cannot publish without approval.                                                                       |
+| MVP-12 | In progress | MVP-03, MVP-06, MVP-08, MVP-09, MVP-10, MVP-11       | Run the release walkthrough against a deployed endpoint. Verify ChatGPT invocation, revoked and cross-project access rejection, trace and artifact redaction, limits and cancellation, rollback, fresh setup and reproducible CI. Publish setup and demo instructions. |
 
 ### Next working item
+
+| ID     | State       | Depends on                                                    | Acceptance check                                                                                                                                                                                    |
+| ------ | ----------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CAP-01 | Complete    | MVP-06                                                        | Configure ordinary nodes in a modal, expose typed ports explicitly, and preserve bindings, undo and redo, and compiled outputs across save and reload.                                              |
+| CAP-02 | In progress | CAP-01, MVP-07, existing MVP-09 and MVP-10 publication slices | Confirm a saved Resend draft test and invoke the exact owner-approved version through MCP. Verify recipient restrictions, credential and grant revocation with a warm cache, and idempotent replay. |
+| CAP-03 | Complete    | MVP-06, MVP-09 artifact cache                                 | Record reproducible Studio and execution baselines and compare any optimizations against the same workloads.                                                                                        |
+
+CAP-01 and CAP-02 form the first capability-first delivery milestone. CAP-03 baseline collection starts before changes to those paths. See the [implementation plan](IMPLEMENTATION_PLAN.md).
+
+CAP-01 passed keyboard dismissal and focus return, cancel, typed port exposure and labels, undo and redo, reload, binding replacement, and saved draft execution in headless Chrome against a synthetic revision store and the real graph runtime. CAP-03 recorded reproducible model, browser, artifact-cache, and synthetic MCP forwarding timings. See the [implementation status](IMPLEMENTATION_STATUS.md#cap-03-measurements).
+
+CAP-02 passed a saved-draft send and approved publication over local MCP with a synthetic provider. It verified exact-revision replacement and rollback, cross-project denial, warm-cache grant and credential revocation, and provider-key replay behavior. Studio lets project owners inspect, grant and revoke invocation access for current project members. The live Resend test still requires an authorized recipient and sending credential. See the [Resend setup guide](guides/LOCAL_DEVELOPMENT.md#test-and-publish-a-resend-capability).
+
+MVP-11 passed signed-token integration for draft creation, conflict-safe revision saves, validation, deterministic testing, redacted traces and revision-bound review requests. Management bearer tokens could neither call a publication tool nor approve through the dashboard API. MVP-12 has [release walkthrough instructions](guides/MVP_RELEASE_WALKTHROUGH.md), with the deployed walkthrough pending.
+
+The local release tests list and invoke a compiled graph and a direct re-export through the same signed project MCP resource, reject oversized requests before dispatch, and cancel an in-flight call after the HTTP client disconnects. The production migration command applied all eight migrations in a fresh disposable PostgreSQL schema and reported none pending on rerun. See the [self-hosting guide](guides/SELF_HOSTING.md).
+
+Local redaction checks cover rejected OAuth and MCP URLs, management traces from successful and failed tests, and published Resend artifacts and audit logs. Resend artifacts retain their approved configuration and vault credential reference. Invocation logs record the authorized revision, timing, and outcome.
 
 MVP-04 passed live Auth0 sign-in, protected authoring and Studio sign-out. PostgreSQL confirmed session revocation, and signed-out project and draft requests returned HTTP 401. Integration tests verified tenant isolation, atomic owner creation and concurrent revision saves. See the [dashboard identity decision](decisions/ADR-004-dashboard-identity.md) and [verification evidence](../CODEX_EVIDENCE.md#codex-0035--verify-mvp-04-dashboard-logout).
 
@@ -51,11 +69,11 @@ MVP-06 passed the live authenticated create-edit-run walkthrough against Postgre
 
 MVP-07 passed a real read-only HTTPS request from a saved draft. Tests covered destination checks, deadlines, credential response redaction and one POST attempt after a lost response. See the [draft egress decision](decisions/ADR-007-draft-https-egress.md) and [verification evidence](../CODEX_EVIDENCE.md#codex-0039--continue-mvp-07-https-verification).
 
-MVP-08 supports owner-scoped discovery, immutable PostgreSQL tool pins, origin-bound bearer authentication, draft graph composition, and graphless re-export drafts. Owners can create a named capability from a pin, test a saved revision, and append a new revision when the pin changes. Direct re-export discovery and invocation passed locally. Live verification still requires an approved upstream and OAuth resource. See the [direct re-export decision](decisions/ADR-009-direct-reexport-drafts.md).
+MVP-08 supports owner-scoped discovery, immutable PostgreSQL tool pins, origin-bound bearer authentication, draft graph composition, and graphless re-export drafts. Studio lets owners choose a project-approved server, review schemas, confirm a test, pin the tool, and create a direct re-export. The browser flow passed with a synthetic upstream. Protected direct re-export discovery and invocation passed locally. Live verification still requires an approved upstream and OAuth resource. See the [Studio walkthrough](guides/LOCAL_DEVELOPMENT.md#discover-and-test-an-external-mcp-tool) and the [direct re-export decision](decisions/ADR-009-direct-reexport-drafts.md).
 
-MVP-09 and MVP-10 have owner-session approval and activation APIs, immutable PostgreSQL artifacts, rollback, and audit events. Studio supports review, approval, activation, and rollback for direct re-exports and deterministic graphs. The execution plane serves both through resource-token protected discovery and invocation. Signed local tests cover both SDK protocol modes. PostgreSQL integration verifies exact graph revision activation and rollback through MCP. Published graph connector authorization, artifact caching, and live OAuth and upstream verification remain open. See the [deployment decision](decisions/ADR-010-direct-tool-deployment-storage.md) and [resource authorization decision](decisions/ADR-011-project-mcp-resource-authorization.md).
+MVP-09 and MVP-10 have owner-session approval and activation APIs, immutable PostgreSQL artifacts, rollback, and audit events. Studio supports review, approval, activation, and rollback for direct re-exports and deterministic graphs. Playwright verified graph approval recovery after reload, invalid revision rejection, replacement, rollback, and editor access restrictions. The execution plane serves both artifact types through resource-token protected discovery and invocation. Signed local tests cover both SDK protocol modes. PostgreSQL integration verifies exact graph revision activation and rollback through MCP. Memory and Redis artifact reads passed integration checks for hits, fallback, and tenant isolation. The Resend connector passed local publication authorization. Live OAuth and upstream verification remain open. See the [browser verification](../CODEX_EVIDENCE.md#codex-0047--verify-graph-publication-in-studio), [deployment decision](decisions/ADR-010-direct-tool-deployment-storage.md), [resource authorization decision](decisions/ADR-011-project-mcp-resource-authorization.md), and [artifact cache decision](decisions/ADR-012-immutable-artifact-cache.md).
 
-For MVP-05, the hosted echo proof returned the expected OAuth challenge and metadata on hello-00002-4t5. ChatGPT sign-in, discovery and invocation passed with a predefined Auth0 client, and a repeat invocation through the connected plugin returned the expected echo. Complete the remaining [live verification checks](architecture/MCP_ARCHITECTURE.md#mvp-05-live-verification), including invalid PKCE and wrong-audience token rejection, before selecting a production provider.
+For MVP-05, the hosted echo proof returned the expected OAuth challenge and metadata on hello-00002-4t5. ChatGPT sign-in, discovery and invocation passed with a predefined Auth0 client, and a repeat invocation through the connected plugin returned the expected echo. The repeatable public preflight passed again on 2026-12-01. Complete the remaining [live verification checks](architecture/MCP_ARCHITECTURE.md#mvp-05-live-verification), including invalid PKCE and wrong-audience token rejection, before selecting a production provider.
 
 ## Beyond this MVP
 
@@ -63,8 +81,12 @@ Keep these in the [implementation plan](IMPLEMENTATION_PLAN.md) as complete-prod
 
 - Database connectors, uploaded CSV/JSON datasets, analytical queries, and production object storage.
 - BYOK AI operations across providers and modalities.
-- Internal capability composition, reusable subgraphs, custom bundles, and the universal hub endpoint.
+- Internal capability composition, reusable subgraphs, capability profiles, and permission-aware discovery.
 - Full connector and node catalog, declarative extensions, marketplace publication and installation.
 - Broader artifact caching, production observability, capacity benchmarking and additional self-hosting targets.
 
 The proposed MVP covers master acceptance criteria 1–7, 10, 12–15, 18–22 and 24–28. Criterion 8 is split. A real HTTP operation is in scope and database operations remain open after MVP. Criteria 9, 11, 16, 17 and 23 remain in the complete-product backlog.
+
+## What changed
+
+CAP-01 through CAP-03 track compact Studio editing, governed Resend publication, and measured performance. Existing MVP completion and open live checks remain recorded above. See the [implementation plan](IMPLEMENTATION_PLAN.md).

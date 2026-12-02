@@ -1,6 +1,6 @@
 # Orchera architecture
 
-Orchera is a TypeScript workspace for composing, aggregating, and publishing MCP tools. The control plane owns authoring and publication. The execution plane serves published tools from compiled artifacts.
+Orchera provides reusable capabilities to compatible agent harnesses through MCP. The control plane owns authoring and publication. The execution plane serves immutable compiled graphs and direct tool mappings through the project endpoint.
 
 ## Implemented today
 
@@ -29,15 +29,17 @@ flowchart LR
   Control --> Drafts[(Projects and draft revisions)]
   Control --> Compiler[Graph compiler]
   Compiler --> Artifacts[(Approved deployment artifacts)]
-  Client[ChatGPT or MCP client] --> Execution[Execution plane]
+  Client[Compatible agent harness] -->|MCP| Execution[Execution plane]
   Execution --> Artifacts
   Execution --> Runtime[Bounded graph runtime]
-  Runtime --> Connectors[Approved HTTPS and external MCP operations]
+  Execution --> Direct[Direct MCP forwarding]
+  Runtime --> Connectors[Approved services]
+  Direct --> Connectors
 ```
 
 1. **Author and test.** The control plane checks project membership, records a draft revision, and validates node settings and bindings. Studio and management MCP use the same authoring rules.
 2. **Compile and publish.** The compiler resolves graph drafts against versioned NodeSpecs. The publication API records owner approval for the exact draft revision and alias. It atomically activates an immutable compiled graph or pinned upstream mapping and appends an audit event in PostgreSQL. See the [deployment storage decision](docs/decisions/ADR-010-direct-tool-deployment-storage.md).
-3. **Discover and invoke.** The configured execution plane verifies a resource-specific token, current project membership and capability grants before resolving active artifacts. The bounded runtime executes deterministic graphs from their stored compilation. Direct re-exports recheck the approved upstream and tool pin before calling the external tool. See the [resource authorization decision](docs/decisions/ADR-011-project-mcp-resource-authorization.md).
+3. **Discover and invoke.** The configured execution plane verifies a resource-specific token, current project membership and capability grants before PostgreSQL resolves active versions. Workers retrieve immutable payloads through memory, optional Redis, and PostgreSQL. The bounded runtime executes deterministic graphs. Direct re-exports recheck the approved upstream and tool pin before calling the external tool. See the [resource authorization decision](docs/decisions/ADR-011-project-mcp-resource-authorization.md) and [artifact cache decision](docs/decisions/ADR-012-immutable-artifact-cache.md).
 4. **Audit and roll back.** Deployment and invocation records identify the revision and tenant. Authorized operators can inspect redacted execution traces and restore a previous approved deployment.
 
 ## Security boundaries
@@ -60,3 +62,7 @@ flowchart LR
 A versioned NodeSpec defines reusable operations, schemas, handles, and policies. Each NodeInstance stores graph-specific settings, bindings, and credential references. The compiler validates explicit edges and implicit variable dependencies and emits versioned CompiledNodes with indexed transfers and precompiled bindings. The runtime consumes that immutable artifact through versioned handlers and enforces live authorization, cancellation, quotas, and side-effect policies on invocation.
 
 Keep the control and execution processes independently runnable. Share browser-safe contracts through packages/contracts, declarative specifications through packages/node-specs, and trusted runtime extension interfaces through packages/node-sdk as the relevant slices land. Store deployment metadata and ownership in PostgreSQL. Design cache keys and invalidation around tenant, project, and artifact version, with revocation enforced on discovery and invocation. See the [requirements index](docs/REQUIREMENTS.md) and [technology stack](docs/TECH_STACK.md).
+
+## What changed
+
+A capability is the authored and deployed unit. Compiled graphs and direct MCP mappings already implement it. Studio supports compact typed nodes, and local publication supports the narrowly authorized Resend connector. Management MCP can submit a revision for an owner's review. See [ADR-013](docs/decisions/ADR-013-capability-first-architecture.md), [ADR-015](docs/decisions/ADR-015-published-resend-capability.md), and the [management setup](docs/guides/LOCAL_DEVELOPMENT.md#management-mcp).

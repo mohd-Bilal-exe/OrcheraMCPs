@@ -1,12 +1,12 @@
 # Implementation status
 
-Phase 0 source and tooling are in place. Phase 1 has a local MCP compatibility proof and Phase 2 has graph compilation and a bounded runtime for internal draft execution.
+The current workspace includes authenticated Studio, graph compilation and draft execution, immutable deployment activation and rollback, and local protected MCP execution for deterministic graphs and direct re-exports.
 
 | Area           | Observed result                                                                                                                                                                                                               |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace      | Node.js 24.18.0 and pnpm 12.18.0 on Windows. Frozen install passed.                                                                                                                                                           |
 | Applications   | Type checks and production builds passed. Built frontend and both Fastify liveness routes returned HTTP 200 on loopback.                                                                                                      |
-| Tests          | 49 unit tests passed. The latest PostgreSQL and Redis run passed eight integration tests on 2026-11-30.                                                                                                                       |
+| Tests          | 60 unit tests and 11 PostgreSQL and Redis integration tests passed on 2026-12-02.                                                                                                                                             |
 | Database       | Prisma schema validation passed. The authoring integration test passed against a disposable PostgreSQL 17.9 instance.                                                                                                         |
 | Infrastructure | GitHub Actions passed the live PostgreSQL and Redis tests. Docker is unavailable on the local Windows host.                                                                                                                   |
 | Dependencies   | The production advisory audit reported no known vulnerabilities after patching Fastify and Zod. ESLint 9 emitted a deprecation notice.                                                                                        |
@@ -22,6 +22,41 @@ MVP-06 starts at `/studio`. An authenticated user can browse and create projects
 
 MVP-07 has a PostgreSQL vault for origin-bound HTTPS bearer credentials and a bounded HTTPS request node for Studio. The control plane enforces project owner access, exact operator-approved targets and explicit POST confirmation. A saved draft returned HTTP 200 from IANA's reserved-domains page using a real TLS connection. Playwright verified palette search, configuration, a typed status binding, autosave, reload and a live read-only run through the Studio inspector. Automated tests verified DNS checks, response limits, cancellation, credential response redaction, and a single POST attempt when the upstream connection closed after the write. See [ADR-006](decisions/ADR-006-project-credential-vault.md) and [ADR-007](decisions/ADR-007-draft-https-egress.md).
 
-MVP-08 provides owner-only discovery, immutable PostgreSQL tool pins, optional origin-bound bearer credentials, and saved tests of composed graphs or graphless re-export drafts. Both use stored project pin IDs and the saved-draft confirmation flow. Owners can create graphless drafts from Studio and append a replacement pin revision through the authoring API. Live upstream verification and public direct re-export remain open. See [ADR-008](decisions/ADR-008-external-mcp-discovery.md) and [ADR-009](decisions/ADR-009-direct-reexport-drafts.md).
+MVP-08 provides owner-only discovery, immutable PostgreSQL tool pins, optional origin-bound bearer credentials, and saved tests of composed graphs or graphless re-export drafts. Studio offers discovery, schema inspection, confirmed tests, pinning, and direct re-export from the project page. Both draft types use stored project pin IDs and the saved-draft confirmation flow. Owners can append a replacement pin revision through the authoring API. The Studio flow passed in headless Chrome with a synthetic upstream. Local protected direct re-export passed. Live upstream verification remains open. See [ADR-008](decisions/ADR-008-external-mcp-discovery.md) and [ADR-009](decisions/ADR-009-direct-reexport-drafts.md).
 
-MVP-09 and MVP-10 store revision-bound approvals and immutable direct tool and compiled deterministic graph artifacts in PostgreSQL. Studio uses the owner-session API to approve an exact draft, activate it, or roll back to a prior published version. The owner-scoped deployment overview includes the current draft and active revision, resumable unconsumed approval, and paginated history. Active heads and audit records update atomically. On the execution plane, local signed tokens verified resource binding, scope, current membership, per-capability grants, and discovery and invocation in both SDK protocol eras. PostgreSQL integrations exercised direct invocation with a synthetic upstream and graph discovery, invocation, revision replacement, rollback, and archival. Graphs with outbound nodes remain available for draft testing. Published connector authorization, artifact caching, and live OAuth and upstream verification are open. See [ADR-010](decisions/ADR-010-direct-tool-deployment-storage.md) and [ADR-011](decisions/ADR-011-project-mcp-resource-authorization.md).
+MVP-09 and MVP-10 store revision-bound approvals and immutable tool artifacts in PostgreSQL. Studio uses the owner-session API to approve an exact draft, activate it, or roll back to a prior published version. The owner-scoped deployment overview includes the current draft and active revision, resumable unconsumed approval, and paginated history. Active heads and audit records update atomically. Local signed tokens verified resource binding, scope, current membership, per-capability grants, and discovery and invocation in both SDK protocol eras. PostgreSQL integrations exercised direct invocation with a synthetic upstream and graph discovery, invocation, revision replacement, rollback, and archival. The Resend graph connector has verified local publication and a dedicated grant. Generic HTTPS and external MCP nodes in graphs are available for saved draft tests. Live OAuth and upstream verification remain open. See [ADR-010](decisions/ADR-010-direct-tool-deployment-storage.md) and [ADR-011](decisions/ADR-011-project-mcp-resource-authorization.md).
+
+The execution plane caches immutable artifacts in bounded worker memory and optional Redis. PostgreSQL still resolves active versions per request. Integration tests confirmed memory and Redis hits avoid the payload query, corrupted and unavailable Redis fall back to PostgreSQL, and a warm cache respects current grant and archive checks. See [ADR-012](decisions/ADR-012-immutable-artifact-cache.md).
+
+Playwright verified the deterministic graph deployment flow in headless Chrome against the real Studio and control plane with synthetic sessions and a disposable PostgreSQL schema. An owner saved and tested revision 1, recovered its approval after reload, and activated it. Studio detected a concurrent revision and displayed the compiler rejection while revision 1 stayed active. The owner activated revision 3, cancelled a rollback, then confirmed it. PostgreSQL confirmed revision 1 was restored and recorded two publications and one rollback. The editor saw owner-only deployment controls messaging, and the owner page fit a 360-pixel viewport. See the [browser verification evidence](../CODEX_EVIDENCE.md#codex-0047--verify-graph-publication-in-studio).
+
+MVP-11 has an opt-in, separately scoped management MCP endpoint on the control plane. Signed local tests verified draft creation, conflict-safe saving, validation, redacted deterministic test traces, and a revision-bound review request visible through the owner deployment overview. A management bearer token could neither approve through the dashboard nor publish through MCP. See the [management setup](guides/LOCAL_DEVELOPMENT.md#management-mcp) and [MVP release walkthrough](guides/MVP_RELEASE_WALKTHROUGH.md).
+
+## What changed
+
+Compact Studio nodes passed Chrome verification. The approved Resend connector now joins deterministic graphs and direct re-exports in local publication. A synthetic provider verified draft confirmation, exact-revision MCP dispatch, rollback, warm-cache grant and credential revocation, and idempotent replay behavior. Live Resend verification remains open. See the [tracker](MVP_TRACKER.md).
+
+### CAP-03 measurements
+
+On 2026-12-01, Node 24.18.0 on Windows projected 239 edges and 239 literal bindings from a 240-node fixture with a 0.00319 ms median and 0.00535 ms p95 before CAP-01. Reproduce the model workload with `node scripts/benchmark-studio-projection.mjs`. It takes 21 samples of 1,000 projections after five warmup samples.
+
+Loopback PostgreSQL and Redis measured the same active direct-tool artifact through three read paths. Each path ran 100 sequential samples after ten warmup reads. The timings include the live PostgreSQL active-version check.
+
+| Artifact payload source  | Median (ms) | p95 (ms) |
+| ------------------------ | ----------: | -------: |
+| PostgreSQL with no cache |       0.684 |    1.092 |
+| Redis with a new worker  |       1.067 |    1.722 |
+| Warm worker memory       |       0.618 |    1.136 |
+
+Set `ORCHERA_BENCHMARK_ARTIFACT_READS=1` alongside the local PostgreSQL and Redis settings, then run `pnpm test:integration -t "loads granted artifacts" --disableConsoleIntercept`. The timings cover a small artifact and include local query round trips. Database CPU was outside this workload.
+
+A signed, in-process direct MCP call resolved authorization and the active artifact, then dispatched to a synthetic upstream adapter. That workload measured 2.950 ms median and 4.331 ms p95 after ten warmup calls and 100 samples. Set `ORCHERA_BENCHMARK_MCP_FORWARDING=1` and run `pnpm test:integration -t "publishes only the approved direct" --disableConsoleIntercept`. The adapter avoids internet and provider latency.
+
+Headless Chrome measured DOM commit times for the node picker and palette against the same 240-node Studio fixture. The previous build used the editor and contracts from `1871648`. Each run took 21 measured samples after five warmups.
+
+| Studio interaction           | Previous median / p95 (ms) | Current median / p95 (ms) |
+| ---------------------------- | -------------------------: | ------------------------: |
+| Node picker updates settings |                33.1 / 43.7 |               19.5 / 28.7 |
+| Add node opens palette       |                  0.6 / 1.1 |                 0.4 / 0.7 |
+
+Build with the default Studio control port, free ports 3001 and 3192 for the harness, and set `ORCHERA_BENCHMARK_CHROME` to the Chrome executable. Run `node scripts/benchmark-studio-browser.mjs`. The measurements cover when the DOM changes. Layout, paint, and deployed browser latency require separate measurements.

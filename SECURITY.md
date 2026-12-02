@@ -15,3 +15,15 @@ Orchera is in early development. The repository has no supported production rele
 - Test tenant isolation, secret redaction, approval and revocation, outbound policy, and side-effect retry behavior as those features land. Preserve security audit events.
 
 The [master specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md) details the full controls in §§ 29–31 and 38. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for current verification.
+
+## Published Resend boundary
+
+The execution plane checks the resource token and current membership. Each Resend send also needs a current PostgreSQL capability grant, the active approved revision, and a vault credential for the fixed destination. Provider keys, email addresses, message content and raw provider responses stay out of invocation logs. Local tests verified credential and grant revocation against warm caches.
+
+Management MCP verifies its own audience and scope, an explicit project grant, and live membership. It runs deterministic drafts and returns short-lived redacted traces. It can submit a review request. Production approval and activation require a project owner session.
+
+The planes suppress automatic request logging for MCP and protected-resource metadata URLs. The control plane also suppresses dashboard auth URLs. This keeps query strings off those request logs, including rejected requests. Configure the same restriction in the public reverse proxy.
+
+## What changed
+
+Published Resend enforces the exact revision's send policy and live grants and credential checks. Management MCP routes agent requests through the owner review boundary. See [ADR-015](docs/decisions/ADR-015-published-resend-capability.md) and the [management setup](docs/guides/LOCAL_DEVELOPMENT.md#management-mcp).

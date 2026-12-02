@@ -1,18 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { GraphDefinition } from '@orchera/contracts';
+import { Redis } from 'ioredis';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import * as oidc from 'openid-client';
 import pg from 'pg';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { buildControlApp } from '../../src/apps/control-plane/app.ts';
 import { buildDashboardApp, readDashboardConfig } from '../../src/apps/control-plane/dashboard.ts';
+import { managementScope, registerManagement } from '../../src/apps/control-plane/management.ts';
 import { buildExecutionApp } from '../../src/apps/execution-plane/app.ts';
 import { createExecutionVerifier, grantKey } from '../../src/apps/execution-plane/auth.ts';
 import { AuthoringRepository } from '../../src/modules/authoring/index.ts';
 import { CredentialVault, readCredentialKeys } from '../../src/modules/credential-vault/index.ts';
-import { DirectToolDeployments } from '../../src/modules/deployments/index.ts';
+import { ArtifactCache, DirectToolDeployments } from '../../src/modules/deployments/index.ts';
 import { ExternalMcpPins } from '../../src/modules/external-mcp/index.ts';
+import { GraphExecutionError } from '../../src/modules/graph-runtime/index.ts';
+import { ManagementTools } from '../../src/modules/management/index.ts';
+
+async function measureLatency(run: () => Promise<unknown>) {
+  for (let sample = 0; sample < 10; sample++) await run();
+  const samples: number[] = [];
+  for (let sample = 0; sample < 100; sample++) {
+    const started = performance.now();
+    await run();
+    samples.push(performance.now() - started);
+  }
+  samples.sort((a, b) => a - b);
+  return { medianMs: (samples[49]! + samples[50]!) / 2, p95Ms: samples[94] };
+}
 
 async function withAuthoringSchema(run: (pool: pg.Pool, databaseUrl: string) => Promise<void>) {
   const connectionString = process.env.DATABASE_URL;
@@ -33,6 +49,8 @@ async function withAuthoringSchema(run: (pool: pg.Pool, databaseUrl: string) => 
       '20261130000300_external_mcp_tool_pins',
       '20261130000400_external_mcp_reexport_revisions',
       '20261130000500_direct_tool_deployments',
+      '20261201000100_resend_capability_grants',
+      '20261201000200_management_reviews',
     ]) {
       await pool.query(
         await readFile(
@@ -153,7 +171,7 @@ it('publishes the approved compiled graph and invokes the active or rolled-back 
       issuer,
       grants: new Map([[grantKey(projectId, 'editor'), [id]]]),
       verify: createExecutionVerifier(issuer, async () => publicKey),
-      deployments,
+      deployments: new DirectToolDeployments(pool, new ArtifactCache()),
       upstream: {
         isTargetApproved: () => {
           throw new Error('Graph unexpectedly used upstream authorization');
@@ -268,6 +286,123 @@ it('publishes the approved compiled graph and invokes the active or rolled-back 
       await Promise.all([control.close(), execution.close()]);
     }
   });
+});
+
+it('loads granted artifacts through memory, Redis, and PostgreSQL without caching active heads', async () => {
+  const address = process.env.REDIS_URL;
+  if (!address) throw new Error('REDIS_URL is required');
+  const redis = new Redis(address, {
+    lazyConnect: true,
+    connectTimeout: 2000,
+    commandTimeout: 2000,
+    enableOfflineQueue: false,
+    retryStrategy: () => null,
+  });
+  const keys = new Set<string>();
+  try {
+    await redis.connect();
+    await withAuthoringSchema(async pool => {
+      const repo = new AuthoringRepository(pool);
+      const pins = new ExternalMcpPins(pool);
+      const owner = await repo.ensureUser('test', 'cache-owner');
+      const { id: projectId } = await repo.createProject(owner, 'Cached project');
+      const { id: otherProject } = await repo.createProject(owner, 'Other project');
+      const pin = (await pins.save(owner, projectId, 'https://tools.example.test/mcp', {
+        name: 'echo',
+        description: 'Echo ✓',
+        inputSchema: { type: 'object' },
+        fingerprint: 'cd'.repeat(32),
+      }))!;
+      const { id } = (await repo.createExternalCapability(
+        owner,
+        projectId,
+        'cached_echo',
+        'Echo',
+        pin.id
+      ))!;
+      const cachedWorker = () =>
+        new DirectToolDeployments(
+          pool,
+          new ArtifactCache({
+            get: key => redis.get(key),
+            set: (key, value, mode, seconds) => {
+              keys.add(key);
+              return redis.set(key, value, mode, seconds);
+            },
+          })
+        );
+      const writer = new DirectToolDeployments(pool);
+      const first = (await writer.approve(owner, projectId, id, 1, 'cached_echo'))!;
+      expect(await writer.publish(owner, projectId, id, first.id, null)).toMatchObject({
+        status: 'activated',
+      });
+      const query = vi.spyOn(pool, 'query');
+      const payloadReads = () =>
+        query.mock.calls.filter(([sql]) => typeof sql === 'string' && sql.includes('AS requested'))
+          .length;
+      const firstWorker = cachedWorker();
+      const load = (worker: DirectToolDeployments) =>
+        worker.listGranted(projectId, [id], 'cached_echo');
+      const expected = await load(firstWorker);
+      expect(expected).toMatchObject([
+        { id: first.id, artifact: { pin: { snapshot: { description: 'Echo ✓' } } } },
+      ]);
+      expect(payloadReads()).toBe(1);
+      const [key] = keys;
+      expect(key).toContain(projectId + ':' + id + ':' + first.id);
+      expect(await redis.ttl(key!)).toBeGreaterThan(0);
+      expect(await redis.del(key!)).toBe(1);
+      expect(await load(firstWorker)).toEqual(expected);
+      expect(payloadReads()).toBe(1);
+      query.mockRejectedValueOnce(new Error('PostgreSQL unavailable'));
+      await expect(load(firstWorker)).rejects.toThrow('PostgreSQL unavailable');
+
+      await load(cachedWorker());
+      expect(payloadReads()).toBe(2);
+      expect(await load(cachedWorker())).toEqual(expected);
+      expect(payloadReads()).toBe(2);
+      await redis.set(key!, JSON.stringify({ ...expected[0]!.artifact, revision: 99 }), 'EX', 30);
+      expect(await load(cachedWorker())).toEqual(expected);
+      expect(payloadReads()).toBe(3);
+
+      const unavailable = new DirectToolDeployments(
+        pool,
+        new ArtifactCache({
+          get: async () => {
+            throw new Error('Redis disconnected');
+          },
+          set: async () => {
+            throw new Error('Redis disconnected');
+          },
+        })
+      );
+      expect(await load(unavailable)).toEqual(expected);
+      expect(payloadReads()).toBe(4);
+      expect(await firstWorker.listGranted(projectId, [])).toEqual([]);
+      expect(await firstWorker.listGranted(otherProject, [id])).toEqual([]);
+      if (process.env.ORCHERA_BENCHMARK_ARTIFACT_READS === '1') {
+        const postgres = await measureLatency(() => load(writer));
+        const redisHit = await measureLatency(() => load(cachedWorker()));
+        const memory = await measureLatency(() => load(firstWorker));
+        console.log('Artifact reads (100 sequential samples per path)', {
+          postgres,
+          redis: redisHit,
+          memory,
+        });
+        query.mockClear();
+      }
+      const readsBeforeArchive = payloadReads();
+      expect(await repo.archiveCapability(owner, projectId, id)).toBe(true);
+      expect(await load(firstWorker)).toEqual([]);
+      expect(payloadReads()).toBe(readsBeforeArchive);
+    });
+  } finally {
+    try {
+      if (keys.size) await redis.del(...keys);
+    } finally {
+      redis.disconnect();
+    }
+  }
 });
 
 it('publishes only the approved direct revision and rolls back within the same project', async () => {
@@ -462,6 +597,56 @@ it('publishes only the approved direct revision and rolls back within the same p
     expect(await deployments.getHead(owner, ...scope, second.id)).toMatchObject({
       versions: [{ id: first.id, revision: 1 }],
     });
+    const localTool = (await repo.createCapability(owner, projectId, 'local_echo', 'Local echo'))!;
+    const echoSchema = {
+      type: 'object',
+      properties: { message: { type: 'string' } },
+      required: ['message'],
+      additionalProperties: false,
+    } as const;
+    const echoGraph: GraphDefinition = {
+      id: localTool.id,
+      revision: 1,
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'input',
+          type: 'tool-input',
+          operation: 'arguments',
+          specVersion: 1,
+          config: { schema: echoSchema },
+        },
+        {
+          id: 'output',
+          type: 'tool-output',
+          operation: 'result',
+          specVersion: 1,
+          config: { schema: echoSchema },
+        },
+      ],
+      edges: [
+        {
+          id: 'message',
+          sourceNodeId: 'input',
+          sourceHandleId: 'argument:message',
+          targetNodeId: 'output',
+          targetHandleId: 'result:message',
+        },
+      ],
+    };
+    expect((await repo.saveRevision(owner, projectId, localTool.id, 0, echoGraph)).status).toBe(
+      'saved'
+    );
+    const localApproval = (await deployments.approve(
+      owner,
+      projectId,
+      localTool.id,
+      1,
+      'local_echo'
+    ))!;
+    expect(
+      (await deployments.publish(owner, projectId, localTool.id, localApproval.id, null)).status
+    ).toBe('activated');
     const origin = new URL('https://deployment-execution.example.test/');
     const resource = new URL('/mcp/projects/' + projectId, origin);
     const { privateKey, publicKey } = await generateKeyPair('RS256');
@@ -475,7 +660,7 @@ it('publishes only the approved direct revision and rolls back within the same p
     const execution = buildExecutionApp({
       origin,
       issuer,
-      grants: new Map([[grantKey(projectId, 'owner'), [capability.id]]]),
+      grants: new Map([[grantKey(projectId, 'owner'), [capability.id, localTool.id]]]),
       verify: createExecutionVerifier(issuer, async () => publicKey),
       deployments,
       upstream: {
@@ -485,8 +670,8 @@ it('publishes only the approved direct revision and rolls back within the same p
         },
       },
     });
-    try {
-      const response = await execution.inject({
+    const requestMcp = (method: string, params?: object) =>
+      execution.inject({
         url: resource.pathname,
         method: 'POST',
         headers: {
@@ -494,10 +679,34 @@ it('publishes only the approved direct revision and rolls back within the same p
           authorization: 'Bearer ' + token,
           accept: 'application/json, text/event-stream',
         },
-        payload: { id: 1, jsonrpc: '2.0', method: 'tools/call', params: { name: 'echo_v2' } },
+        payload: { id: 1, jsonrpc: '2.0', method, params },
       });
+    const invoke = () => requestMcp('tools/call', { name: 'echo_v2' });
+    try {
+      const catalog = await requestMcp('tools/list');
+      expect(catalog.statusCode).toBe(200);
+      expect(catalog.body).toContain('"name":"echo_v2"');
+      expect(catalog.body).toContain('"name":"local_echo"');
+      const compiled = await requestMcp('tools/call', {
+        name: 'local_echo',
+        arguments: { message: 'local result' },
+      });
+      expect(compiled.statusCode).toBe(200);
+      expect(compiled.body).toContain('"structuredContent":{"message":"local result"}');
+      const response = await invoke();
       expect(response.statusCode).toBe(200);
       expect(response.body).toContain('"text":"New schema"');
+      if (process.env.ORCHERA_BENCHMARK_MCP_FORWARDING === '1') {
+        console.log(
+          'Local signed direct MCP forwarding with a synthetic upstream',
+          await measureLatency(async () => {
+            const response = await invoke();
+            if (response.statusCode !== 200 || !response.body.includes('"text":"New schema"')) {
+              throw new Error('Benchmark invocation failed');
+            }
+          })
+        );
+      }
     } finally {
       await execution.close();
     }
@@ -958,6 +1167,582 @@ it('requires OIDC proof and a live dashboard session for authoring', async () =>
       expect(logout.cookies.find(cookie => cookie.name === session.name)?.maxAge).toBe(0);
       expect((await app.inject({ url: '/api/projects', headers })).statusCode).toBe(401);
       expect((await pool.query('SELECT 1 FROM "DashboardSession"')).rowCount).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+it('runs saved and approved Resend revisions and rechecks grants and credentials with a warm artifact', async () => {
+  await withAuthoringSchema(async pool => {
+    const issuer = 'https://resend-issuer.example.test/';
+    const repo = new AuthoringRepository(pool);
+    const vault = new CredentialVault(
+      pool,
+      readCredentialKeys({
+        CREDENTIAL_VAULT_ACTIVE_KEY: 'test',
+        CREDENTIAL_VAULT_KEYS: JSON.stringify({ test: '3d'.repeat(32) }),
+      })!
+    );
+    const deployments = new DirectToolDeployments(pool, new ArtifactCache());
+    const owner = await repo.ensureUser(issuer, 'owner');
+    const editor = await repo.ensureUser(issuer, 'editor');
+    const foreign = await repo.ensureUser(issuer, 'foreign');
+    const { id: projectId } = await repo.createProject(owner, 'Resend project');
+    await repo.addEditor(owner, projectId, editor);
+    const { id: capabilityId } = (await repo.createCapability(
+      owner,
+      projectId,
+      'send_notice',
+      'Send notice'
+    ))!;
+    const credential = (await vault.create(owner, projectId, {
+      kind: 'https-bearer',
+      origin: 'https://api.resend.com',
+      name: 'Resend test',
+      token: 'synthetic-resend-token',
+    }))!;
+    const recipient = 'recipient@example.test';
+    const emailId = randomUUID();
+    const upstream = vi.fn<NonNullable<Parameters<typeof buildExecutionApp>[0]['sendResend']>>(
+      async (config, input, context) => {
+        if (!config.recipients.includes(String(input.recipient)))
+          throw new GraphExecutionError('Resend recipient is outside the approved allowlist');
+        const token = await context.resolveBearer(
+          config.credentialId,
+          new URL('https://api.resend.com/emails')
+        );
+        if (!token) throw new GraphExecutionError('Resend credential is unavailable');
+        expect(token).toBe('synthetic-resend-token');
+        return { emailId };
+      }
+    );
+    const graph: GraphDefinition = {
+      id: capabilityId,
+      revision: 1,
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'input',
+          type: 'tool-input',
+          operation: 'arguments',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { to: { type: 'string' } },
+              required: ['to'],
+              additionalProperties: false,
+            },
+          },
+        },
+        {
+          id: 'send',
+          type: 'resend-email',
+          operation: 'send',
+          specVersion: 1,
+          config: {
+            credentialId: credential.id,
+            sender: 'alerts@example.test',
+            recipients: [recipient],
+            format: 'text',
+          },
+        },
+        {
+          id: 'output',
+          type: 'tool-output',
+          operation: 'result',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { id: { type: 'string' } },
+              required: ['id'],
+              additionalProperties: false,
+            },
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'recipient',
+          sourceNodeId: 'input',
+          sourceHandleId: 'argument:to',
+          targetNodeId: 'send',
+          targetHandleId: 'recipient',
+        },
+        {
+          id: 'id',
+          sourceNodeId: 'send',
+          sourceHandleId: 'emailId',
+          targetNodeId: 'output',
+          targetHandleId: 'result:id',
+        },
+      ],
+      bindings: [
+        {
+          id: 'subject',
+          targetNodeId: 'send',
+          targetHandleId: 'subject',
+          source: { kind: 'literal', value: 'Initial revision' },
+        },
+        {
+          id: 'body',
+          targetNodeId: 'send',
+          targetHandleId: 'content',
+          source: { kind: 'literal', value: 'Synthetic notice' },
+        },
+      ],
+    };
+    const origin = new URL('https://resend-resource.example.test');
+    const resource = new URL('/mcp/projects/' + projectId, origin);
+    const control = buildControlApp({
+      repository: repo,
+      dashboardOrigin: origin.origin,
+      credentialVault: vault,
+      deployments,
+      sendResend: upstream,
+      resolveSession: async cookie =>
+        cookie === 'session=owner'
+          ? { userId: owner }
+          : cookie === 'session=editor'
+            ? { userId: editor }
+            : null,
+    });
+    const invocationLog: string[] = [];
+    const execution = buildExecutionApp(
+      {
+        origin,
+        issuer,
+        grants: new Map([
+          [grantKey(projectId, 'editor'), [capabilityId]],
+          [grantKey(projectId, 'foreign'), [capabilityId]],
+        ]),
+        verify: async (token, audience) =>
+          audience === resource.href ? { subject: token, hasScope: true } : undefined,
+        deployments,
+        upstream: { isTargetApproved: () => false, testPinned: async () => ({ text: [] }) },
+        resendVault: vault,
+        sendResend: upstream,
+      },
+      {
+        stream: {
+          write: line => {
+            invocationLog.push(line);
+          },
+        },
+      }
+    );
+    const base = '/api/projects/' + projectId + '/capabilities/' + capabilityId;
+    const request = (path: string, payload: object, actor = 'owner') =>
+      control.inject({
+        method: 'POST',
+        url: base + path,
+        headers: { origin: origin.origin, cookie: 'session=' + actor },
+        payload,
+      });
+    const setGrant = (enabled: boolean, actor?: string, memberId = editor) =>
+      request('/resend-grants', { memberId, enabled }, actor);
+    const access = (actor: string, url = base + '/resend-grants') =>
+      control.inject({ url, headers: { cookie: 'session=' + actor } });
+    const call = async (arguments_: object, token = 'editor') => {
+      const response = await execution.inject({
+        url: resource.pathname,
+        method: 'POST',
+        headers: {
+          host: origin.host,
+          authorization: 'Bearer ' + token,
+          accept: 'application/json, text/event-stream',
+        },
+        payload: {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'send_notice', arguments: arguments_ },
+        },
+      });
+      if (response.statusCode !== 200) return response.statusCode;
+      const event = response.body.split('\n').find(line => line.startsWith('data: '));
+      return event ? JSON.parse(event.slice(6)) : response.json();
+    };
+    const args = { to: recipient, eventId: 'test-event' };
+    try {
+      expect((await repo.saveRevision(owner, projectId, capabilityId, 0, graph)).status).toBe(
+        'saved'
+      );
+      expect(
+        (
+          await request('/revisions/1/run', {
+            arguments: { to: recipient },
+            allowResend: true,
+            resendEventId: 'test-event',
+          })
+        ).json()
+      ).toMatchObject({ success: true, output: { id: emailId } });
+      expect(upstream.mock.lastCall?.[2].draftRevision).toBe(1);
+      expect(
+        (await request('/deployments/approvals', { revision: 1, name: 'send_notice' })).statusCode
+      ).toBe(422);
+      const approved = await request('/deployments/approvals', {
+        revision: 1,
+        name: 'send_notice',
+        confirmResend: true,
+      });
+      expect(approved.statusCode).toBe(201);
+      const first = approved.json<{ id: string }>().id;
+      expect(
+        (await request('/deployments', { approvalId: first, expectedDeploymentId: null }))
+          .statusCode
+      ).toBe(200);
+      expect(await deployments.getHead(owner, projectId, capabilityId)).toMatchObject({
+        activeResend: true,
+      });
+      expect((await access('owner')).json()).toEqual({
+        members: [
+          { memberId: owner, role: 'owner', self: true, enabled: false },
+          { memberId: editor, role: 'editor', self: false, enabled: false },
+        ],
+      });
+      expect((await access('editor')).statusCode).toBe(404);
+      expect((await access('signed-out')).statusCode).toBe(401);
+      const { id: unrelatedProject } = await repo.createProject(owner, 'Unrelated');
+      expect(
+        (await access('owner', (base + '/resend-grants').replace(projectId, unrelatedProject)))
+          .statusCode
+      ).toBe(404);
+      expect(await call(args)).toMatchObject({ result: { isError: true } });
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect((await setGrant(true, 'editor')).statusCode).toBe(404);
+      expect((await setGrant(true, 'owner', foreign)).statusCode).toBe(404);
+      expect((await setGrant(true)).statusCode).toBe(204);
+      expect((await access('owner')).json().members[1]).toMatchObject({
+        memberId: editor,
+        enabled: true,
+      });
+      expect(await call(args, 'foreign')).toBe(403);
+      expect(await call({ to: recipient })).toMatchObject({ result: { isError: true } });
+      expect(await call(args)).toMatchObject({ result: { structuredContent: { id: emailId } } });
+      expect(upstream.mock.lastCall?.[2]).toMatchObject({ eventId: 'test-event', capabilityId });
+      expect(upstream.mock.lastCall?.[2].draftRevision).toBeUndefined();
+      expect(await call({ ...args, to: 'denied@example.test' })).toMatchObject({
+        result: { isError: true },
+      });
+
+      const replacement = {
+        ...graph,
+        bindings:
+          graph.bindings?.map(binding =>
+            binding.id === 'subject'
+              ? { ...binding, source: { kind: 'literal' as const, value: 'Replacement revision' } }
+              : binding
+          ) ?? [],
+      };
+      expect((await repo.saveRevision(owner, projectId, capabilityId, 1, replacement)).status).toBe(
+        'saved'
+      );
+      const next = (await deployments.approve(
+        owner,
+        projectId,
+        capabilityId,
+        2,
+        'send_notice',
+        true
+      ))!;
+      expect(
+        (await deployments.publish(owner, projectId, capabilityId, next.id, first)).status
+      ).toBe('activated');
+      expect(await call({ ...args, eventId: 'replacement-event' })).toMatchObject({
+        result: { structuredContent: { id: emailId } },
+      });
+      expect(upstream.mock.lastCall?.[1].subject).toBe('Replacement revision');
+      expect(
+        (await deployments.rollback(owner, projectId, capabilityId, first, next.id)).status
+      ).toBe('activated');
+      expect(await call(args)).toMatchObject({ result: { structuredContent: { id: emailId } } });
+      expect(upstream.mock.lastCall?.[1].subject).toBe('Initial revision');
+
+      const active = await deployments.getActive(projectId, 'send_notice', first);
+      expect(active?.artifact).toMatchObject({
+        type: 'graph',
+        graph: {
+          nodes: expect.arrayContaining([
+            expect.objectContaining({
+              type: 'resend-email',
+              config: expect.objectContaining({ credentialId: credential.id }),
+            }),
+          ]),
+        },
+      });
+      const artifactJson = JSON.stringify(active?.artifact);
+      expect(artifactJson).not.toContain('synthetic-resend-token');
+      expect(artifactJson).not.toContain(emailId);
+      const audit = invocationLog
+        .map(line => JSON.parse(line))
+        .filter(entry => entry.msg === 'Resend invocation completed');
+      expect(audit).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            projectId,
+            capabilityId,
+            deploymentId: first,
+            revision: 1,
+            outcome: 'accepted',
+            durationMs: expect.any(Number),
+          }),
+          expect.objectContaining({
+            projectId,
+            capabilityId,
+            deploymentId: first,
+            revision: 1,
+            outcome: 'failed-or-unknown',
+          }),
+        ])
+      );
+      for (const marker of [
+        recipient,
+        'denied@example.test',
+        'alerts@example.test',
+        'Synthetic notice',
+        'Initial revision',
+        'Replacement revision',
+        'synthetic-resend-token',
+        emailId,
+        'test-event',
+      ]) {
+        expect(invocationLog.join('')).not.toContain(marker);
+      }
+
+      upstream.mockClear();
+      expect((await setGrant(false)).statusCode).toBe(204);
+      expect((await access('owner')).json().members[1]).toMatchObject({
+        memberId: editor,
+        enabled: false,
+      });
+      expect(await call(args)).toMatchObject({ result: { isError: true } });
+      expect((await setGrant(true)).statusCode).toBe(204);
+      expect(await vault.revoke(owner, projectId, credential.id)).toBe(true);
+      expect(await call(args)).toMatchObject({ result: { isError: true } });
+      expect(upstream).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([execution.close(), control.close()]);
+    }
+  });
+});
+
+it('lets a scoped management agent test a draft and request review without any publish authority', async () => {
+  await withAuthoringSchema(async pool => {
+    const repository = new AuthoringRepository(pool);
+    const deployments = new DirectToolDeployments(pool);
+    const origin = new URL('https://control.example.test');
+    const issuer = 'https://management-issuer.example.test/';
+    const owner = await repository.ensureUser(issuer, 'owner');
+    const editor = await repository.ensureUser(issuer, 'agent');
+    const { id: projectId } = await repository.createProject(owner, 'Managed project');
+    const { id: otherProject } = await repository.createProject(owner, 'Other project');
+    await repository.addEditor(owner, projectId, editor);
+    const resource = new URL('/mcp/management/projects/' + projectId, origin);
+    const { privateKey, publicKey } = await generateKeyPair('RS256');
+    const tokenFor = (subject = 'agent', scope = managementScope, audience = resource.href) =>
+      new SignJWT({ scope })
+        .setProtectedHeader({ alg: 'RS256' })
+        .setAudience(audience)
+        .setIssuer(issuer)
+        .setSubject(subject)
+        .setExpirationTime('5m')
+        .sign(privateKey);
+    const app = buildControlApp({
+      repository,
+      deployments,
+      dashboardOrigin: origin.origin,
+      resolveSession: async () => null,
+    });
+    registerManagement(app, {
+      origin,
+      issuer,
+      allowed: new Set([grantKey(projectId, 'agent'), grantKey(projectId, 'owner')]),
+      verify: createExecutionVerifier(issuer, async () => publicKey, managementScope),
+      tools: new ManagementTools(repository, deployments),
+      resolveMember: deployments.resolveProjectMember.bind(deployments),
+    });
+    const agentToken = await tokenFor();
+    const rpc = async (method: string, params?: object, token = agentToken) => {
+      const response = await app.inject({
+        url: resource.pathname,
+        method: 'POST',
+        headers: {
+          host: origin.host,
+          authorization: 'Bearer ' + token,
+          accept: 'application/json, text/event-stream',
+        },
+        payload: { id: 1, jsonrpc: '2.0', method, params },
+      });
+      if (response.statusCode !== 200) return { status: response.statusCode };
+      const event = response.body.split('\n').find(line => line.startsWith('data: '));
+      return (event ? JSON.parse(event.slice(6)) : response.json()).result;
+    };
+    const call = (name: string, arguments_: object) =>
+      rpc('tools/call', { name, arguments: arguments_ });
+    try {
+      expect(
+        (
+          await app.inject({
+            url: '/.well-known/oauth-protected-resource' + resource.pathname,
+            headers: { host: origin.host },
+          })
+        ).json()
+      ).toMatchObject({ resource: resource.href, scopes_supported: [managementScope] });
+      expect(await rpc('tools/list', undefined, await tokenFor('agent', 'mcp:tools'))).toEqual({
+        status: 403,
+      });
+      expect(
+        await rpc(
+          'tools/list',
+          undefined,
+          await tokenFor(
+            'agent',
+            managementScope,
+            new URL('/mcp/projects/' + projectId, origin).href
+          )
+        )
+      ).toEqual({ status: 401 });
+      expect(await rpc('tools/list', undefined, await tokenFor('intruder'))).toEqual({
+        status: 403,
+      });
+      const list = await rpc('tools/list');
+      expect(list.tools.map((tool: { name: string }) => tool.name)).toEqual([
+        'create_tool',
+        'save_draft',
+        'validate_tool',
+        'test_tool',
+        'get_execution_trace',
+        'request_approval',
+      ]);
+      const created = await call('create_tool', { name: 'managed_tool', title: 'Managed tool' });
+      const { capabilityId } = created.structuredContent;
+      const schema = {
+        type: 'object',
+        properties: { value: { type: 'string' } },
+        required: ['value'],
+        additionalProperties: false,
+      } as const;
+      const graph: GraphDefinition = {
+        id: capabilityId,
+        revision: 1,
+        schemaVersion: 1,
+        nodes: [
+          {
+            id: 'synthetic-input-name',
+            type: 'tool-input',
+            specVersion: 1,
+            operation: 'arguments',
+            config: { schema },
+          },
+          {
+            id: 'out',
+            type: 'tool-output',
+            specVersion: 1,
+            operation: 'result',
+            config: { schema },
+          },
+        ],
+        edges: [
+          {
+            id: 'wire',
+            sourceNodeId: 'synthetic-input-name',
+            sourceHandleId: 'argument:value',
+            targetNodeId: 'out',
+            targetHandleId: 'result:value',
+          },
+        ],
+      };
+      expect(await call('save_draft', { capabilityId, expectedRevision: 0, graph })).toMatchObject({
+        structuredContent: { revision: 1 },
+      });
+      expect(await call('save_draft', { capabilityId, expectedRevision: 0, graph })).toMatchObject({
+        isError: true,
+      });
+      expect(await call('validate_tool', { capabilityId, revision: 1 })).toMatchObject({
+        structuredContent: { valid: true },
+      });
+      const tested = await call('test_tool', {
+        capabilityId,
+        revision: 1,
+        arguments: { value: 'synthetic-private-input' },
+      });
+      expect(tested).toMatchObject({
+        structuredContent: { success: true, traceId: expect.any(String) },
+      });
+      const traceArgs = { traceId: tested.structuredContent.traceId };
+      const trace = await call('get_execution_trace', traceArgs);
+      expect(trace.structuredContent.states).toEqual([
+        { index: 0, status: 'completed' },
+        { index: 1, status: 'completed' },
+      ]);
+      expect(JSON.stringify(trace)).not.toContain('synthetic-');
+      const failed = await call('test_tool', {
+        capabilityId,
+        revision: 1,
+        arguments: { value: { 'synthetic-private-key': 'synthetic-private-value' } },
+      });
+      expect(failed).toMatchObject({
+        structuredContent: { success: false, traceId: expect.any(String) },
+      });
+      const failedTrace = await call('get_execution_trace', {
+        traceId: failed.structuredContent.traceId,
+      });
+      expect(failedTrace.structuredContent).toMatchObject({
+        success: false,
+        errorCode: 'INVALID_ARGUMENTS',
+      });
+      expect(JSON.stringify(failedTrace)).not.toContain('synthetic-');
+      expect(failedTrace.structuredContent).not.toHaveProperty('errorMessage');
+      expect(
+        await rpc(
+          'tools/call',
+          { name: 'get_execution_trace', arguments: traceArgs },
+          await tokenFor('owner')
+        )
+      ).toMatchObject({ isError: true });
+
+      const review = { capabilityId, revision: 1, name: 'managed_tool' };
+      expect(await call('request_approval', review)).toMatchObject({
+        structuredContent: { status: 'review-requested' },
+      });
+      expect(await deployments.getHead(owner, otherProject, capabilityId)).toBeUndefined();
+      expect(await deployments.getHead(owner, projectId, capabilityId)).toMatchObject({
+        reviewRequest: { requestedAt: expect.any(String) },
+        pendingApproval: null,
+        deploymentId: null,
+      });
+      expect(await call('deploy_project', review)).toMatchObject({ isError: true });
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url:
+              '/api/projects/' +
+              projectId +
+              '/capabilities/' +
+              capabilityId +
+              '/deployments/approvals',
+            headers: {
+              host: origin.host,
+              authorization: 'Bearer ' + agentToken,
+              origin: origin.origin,
+            },
+            payload: { revision: 1, name: 'managed_tool' },
+          })
+        ).statusCode
+      ).toBe(401);
+      expect(await call('save_draft', { capabilityId, expectedRevision: 1, graph })).toMatchObject({
+        structuredContent: { revision: 2 },
+      });
+      expect(await call('request_approval', review)).toMatchObject({ isError: true });
+      expect(await deployments.getHead(owner, projectId, capabilityId)).toMatchObject({
+        reviewRequest: null,
+        pendingApproval: null,
+        deploymentId: null,
+      });
     } finally {
       await app.close();
     }

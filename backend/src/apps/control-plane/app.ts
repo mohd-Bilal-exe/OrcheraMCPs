@@ -18,6 +18,7 @@ import {
   GraphValidationError,
 } from '../../modules/graph-compiler/index.ts';
 import { inspectGraphDraft } from '../../modules/graph-draft/index.ts';
+import { resendEventId, sendResendEmail } from '../../modules/resend/index.ts';
 import { buildHealthApp } from '../../shared/health-app.ts';
 
 interface AuthoringOptions {
@@ -41,6 +42,7 @@ interface AuthoringOptions {
   readonly externalMcp?: ExternalMcp;
   readonly externalMcpPins?: Pick<ExternalMcpPins, 'save' | 'get' | 'getMany'>;
   readonly deployments?: DirectToolDeployments;
+  readonly sendResend?: typeof sendResendEmail;
   /** Resolves an active browser session to its server-owned local user ID. */
   readonly resolveSession: (cookieHeader: string | undefined) => Promise<{ userId: string } | null>;
 }
@@ -84,7 +86,10 @@ function notFound(reply: FastifyReply) {
   return reply.code(404).send({ error: 'NOT_FOUND' });
 }
 
-export function buildControlApp(options: AuthoringOptions, logger = false) {
+export function buildControlApp(
+  options: AuthoringOptions,
+  logger: Parameters<typeof buildHealthApp>[1] = false
+) {
   const origin = new URL(options.dashboardOrigin);
   if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== options.dashboardOrigin) {
     throw new Error('dashboardOrigin must be an HTTP origin without a path');
@@ -194,6 +199,11 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
     );
     if (pins) {
       route(
+        'GET',
+        path + '/targets',
+        forOwner(async (_actor, projectId) => ({ urls: externalMcp.listTargets(projectId) }))
+      );
+      route(
         'POST',
         path + '/pins',
         forOwner(async (actor, projectId, request, reply) => {
@@ -273,6 +283,29 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
 
   const capabilities = '/projects/:projectId/capabilities';
   const capability = capabilities + '/:capabilityId';
+  if (vault) {
+    route('GET', capability + '/resend-grants', async (actor, request, reply) => {
+      const { projectId, capabilityId } = capabilityParams.parse(request.params);
+      const members = await vault.listResendGrantMembers(actor, projectId, capabilityId);
+      return members ? { members } : notFound(reply);
+    });
+    route('POST', capability + '/resend-grants', async (actor, request, reply) => {
+      const { projectId, capabilityId } = capabilityParams.parse(request.params);
+      const { memberId, enabled } = z
+        .strictObject({
+          memberId: z.uuid(),
+          enabled: z.boolean(),
+        })
+        .parse(request.body);
+      if (!(await vault.setResendGrant(actor, projectId, capabilityId, memberId, enabled)))
+        return notFound(reply);
+      request.log.info(
+        { actor, projectId, capabilityId, memberId, enabled },
+        'Resend invocation grant updated'
+      );
+      return reply.code(204).send();
+    });
+  }
   const deployments = options.deployments;
   if (deployments) {
     const path = capability + '/deployments';
@@ -303,14 +336,22 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
     });
     route('POST', path + '/approvals', async (actor, request, reply) => {
       const { projectId, capabilityId } = capabilityParams.parse(request.params);
-      const { revision, name } = z
+      const { revision, name, confirmResend } = z
         .strictObject({
           revision: z.int().min(1).max(2_147_483_647),
           name: capabilityBody.shape.name,
+          confirmResend: z.literal(true).optional(),
         })
         .parse(request.body);
       return deploymentWrite(reply, async () => {
-        const approved = await deployments.approve(actor, projectId, capabilityId, revision, name);
+        const approved = await deployments.approve(
+          actor,
+          projectId,
+          capabilityId,
+          revision,
+          name,
+          confirmResend
+        );
         return approved ? reply.code(201).send(approved) : notFound(reply);
       });
     });
@@ -392,6 +433,8 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
         arguments: z.record(z.string(), z.unknown()),
         allowPost: z.literal(true).optional(),
         allowExternalMcp: z.literal(true).optional(),
+        allowResend: z.literal(true).optional(),
+        resendEventId: resendEventId.optional(),
       })
       .parse(request.body);
     const draft = await repo.getRevision(actor, projectId, capabilityId, revision);
@@ -420,13 +463,26 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
     try {
       const requests = draft.graph.nodes?.filter(node => node.type === 'https-request') ?? [];
       const toolNodes = draft.graph.nodes?.filter(node => node.type === 'external-mcp') ?? [];
+      const hasResend = draft.graph.nodes?.some(node => node.type === 'resend-email');
       const approvedTargets = options.httpsTargets;
-      if (requests.length || toolNodes.length) {
+      if (requests.length || toolNodes.length || hasResend) {
         const role = await repo.getProjectRole(actor, projectId);
         if (!role) return notFound(reply);
         if (role !== 'owner') {
           return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
         }
+      }
+      if (hasResend && (!body.allowResend || !body.resendEventId)) {
+        return reply.code(422).send({
+          error: 'RESEND_CONFIRMATION_REQUIRED',
+          message: 'Confirm the Resend send and provide an event ID for this revision.',
+        });
+      }
+      if (hasResend && !vault) {
+        return reply.code(422).send({
+          error: 'RESEND_VAULT_UNAVAILABLE',
+          message: 'Configure the project credential vault before sending with Resend.',
+        });
       }
       if (requests.length) {
         if (requests.some(node => node.config.method === 'POST') && !body.allowPost) {
@@ -470,6 +526,7 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
           return externalMcp.testPinned(actor, projectId, pinned, input, signal);
         };
       }
+      const eventId = body.resendEventId;
       return await inspectGraphDraft(draft.graph, body.arguments, request.signal, {
         ...(approvedTargets
           ? {
@@ -481,6 +538,20 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
             }
           : {}),
         ...(callExternal ? { callExternal } : {}),
+        ...(hasResend && vault && eventId
+          ? {
+              sendResend: (config, inputs, signal) =>
+                (options.sendResend ?? sendResendEmail)(config, inputs, {
+                  projectId: projectId.toLowerCase(),
+                  capabilityId: capabilityId.toLowerCase(),
+                  draftRevision: revision,
+                  eventId,
+                  signal,
+                  resolveBearer: (id, destination) =>
+                    vault.resolveBearer(actor, projectId, id, destination),
+                }),
+            }
+          : {}),
       });
     } catch (error) {
       if (error instanceof GraphValidationError || error instanceof GraphTopologyError) {

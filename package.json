@@ -23,6 +23,7 @@
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
     "db:migrate": "pnpm --filter @orchera/backend db:migrate",
+    "db:deploy": "pnpm --filter @orchera/backend db:deploy",
     "evidence:validate": "node scripts/validate-evidence.mjs",
     "dev:mcp-proof": "pnpm --filter @orchera/backend dev:mcp-proof"
   },

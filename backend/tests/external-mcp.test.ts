@@ -212,6 +212,7 @@ it('checks dashboard sessions, origin, owner role and project-specific approval 
     },
     resolveSession: async cookie => (cookie ? { userId: 'owner' } : null),
     externalMcp: new ExternalMcp(targets),
+    externalMcpPins: { save: vi.fn(), get: vi.fn(), getMany: vi.fn() },
   });
   cleanup.push(() => app.close());
   const send = (projectId: string, headers: Record<string, string>) =>
@@ -226,9 +227,16 @@ it('checks dashboard sessions, origin, owner role and project-specific approval 
   getProjectRole.mockResolvedValueOnce('editor');
   const headers = { origin, cookie: 'session=test', authorization: 'Bearer synthetic-inbound' };
   expect((await send(project, headers)).json()).toEqual({ error: 'PROJECT_OWNER_REQUIRED' });
+  const listTargets = (projectId: string, headers: Record<string, string>) =>
+    app.inject({ url: `/api/projects/${projectId}/external-mcp/targets`, headers });
+  expect((await listTargets(project, {})).statusCode).toBe(401);
+  getProjectRole.mockResolvedValueOnce('editor');
+  expect((await listTargets(project, headers)).statusCode).toBe(403);
   getProjectRole.mockResolvedValueOnce(null);
   expect((await send(other, headers)).statusCode).toBe(404);
   getProjectRole.mockResolvedValue('owner');
+  expect((await listTargets(project, headers)).json()).toEqual({ urls: [url] });
+  expect((await listTargets(other, headers)).json()).toEqual({ urls: [] });
   expect((await send(other, headers)).json()).toEqual({ error: 'TARGET_NOT_APPROVED' });
   expect(lookup).not.toHaveBeenCalled();
   const response = await send(project, headers);

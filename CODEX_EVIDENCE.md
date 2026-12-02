@@ -4,11 +4,11 @@
 
 ### A1. Product identity
 
-Orchera is an MCP-native platform for developers, teams, and agents who need to aggregate, compose, and host capabilities. Its pillars are Studio, Cloud, Hub, Agent, and Marketplace. Scheduled workflows, general-purpose asynchronous orchestration, and arbitrary untrusted code are outside scope.
+Orchera is open-source, harness-independent capability infrastructure for developers, teams, and authorized agents. MCP is its primary interoperability protocol. Its pillars are Studio, Cloud, Hub, Agent, and Marketplace. Scheduled workflows, general-purpose asynchronous orchestration, and arbitrary untrusted code are outside scope.
 
 ### A2. Human-led product decisions
 
-The owner specified strict TypeScript, Next.js, Fastify, PostgreSQL, Redis, browser-safe shared contracts, domain modules, MCP-first integration, per-instance node configuration, compiled execution artifacts, agent management, and mandatory evidence logging. The master specification records the complete decisions.
+The owner specified strict TypeScript, Next.js, Fastify, PostgreSQL, Redis, browser-safe shared contracts, domain modules, MCP-first integration, per-instance node configuration, compiled execution artifacts, agent management, and mandatory evidence logging. The master specification records the complete decisions. The owner selected typed primary data ports and a first milestone pairing compact Studio configuration with published Resend under owner-preapproved send limits.
 
 ### A3. Current architecture
 
@@ -31,11 +31,15 @@ Node.js 24 and pnpm 12.18.0 run the workspace. Next.js 16.4.6 and Tailwind CSS 4
 | ADR-009     | Graphless external tool drafts                 | Agent-selected implementation decision | Accepted | Immutable capability revisions can reference a tool pin      | [ADR-009](docs/decisions/ADR-009-direct-reexport-drafts.md)             |
 | ADR-010     | Direct tool deployment storage                 | Agent-selected implementation decision | Accepted | Bind approval to an exact revision and track activation      | [ADR-010](docs/decisions/ADR-010-direct-tool-deployment-storage.md)     |
 | ADR-011     | Project MCP resource authorization             | Agent-selected implementation decision | Accepted | Resource token, membership and active capability grants      | [ADR-011](docs/decisions/ADR-011-project-mcp-resource-authorization.md) |
+| ADR-012     | Immutable artifact cache                       | Agent-selected implementation decision | Accepted | Share payloads while PostgreSQL resolves active versions     | [ADR-012](docs/decisions/ADR-012-immutable-artifact-cache.md)           |
+| ADR-013     | Capability-first architecture                  | User-approved direction                | Accepted | Reuse versioned capability contracts across harnesses        | [ADR-013](docs/decisions/ADR-013-capability-first-architecture.md)      |
+| ADR-014     | Progressive node configuration                 | User-approved direction                | Accepted | Reduce visible ports while preserving graph semantics        | [ADR-014](docs/decisions/ADR-014-progressive-node-configuration.md)     |
+| ADR-015     | Published Resend capability                    | User-approved direction                | Accepted | Govern sends through owner-approved limits and live grants   | [ADR-015](docs/decisions/ADR-015-published-resend-capability.md)        |
 | Pending     | MCP OAuth provider                             | Deferred decision                      | Planned  | Verify protocol requirements and compatibility first         | Phase 1                                                                 |
 
 ### A6. Node and execution model
 
-The roadmap calls for global authoring NodeSpecs, per-graph NodeInstances, and immutable CompiledNodes. Binding resolution, typed handles, DAG scheduling, budgets, and protocol adapters follow the MCP proof.
+The graph path uses versioned NodeSpecs, per-graph NodeInstances, indexed transfers, and a bounded DAG runtime. Direct re-export uses a pinned MCP mapping. Planned Studio port exposure stays in authoring metadata. Published Resend will reuse the bounded graph path with live send authorization.
 
 ### A7. Security model
 
@@ -49,9 +53,9 @@ MVP-06 visual authoring passed acceptance. Studio supports searchable built-in n
 
 MVP-07 passed a real read-only HTTPS draft run and a test of POST failure after a single write attempt. The project vault holds origin-bound credentials.
 
-MVP-08 has project-owner discovery and test routes, immutable PostgreSQL pins, optional vault-backed upstream bearer credentials, and graph or graphless saved drafts. Live upstream verification and public direct re-export remain open.
+MVP-08 has project-owner discovery and test routes, immutable PostgreSQL pins, optional vault-backed upstream bearer credentials, and graph or graphless saved drafts. Local protected direct re-export passed. Live upstream verification remains open.
 
-MVP-09 and MVP-10 have PostgreSQL storage, dashboard APIs, and Studio controls for deterministic graph and direct tool approval, activation and rollback. Local execution-plane tests verified token-protected discovery and invocation. Published graph connector authorization, artifact caching, and live OAuth and upstream verification remain open.
+MVP-09 and MVP-10 have PostgreSQL storage, dashboard APIs, and Studio controls for deterministic graph and direct tool approval, activation and rollback. Local execution-plane tests verified token-protected discovery and invocation. Workers cache immutable payloads in memory and optionally Redis while PostgreSQL owns active version selection. Published graph connector authorization and live OAuth and upstream verification remain open.
 
 See [Implementation status](docs/IMPLEMENTATION_STATUS.md) for verified results and remaining limitations.
 
@@ -61,7 +65,7 @@ Codex prepared the Phase 0 files and verification commands from the owner's prom
 
 ### A10. Verification and reproducibility
 
-The lockfile supports frozen installation. [Local development](docs/guides/LOCAL_DEVELOPMENT.md) documents setup and variables. The [README](README.md) lists test and build commands. Benchmarks follow the graph runtime.
+The lockfile supports frozen installation. [Local development](docs/guides/LOCAL_DEVELOPMENT.md) documents setup and variables. The [README](README.md) lists test and build commands. The performance plan covers Studio interactions, cold and warm invocation, upstream overhead, and discovery payloads. Weekly capability reuse and cross-harness reuse are product hypotheses to validate after verified deployments.
 
 ## SECTION B — CHRONOLOGICAL CODEX CONVERSATION AND IMPLEMENTATION LOG
 
@@ -3106,3 +3110,366 @@ Verify the graph deployment flow in Studio, add published graph connector author
 ### Evidence references
 
 docs/MVP_TRACKER.md, docs/decisions/ADR-010-direct-tool-deployment-storage.md, backend/tests/integration/authoring.integration.test.ts, and CODEX-0045.
+
+## CODEX-0047 — Verify graph publication in Studio
+
+Date: 2026-11-30
+Agent/tool: Codex
+Git branch: main
+Starting commit: 1871648
+Resulting commit: None
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+> proceed with thee next steps
+
+### User intent
+
+Continue the first pending verification item for MVP-09 and MVP-10 by exercising the graph approval and deployment flow in Studio.
+
+### Initial repository state
+
+The working tree was clean at 1871648. Graph approval and invocation had passed PostgreSQL and MCP integration. The graph-specific Studio flow was still pending browser verification.
+
+### Context consulted
+
+Product goals, requirements, stack, architecture, security policy, tracker, status, implementation plan, master specification §§ 31–32 and 36, local development guide, ADR-010, and CODEX-0046.
+
+### Implementation approach
+
+Exercise the committed Studio UI in a headless browser with the real Fastify authoring and deployment routes and an isolated PostgreSQL schema. Check the active artifact and audit trail directly after browser actions.
+
+### Decisions
+
+Use synthetic dashboard owner and editor sessions. Use separate loopback ports and an isolated copy of Studio's source to keep the running development servers available. Use a disposable schema in the existing local PostgreSQL instance.
+
+### Changes made
+
+Updated the tracker, implementation status, and evidence. Removed the temporary browser harness, Studio copy, and disposable schemas after the check.
+
+### Verification
+
+Playwright in headless Chrome saved revision 1 from a new capability and ran the addition graph to return 6. The owner approved the revision, recovered the pending approval after reload, and activated it. Studio detected a concurrent edit and displayed HTTP 422 compilation feedback for revision 2 while revision 1 remained active. The owner activated revision 3, dismissed a rollback, then confirmed it. PostgreSQL showed revision 1 active again and two publish audit rows plus one rollback. The test also verified the owner-only deployment message for an editor and no horizontal overflow at 360 pixels.
+
+### Issues encountered
+
+The first local fixture hit the existing Next.js development lock. Early browser assertions needed a scoped field selector, explicit navigation and response waits, and status assertions that did not read the proxied response body.
+
+### Corrections and iterations
+
+Ran the test on copied Studio source with Next.js's native TypeScript config loader. Used scoped Playwright locators and asserted the HTTP status with the rendered UI feedback. Verified and removed one disposable schema left by an interrupted fixture run.
+
+### Outcome
+
+The local browser acceptance checks for Studio graph publication passed. MVP-09 and MVP-10 remain in progress for their outstanding release requirements.
+
+### Next steps
+
+Implement published graph connector authorization and artifact caching. Live verification needs an authorized OAuth test resource and an approved upstream.
+
+### Evidence references
+
+docs/MVP_TRACKER.md, docs/IMPLEMENTATION_STATUS.md, frontend/app/studio/editor/deployment-panel.tsx, and CODEX-0046.
+
+## CODEX-0048 — Cache immutable execution artifacts
+
+Date: 2026-12-01
+Agent/tool: Codex
+Git branch: main
+Starting commit: 1871648
+Resulting commit: None
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+> next steps please
+
+### User intent
+
+Continue the next locally verifiable MVP-09 item by integrating the artifact cache for published tools.
+
+### Initial repository state
+
+The checkout contained the committed direct and graph deployment paths and uncommitted browser verification documentation from CODEX-0047. The execution plane retrieved complete artifacts from PostgreSQL for each discovery or invocation.
+
+### Context consulted
+
+Product goals, requirements, stack, architecture, tracker, implementation plan and status, local development guide, security policy, master specification § 32, ADR-010, ADR-011, and the execution and deployment modules.
+
+### Implementation approach
+
+Resolve granted active versions in PostgreSQL before reading cached payloads. Fetch cache misses in one PostgreSQL query scoped to the project and exact captured deployment versions.
+
+### Decisions
+
+Cache immutable payloads with a 32-entry per-worker LRU and optional Redis entries that expire after five minutes. Both layers admit up to 256 KiB per artifact. Use a digest calculated in PostgreSQL to reject changed Redis payloads. Keep current active heads and authorization checks authoritative in PostgreSQL. Read-through fills keep publication and rollback independent of Redis and let subsequent requests recover from cache loss.
+
+### Changes made
+
+Added the artifact cache, grant-scoped version and payload reads, and optional execution-plane Redis wiring. Added integration coverage for memory hits, shared Redis hits, misses, tampered data, unavailable caches, PostgreSQL errors, and tenant and archive behavior. Verified the signed graph replacement and rollback path with caching enabled. Updated configuration guidance, architecture, ADR-010, ADR-012, status, plan, and tracker alongside the existing browser evidence changes.
+
+### Verification
+
+49 unit tests and nine integration tests passed against local PostgreSQL and Redis. Lint, workspace type checks, and sequential production builds passed. The cache test verified that warm hits skip the payload query and that a warm cache cannot substitute for a failed PostgreSQL authorization-stage lookup. Integration used disposable PostgreSQL schemas and deleted its test-owned Redis keys.
+
+### Issues encountered
+
+PostgreSQL still calculates the digest on every active artifact lookup. This slice reduces immutable payload reads over the database connection and has no measured latency or PostgreSQL CPU improvement.
+
+### Corrections and iterations
+
+Used a final integration rerun to verify PostgreSQL error propagation with the memory cache populated.
+
+### Outcome
+
+Execution artifact caching passed local verification. MVP-09 remains in progress for remaining connector authorization and live verification. Broader cache invalidation work remains open for future mutable or bundled caches.
+
+### Next steps
+
+Add runtime authorization for published graph connectors, then finish live OAuth and approved upstream verification.
+
+### Evidence references
+
+docs/decisions/ADR-012-immutable-artifact-cache.md, docs/MVP_TRACKER.md, backend/src/modules/deployments/artifact-cache.ts, and backend/tests/integration/authoring.integration.test.ts.
+
+## CODEX-0049 — Realign product and architecture documentation
+
+Date: 2026-12-01
+Status: Complete
+Agent/tool: Codex
+Git branch: main
+Starting commit: 1871648
+Resulting commit: None
+
+### User prompt
+
+> GREAT NOW UPDATE ALL MD FILES THAT CONTAIN ARCHITECTURE PRODUCT INFO. BUT MAKE CHANGES AS SUCH WE AT END OF THE FILE WE SUMMARISE THE SHIFT
+
+> Please implement the plan.
+
+Prompt fidelity: Exact
+
+### User intent
+
+Apply the approved documentation realignment across product and architecture Markdown and summarize the shift at the end of each changed file.
+
+### Initial repository state
+
+Main at `1871648` already had uncommitted immutable artifact cache code, tests, documentation, and CODEX-0048 evidence.
+
+### Context consulted
+
+The supplied product-evolution proposal, master specification, product and architecture references, existing decisions, implementation tracker, and workspace source examined during planning.
+
+### Implementation approach
+
+Revise the governing sections in place. Preserve requirement IDs and historical records. End each affected file with a summary linked to the governing requirement or decision.
+
+### Decisions
+
+The user selected Studio and Resend as the first delivery milestone, published Resend with preapproved send limits, and typed data as the meaning of primary handles.
+
+### Changes made
+
+Updated 30 Markdown files across the README, repository guidance, design and security references, master specification, requirements, goals, architecture, roadmap, status, setup guide, decision records, and evidence. Created ADR-013 through ADR-015 and CAP-01 through CAP-03. Ended each updated file with a shift summary. Preserved the existing cache implementation and evidence.
+
+### Verification
+
+Prettier passed for all 30 Markdown files. Checked local link targets and anchors, one final shift summary per file, and unchanged master section numbers. The evidence validator and git diff --check passed. npm run lint and pnpm typecheck passed. pnpm test passed 49 tests across 12 suites. Live integration, benchmarks, and a real Resend send remain outside this documentation verification.
+
+### Issues encountered
+
+Plan Mode prevented edits in the earlier planning turns. Implementation began after switching to Default mode. The sandbox blocked pnpm workspace resolution. The workspace type check and unit suite passed under reviewed execution.
+
+### Corrections and iterations
+
+The documentation distinguishes current implementation from planned functionality. The master specification was revised in place. The [Phase 0 version](https://github.com/mohd-Bilal-exe/OrcheraMCPs/blob/33f9de2457321aff7b381d20ab978bf1ba393625/docs/specifications/GREENFIELD_MASTER_PROMPT.md) preserves the original source referenced by CODEX-0001 and CODEX-0005.
+
+### Outcome
+
+The documentation realignment is complete. Compact Studio, Resend publication, and performance changes remain planned engineering work.
+
+### Next steps
+
+Measure the CAP-03 baseline, then implement the CAP-01 and CAP-02 vertical slice.
+
+### Evidence references
+
+[Master specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md) and [MVP tracker](docs/MVP_TRACKER.md).
+
+## CODEX-0050 — Build the MVP tracker in delivery order
+
+Date: 2026-12-01
+Status: In progress
+Agent/tool: Codex
+Git branch: main
+Starting commit: 1871648
+Resulting commit: None
+
+### User prompt
+
+> /goal cHECK [MVP_TRACKER.md](docs/MVP_TRACKER.md) AND START BUILDING ALL THE PHASEES ONE BY ONE.
+>
+> PING ME IF ANY PHASE REQUIRES ME TO DO THINGS OUTSIDE THE CODEX LIKE SETTING UP STUFF ETC
+
+Prompt fidelity: Exact
+
+### Initial repository state
+
+The working tree already included the immutable artifact cache, documentation realignment, and ADRs 012–015. Follow the tracker’s capability-first sequence, starting with CAP-03 baseline collection and CAP-01.
+
+### User intent
+
+Build the tracked MVP phases in dependency order and alert the user when live provider setup or authorization is needed.
+
+### Context consulted
+
+Product goals, requirements, technology stack, architecture, tracker, implementation plan and status, local development, master specification, recent evidence, and ADRs 012–015. Inspected Studio, graph contracts, runtime, approval, cache, vault and protected MCP execution before editing.
+
+### Implementation approach
+
+Capture initial model and artifact-read measurements. Implement CAP-01 with optional graph authoring metadata. Deliver the CAP-02 send policy through the existing saved revision and approved artifact path, then exercise it through the local control and execution endpoints.
+
+### Decisions
+
+The editor stages field, binding and port edits before one history operation. Connected handles stay visible, warnings identify removed or replaced connections, and graph compilation ignores port display metadata. Resend comparison uses exact recipient addresses. A graph may contain one send node, uses a reserved published eventId argument, and relies on the provider's 24-hour deduplication window against the same sending account. Draft IDs are separate by revision. An owner-managed, membership-backed PostgreSQL grant is checked with the active artifact and fixed credential reference. Published invocation logs keep only IDs, revision, timing, and outcome.
+
+### Changes made
+
+Added modal editing, presentation metadata, typed port rendering, focus return and regression coverage for compatible compilation. Added repeatable Studio graph-projection and artifact-read timing workloads. Added Resend graph contracts, configuration and confirmation controls, fixed-origin HTTPS dispatch, per-member grants and migration, explicit approval of the revision's send policy, MCP event ID handling, approval and security tests, and setup documentation. Added project-scoped management MCP with a separate audience and scope, six draft and review tools, bounded worker-local redacted traces, and a PostgreSQL review request that Studio shows to owners. Added the release walkthrough and setup guide. Preserved the incoming cache behavior and roadmap documentation.
+
+### Verification
+
+Before edits, 49 unit tests passed. The model-projection baseline was 0.00319 ms median and 0.00535 ms p95. Headless Chrome verified escape, focus, cancel, typed visibility and labels, undo/redo, autosave and reload, a changed constant binding, saved-draft output, and fit at 360 pixels. The Chrome fixture used synthetic authoring HTTP responses and the actual compiler/runtime. The final local unit run passed 54 tests. PostgreSQL and Redis passed 11 integration tests, including draft and MCP sends with a controlled provider, revision replacement, rollback, warm-cache revocation, and signed management tokens that could request review while dashboard approval required a separate owner session. Prisma validation passed. A separate workspace without installed modules passed a fresh frozen offline install and production build. The built loopback control and execution processes independently returned HTTP 200.
+
+On the 240-node browser fixture, the node picker changed from 33.1/43.7 ms to 19.5/28.7 ms median/p95. The palette changed from 0.6/1.1 ms to 0.4/0.7 ms. PostgreSQL without artifact caching, fresh-worker Redis hits, and warm-memory reads measured 0.684/1.092 ms, 1.067/1.722 ms, and 0.618/1.136 ms, respectively. Signed MCP forwarding with a synthetic adapter measured 2.950/4.331 ms. The benchmark scripts record their workload and warmup. GitHub CI for these changes and deployment verification are pending.
+
+### Issues encountered
+
+The Windows sandbox blocked pnpm directory resolution and loopback connections. Reviewed host execution enabled the checks. Headless Chrome initially exposed missing focus restoration before the trigger was retained explicitly. The first test harness used an ambiguous locator and clicked before hydration after reload. The revised smoke exercised the complete flow. A repeat hosted echo probe returned an authentication retry message twice without returning an echo.
+
+### Corrections and iterations
+
+Used the existing services on the available Windows host for disposable PostgreSQL and Redis verification. Added opt-in timing flags for cache reads and signed forwarding, and a Chrome harness that waits for hydration and handles picker remounts in the earlier editor. Browser measurements cover DOM commits, and forwarding uses a synthetic adapter. Adjusted cache constructors to keep the Node strip-only development entry points importable.
+
+### Outcome
+
+CAP-01, CAP-03 and MVP-11 passed their local acceptance checks. CAP-02 passed local automated acceptance and remains in progress for the authorized live send. MVP-12 started with a release walkthrough, local verification and fresh setup evidence. The user was alerted about Resend setup, remaining Auth0 test access, an approved external MCP upstream, and authorization for the HTTPS test deployment.
+
+### Next steps
+
+Verify the authorized live provider checks and run the release walkthrough against the approved test deployment. Record CI for the release revision.
+
+### Evidence references
+
+[MVP tracker](docs/MVP_TRACKER.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
+
+### Continuation on 2026-12-01
+
+Rechecked the active tracker and worktree. The previous goal turn completed local work and release preparation. The live provider and deployment dependencies were still open. MVP-08 had backend discovery, test and pin routes, with only a manual pin field in Studio.
+
+Added the owner-only approved-server list and a project workspace panel using the existing Studio design and API authorization. Owners can discover and inspect schemas, explicitly confirm a test, pin current metadata, and hand the pin to the direct re-export form. Schema conflicts prompt rediscovery. Failed responses that might follow a test dispatch instruct owners to check the upstream before repeating the call. The new target-list route returns project-approved URLs and makes no upstream connection.
+
+The workspace passed lint, type checks and production builds. The 54 unit tests and 11 PostgreSQL and Redis integration tests passed. Headless Chrome with a synthetic control service verified schema inspection, cancel and confirm behavior, uncertain-call handling, stale-schema recovery, pin selection and direct draft creation. The 375-pixel view fit without horizontal overflow. The signed PostgreSQL integration published a graph and direct re-export together and verified both tools were listed and callable through the same protected project endpoint. Updated the tracker, local setup guide and release walkthrough. The live upstream and OAuth resource remain pending.
+
+### Release preparation continuation on 2026-12-01
+
+The previous continuation delivered the Studio external-tool flow and verified same-project discovery and invocation for both implementation types. The tracker still required the live OAuth and provider checks and an approved HTTPS deployment. This pass covered the remaining locally verifiable release checks for migrations and transport cancellation.
+
+Added a production migration command and a CI step that runs it against the Compose fixture. Added a same-host deployment guide for the three existing loopback services, with build, migration and reverse-proxy routing instructions. Added a real HTTP-loopback regression using a signed resource token and a controlled upstream that observes the invocation signal. An oversized request returned HTTP 413 before dispatch. A valid request reached the upstream with an active signal, which aborted after the client closed its socket. The client received no successful tool response.
+
+Ran the production migration command twice on a disposable local PostgreSQL schema. The first run applied all eight checked-in migrations, verified against Prisma's migration history. The second run reported none pending. Removed the disposable schema afterward. Lint, type checks, scoped formatting, 55 unit tests, and 11 PostgreSQL and Redis integration tests passed. Hosted CI for these changes and the deployed walkthrough remain pending.
+
+### Release redaction continuation on 2026-12-01
+
+Rechecked the active tracker. The prior turn established local production migration and HTTP cancellation evidence. The public deployment and provider checks were still pending. The release acceptance checklist also calls for trace, artifact, and log redaction.
+
+Extended the shared request log filter to omit raw MCP and OAuth protected-resource metadata URLs on both planes, including rejected management requests. Preserved the existing dashboard auth filter and explicit structured invocation events. Tested five sensitive route forms with synthetic query secrets and confirmed ordinary liveness logging still works.
+
+The PostgreSQL Resend integration confirmed the active artifact keeps the approved credential ID and omits the bearer value and the provider result ID. Captured execution logs verify that accepted and denied calls record revision, timing and outcome without test addresses, content, event IDs, the bearer value or provider result IDs. The management integration verified redaction in both successful and failed test traces. All 60 unit tests and 11 integrations passed, along with lint, scoped formatting, workspace type checks and production builds.
+
+### Live OAuth preflight continuation on 2026-12-01
+
+The previous turn closed release redaction checks. This pass retested public discovery at the previously authorized hosted echo endpoint and made those checks repeatable for MVP-05 and MVP-12. It did not change the deployed service or issuer settings.
+
+Added a credential-free OAuth preflight to check protected-resource metadata, the unauthenticated and malformed-bearer challenges, and consistency between OAuth and OpenID issuer discovery. The script reads the advertised authorization and token endpoint URLs but does not call them. It reports check outcomes without dumping request or response bodies.
+
+Ran the script against the hosted echo endpoint and its Auth0 test issuer. Public protected-resource metadata returned HTTP 200 and matched the resource, issuer, and `echo:read` scope. Both challenge checks returned HTTP 401 with the expected metadata URL. Both issuer discovery documents agreed on their authorization and token endpoints and advertised PKCE S256. A deliberately mismatched expected scope failed during metadata validation, and a non-HTTPS input failed locally. Updated the tracker, MCP architecture and release walkthrough. The live invalid PKCE verifier, valid issuer-signed wrong-audience token and deployed release walkthrough remain open.
+
+### Resend grant management continuation on 2026-12-02
+
+The user replied “continue.” The previous goal turn verified public OAuth discovery. The dedicated tenant rejection tests, approved live Resend send, approved upstream, and deployment authorization remained open. CAP-02 still required an owner to translate a project member UUID into a manual API call to manage invocation access.
+
+Added owner-only grant listing and a Studio access panel. The panel lists member roles, IDs and grant state, identifies the current owner as “You,” and uses the existing explicit grant and revoke API. It shows controls for an active Resend deployment even when the editor displays a draft without that node. Grant changes produce a structured request log. The roster omits provider profile details and credentials.
+
+All 60 unit tests and 11 integrations passed. PostgreSQL verification covered signed-out, editor and other-project roster denial, grant-state changes, and rejection of a previously granted caller through the warm execution cache. Headless Chrome against a synthetic loopback service verified grant, revoke, reload after an uncertain mutation, refresh after a concurrent update, editor visibility and 375-pixel layout. Lint, type checks, production builds and scoped formatting passed. Updated the tracker, setup instructions and release walkthrough. The live send and external gates remain open.
+
+## CODEX-0051 — Commit and push the MVP checkpoint
+
+Date: 2026-12-02
+Status: Complete
+Agent/tool: Codex
+Git branch: main
+Starting commit: 1871648
+Resulting commit: This commit
+
+### User prompt
+
+> commit and push the changes then we will proceed further
+
+Prompt fidelity: Exact
+
+### User intent
+
+Publish the accumulated MVP work to the existing GitHub branch and end this pass at the Git checkpoint.
+
+### Initial repository state
+
+Local main and the live GitHub main both pointed to `1871648`. The working tree held the implementation and documentation from CODEX-0048 through CODEX-0050. The index was empty.
+
+### Context consulted
+
+Checked the working tree, remote, recent history, MVP tracker, active evidence and release verification commands.
+
+### Implementation approach
+
+Run release checks against the current workspace, review the exact staged file list, and publish the validated changes as a normal fast-forward push to `origin/main`.
+
+### Decisions
+
+Use a single checkpoint because the changes span capability authoring, execution controls, approval, migrations, tests and release documentation. Keep the live acceptance gates open.
+
+### Changes made
+
+Collect the accumulated implementation and documentation into this commit. Include both checked-in Prisma migrations and the CI migration command. Leave local credentials and generated output outside the commit.
+
+### Verification
+
+Workspace formatting, lint, type checks, 60 unit tests, 11 PostgreSQL and Redis integrations, production builds, and evidence validation passed. Verified that GitHub main matched the starting local commit before publishing.
+
+### Issues encountered
+
+The Windows sandbox requires reviewed execution for pnpm workspace commands, local database integration sockets, and Git writes and network calls.
+
+### Corrections and iterations
+
+Recheck the staged snapshot after writing this entry so the committed files match the reviewed release work.
+
+### Outcome
+
+This commit records the release checkpoint. The push result is verified against GitHub's branch head separately from the commit contents.
+
+### Next steps
+
+Continue the approved live provider and HTTPS walkthrough checks in the tracker after the checkpoint.
+
+### Evidence references
+
+[MVP tracker](docs/MVP_TRACKER.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), and [release walkthrough](docs/guides/MVP_RELEASE_WALKTHROUGH.md).
+
+## What changed
+
+The evidence records the move to capability-first infrastructure, verified compact Studio nodes, local approval-gated Resend publication, management MCP review requests, external MCP authoring in Studio, initial performance baselines, and local release checks and public OAuth preflight evidence.

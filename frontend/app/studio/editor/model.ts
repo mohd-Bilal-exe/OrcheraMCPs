@@ -3,6 +3,7 @@ import type {
   GraphBinding,
   GraphDefinition,
   NodeHandle,
+  NodeCanvasPorts,
   NodeInstance,
   ObjectSchema,
 } from '@orchera/contracts';
@@ -12,6 +13,7 @@ export const nodeLabels = {
   arithmetic: 'Add numbers',
   'https-request': 'HTTPS Request',
   'external-mcp': 'External MCP Tool',
+  'resend-email': 'Resend Email',
   'tool-output': 'Tool Output',
 };
 export type DraftEdge = GraphDefinition['edges'][number];
@@ -19,7 +21,56 @@ export type NodeCopy = {
   node: Extract<NodeInstance, { type: 'arithmetic' }>;
   edges: DraftEdge[];
   bindings: GraphBinding[];
+  canvasPorts: NodeCanvasPorts | undefined;
 };
+
+const emptyPorts = { inputs: [], outputs: [] } satisfies NodeCanvasPorts;
+
+export function savedCanvasPorts(graph: GraphDefinition, nodeId: string): NodeCanvasPorts {
+  return graph.canvasPorts && Object.hasOwn(graph.canvasPorts, nodeId)
+    ? (graph.canvasPorts[nodeId] ?? emptyPorts)
+    : emptyPorts;
+}
+
+export function setCanvasPorts(graph: GraphDefinition, nodeId: string, ports: NodeCanvasPorts) {
+  const { [nodeId]: previous, ...remaining } = graph.canvasPorts ?? {};
+  if (!ports.inputs.length && !ports.outputs.length && !previous) return graph;
+  const next =
+    ports.inputs.length || ports.outputs.length ? { ...remaining, [nodeId]: ports } : remaining;
+  return { ...graph, canvasPorts: Object.keys(next).length ? next : undefined };
+}
+
+export function isPrimaryPort(node: NodeInstance, direction: keyof NodeCanvasPorts, id: string) {
+  return (
+    node.type === 'tool-output' ||
+    (node.type === 'tool-input' && id !== 'arguments') ||
+    node.type === 'arithmetic' ||
+    node.type === 'external-mcp' ||
+    (node.type === 'resend-email' && (direction === 'outputs' || id === 'recipient')) ||
+    (node.type === 'https-request' && (direction === 'inputs' || id === 'status'))
+  );
+}
+
+export function portLabel(id: string) {
+  return id.replace(/^(argument|result):/, '');
+}
+
+export function connectedPorts(graph: GraphDefinition) {
+  const byNode = new Map<string, { inputs: Set<string>; outputs: Set<string> }>();
+  function mark(nodeId: string, direction: keyof NodeCanvasPorts, handleId: string) {
+    let ports = byNode.get(nodeId);
+    if (!ports) {
+      ports = { inputs: new Set(), outputs: new Set() };
+      byNode.set(nodeId, ports);
+    }
+    ports[direction].add(handleId);
+  }
+  for (const edge of graphEdges(graph)) {
+    mark(edge.sourceNodeId, 'outputs', edge.sourceHandleId);
+    mark(edge.targetNodeId, 'inputs', edge.targetHandleId);
+  }
+  return byNode;
+}
 
 export function canAddNode(graph: GraphDefinition, type: NodeInstance['type']) {
   return (
@@ -36,6 +87,7 @@ export function copyNode(graph: GraphDefinition, node: NodeCopy['node']): NodeCo
     node,
     edges: graph.edges.filter(edge => edge.targetNodeId === node.id),
     bindings: (graph.bindings ?? []).filter(binding => binding.targetNodeId === node.id),
+    canvasPorts: graph.canvasPorts?.[node.id] && savedCanvasPorts(graph, node.id),
   };
 }
 
@@ -52,12 +104,13 @@ export function pasteNode(graph: GraphDefinition, copy: NodeCopy, id: string): G
       const edge = bindingEdge(binding, nodes);
       return edge !== undefined && portsMatch(nodes, edge);
     });
-  return {
+  const pasted = {
     ...graph,
     nodes,
     edges: [...graph.edges, ...edges],
     bindings: [...(graph.bindings ?? []), ...bindings],
   };
+  return copy.canvasPorts ? setCanvasPorts(pasted, id, copy.canvasPorts) : pasted;
 }
 
 export function savedPosition(graph: GraphDefinition, nodeId: string) {
@@ -197,9 +250,25 @@ export function replaceNodes(
   graph: GraphDefinition,
   nodes: readonly NodeInstance[]
 ): GraphDefinition {
+  const canvasPorts =
+    graph.canvasPorts &&
+    Object.fromEntries(
+      nodes.flatMap(node => {
+        const saved = savedCanvasPorts(graph, node.id);
+        const handles = nodeHandles(node);
+        const inputs = saved.inputs.filter(port =>
+          handles.inputs.some(handle => handle.id === port.id)
+        );
+        const outputs = saved.outputs.filter(port =>
+          handles.outputs.some(handle => handle.id === port.id)
+        );
+        return inputs.length || outputs.length ? [[node.id, { inputs, outputs }]] : [];
+      })
+    );
   return {
     ...graph,
     nodes,
+    ...(canvasPorts && { canvasPorts: Object.keys(canvasPorts).length ? canvasPorts : undefined }),
     edges: graph.edges.filter(edge => portsMatch(nodes, edge)),
     bindings: (graph.bindings ?? []).filter(binding => {
       const node = nodes.find(item => item.id === binding.targetNodeId);

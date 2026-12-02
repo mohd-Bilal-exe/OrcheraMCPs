@@ -1,7 +1,7 @@
 export type Plane = 'control' | 'execution';
 
 export type { CompiledTopology, GraphTopology } from './graph-topology.js';
-export type { DeploymentOverview, DeploymentVersion } from './deployment.js';
+export type { DeploymentOverview, DeploymentVersion, ResendGrantMember } from './deployment.js';
 
 export interface HealthResponse {
   status: 'ok';
@@ -12,11 +12,13 @@ export {
   builtInNodeSpecs,
   handleConnectionIssue,
   httpsMethods,
+  isResendMailbox,
   nodeHandles,
   parseHttpsTarget,
 } from './graph.js';
 export type {
   BindingSource,
+  CanvasPort,
   CapabilityRevisionSource,
   CompiledTransfer,
   GraphArtifact,
@@ -25,10 +27,12 @@ export type {
   HandleType,
   HttpsRequestConfig,
   LiteralValue,
+  NodeCanvasPorts,
   NodeHandle,
   NodeInstance,
   NodeSpec,
   ObjectSchema,
+  ResendEmailConfig,
 } from './graph.js';
 
 export type {

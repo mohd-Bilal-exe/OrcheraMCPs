@@ -2,13 +2,12 @@
 
 import type {
   ExecutionNodeState,
-  GraphBinding,
   GraphDefinition,
   GraphExecutionResult,
   NodeInstance,
 } from '@orchera/contracts';
 import { ArrowCounterClockwise, ArrowClockwise, FloppyDisk, Play } from '@phosphor-icons/react';
-import { useReducer, useState } from 'react';
+import { useCallback, useReducer, useRef, useState } from 'react';
 import type { Capability, DeploymentRead } from '../data';
 import { DraftCanvas } from './canvas';
 import { DeploymentPanel } from './deployment-panel';
@@ -17,13 +16,14 @@ import {
   canConnect,
   copyNode,
   disconnect,
+  graphEdges,
   nodeLabels,
   pasteNode,
   replaceNodes,
   toolSchema,
 } from './model';
 import type { DraftEdge, NodeCopy } from './model';
-import { NodeInspector } from './node-inspector';
+import { NodeConfiguration } from './node-inspector';
 import { NodePalette } from './node-palette';
 import { useDraftSave } from './use-draft-save';
 
@@ -89,8 +89,10 @@ export function DraftEditor({
   const [clipboardStatus, setClipboardStatus] = useState('');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
-  const [inspectorVersion, resetInspector] = useReducer(version => version + 1, 0);
+  const [configuringId, setConfiguringId] = useState<string>();
+  const configurationTrigger = useRef<HTMLButtonElement>(null);
   const [args, setArgs] = useState(() => initialArguments(initialGraph));
+  const [draftEventId, setDraftEventId] = useState('');
   const [run, setRun] = useState<{ revision: number; result: GraphExecutionResult }>();
   const selected = graph.nodes.find(node => node.id === selectedId) ?? graph.nodes[0];
   const { revision, dirty, state, endpoint, save, loadLatest, backup } = useDraftSave({
@@ -103,9 +105,10 @@ export function DraftEditor({
       dispatch({ kind: 'load', graph: replacement });
       setSelectedId(replacement.nodes[0]?.id);
       setArgs(initialArguments(replacement));
+      setDraftEventId('');
       setRun(undefined);
       setError('');
-      resetInspector();
+      setConfiguringId(undefined);
     },
   });
   const saving = state.kind === 'saving';
@@ -132,11 +135,14 @@ export function DraftEditor({
     });
   }
 
-  function bind(binding: GraphBinding) {
-    edit(current => {
-      const next = disconnect(current, binding.targetNodeId, binding.targetHandleId);
-      return { ...next, bindings: [...(next.bindings ?? []), binding] };
-    });
+  const configure = useCallback((id: string, trigger: HTMLButtonElement) => {
+    configurationTrigger.current = trigger;
+    setConfiguringId(id);
+  }, []);
+
+  function closeConfiguration() {
+    setConfiguringId(undefined);
+    configurationTrigger.current?.focus();
   }
 
   function add(type: NodeInstance['type']) {
@@ -167,6 +173,12 @@ export function DraftEditor({
         type: 'external-mcp',
         operation: 'call',
         config: { pinId: '' },
+      },
+      'resend-email': {
+        ...common,
+        type: 'resend-email',
+        operation: 'send',
+        config: { sender: '', recipients: [], credentialId: '', format: 'text' },
       },
     } satisfies Record<NodeInstance['type'], NodeInstance>;
     const node = nodes[type];
@@ -217,7 +229,15 @@ export function DraftEditor({
     const outboundCalls = [
       ...postTargets.map(url => `POST ${url}`),
       ...externalPins.map(id => `External MCP tool pin ${id}`),
+      ...(resendNode ? [`Resend email from ${resendNode.config.sender}`] : []),
     ];
+    const resendEvent = draftEventId.trim();
+    if (resendNode && !/^[A-Za-z0-9._-]{1,128}$/.test(resendEvent)) {
+      setError(
+        'Enter a Resend event ID with up to 128 letters, digits, periods, underscores or hyphens.'
+      );
+      return;
+    }
     if (
       outboundCalls.length &&
       !window.confirm(
@@ -234,6 +254,7 @@ export function DraftEditor({
           arguments: input,
           ...(postTargets.length ? { allowPost: true } : {}),
           ...(externalPins.length ? { allowExternalMcp: true } : {}),
+          ...(resendNode ? { allowResend: true, resendEventId: resendEvent } : {}),
         }),
         signal: AbortSignal.timeout(10_000),
       });
@@ -263,6 +284,7 @@ export function DraftEditor({
   }
 
   const states = !dirty && run?.revision === revision ? run.result.nodes : emptyStates;
+  const resendNode = graph.nodes.find(node => node.type === 'resend-email');
   const labels = new Map(graph.nodes.map(node => [node.id, nodeLabels[node.type]]));
 
   return (
@@ -372,6 +394,7 @@ export function DraftEditor({
               states={states}
               busy={Boolean(busy)}
               select={setSelectedId}
+              configure={configure}
               connect={connect}
               accepts={edge => canConnect(graph, edge)}
               move={(id, position) =>
@@ -400,6 +423,21 @@ export function DraftEditor({
                     spellCheck={false}
                   />
                 </label>
+                {resendNode && (
+                  <label className="mt-3 grid gap-2 text-sm">
+                    Resend event ID
+                    <input
+                      className="studio-field font-mono"
+                      value={draftEventId}
+                      onChange={event => setDraftEventId(event.target.value)}
+                      maxLength={128}
+                    />
+                    <span className="text-xs text-muted">
+                      If the send outcome is unknown, reuse this ID and the same arguments within 24
+                      hours.
+                    </span>
+                  </label>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     className="studio-button"
@@ -458,42 +496,106 @@ export function DraftEditor({
             </div>
           </section>
         </div>
-        <fieldset disabled={busy} className="min-w-0">
-          <NodeInspector
-            key={inspectorVersion}
-            graph={graph}
-            selected={selected}
-            select={setSelectedId}
-            update={node =>
-              edit(current =>
-                replaceNodes(
-                  current,
-                  current.nodes.map(item => (item.id === node.id ? node : item))
-                )
-              )
-            }
-            remove={id =>
-              edit(current =>
-                replaceNodes(
-                  current,
-                  current.nodes.filter(node => node.id !== id)
-                )
-              )
-            }
-            copy={node => {
-              setClipboard(copyNode(graph, node));
-              setClipboardStatus(`${nodeLabels[node.type]} copied. Use Paste node on the canvas.`);
-            }}
-            duplicate={node => insertCopy(copyNode(graph, node))}
-            connect={connect}
-            clear={(node, port) => edit(current => disconnect(current, node, port))}
-            bind={bind}
-          />
+        <fieldset
+          disabled={busy}
+          className="min-w-0 self-start border border-line bg-panel p-4 sm:p-5"
+        >
+          <legend className="sr-only">Node settings</legend>
+          <h2 className="text-lg font-semibold tracking-tight">Node settings</h2>
+          {selected ? (
+            <div className="mt-4 grid gap-3">
+              <label className="grid gap-1 text-xs text-muted">
+                Selected node
+                <select
+                  className="studio-field"
+                  value={selected.id}
+                  onChange={event => setSelectedId(event.target.value)}
+                >
+                  {graph.nodes.map((node, index) => (
+                    <option key={node.id} value={node.id}>
+                      {index + 1}. {nodeLabels[node.type]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="studio-button"
+                  onClick={event => configure(selected.id, event.currentTarget)}
+                >
+                  Configure node
+                </button>
+                {selected.type === 'arithmetic' && (
+                  <>
+                    <button
+                      type="button"
+                      className="studio-button"
+                      onClick={() => {
+                        setClipboard(copyNode(graph, selected));
+                        setClipboardStatus(
+                          `${nodeLabels[selected.type]} copied. Use Paste node on the canvas.`
+                        );
+                      }}
+                    >
+                      Copy node
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-button"
+                      disabled={!canAddNode(graph, selected.type)}
+                      onClick={() => insertCopy(copyNode(graph, selected))}
+                    >
+                      Duplicate node
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="studio-button hover:text-error"
+                  onClick={() => {
+                    const linked =
+                      graphEdges(graph).some(
+                        edge =>
+                          edge.sourceNodeId === selected.id || edge.targetNodeId === selected.id
+                      ) || graph.bindings?.some(binding => binding.targetNodeId === selected.id);
+                    if (
+                      linked &&
+                      !window.confirm('Remove this node and its connected wires and bindings?')
+                    )
+                      return;
+                    edit(current =>
+                      replaceNodes(
+                        current,
+                        current.nodes.filter(node => node.id !== selected.id)
+                      )
+                    );
+                  }}
+                >
+                  Remove node
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-muted">Add a node to start editing.</p>
+          )}
           <span className="sr-only" role="status">
             {clipboardStatus}
           </span>
         </fieldset>
       </div>
+      {configuringId && (
+        <NodeConfiguration
+          key={configuringId}
+          original={graph}
+          nodeId={configuringId}
+          close={closeConfiguration}
+          apply={staged => {
+            edit(current => (current === graph ? staged : current));
+            closeConfiguration();
+          }}
+        />
+      )}
       {revision > 0 && (
         <DeploymentPanel
           key={revision}
@@ -502,6 +604,7 @@ export function DraftEditor({
           revision={revision}
           initial={revision === capability.headRevision ? deployment : undefined}
           draftBusy={dirty || saving || busy}
+          resend={resendNode?.config}
         />
       )}
     </div>

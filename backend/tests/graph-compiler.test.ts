@@ -1,6 +1,7 @@
 import type { GraphDefinition, ObjectSchema } from '@orchera/contracts';
 import { expect, it } from 'vitest';
 import { compileGraph } from '../src/modules/graph-compiler/index.ts';
+import { graphSchema } from '../src/modules/graph-compiler/graph.ts';
 import { runGraphDraft } from '../src/modules/graph-draft/index.ts';
 
 const schema = {
@@ -48,6 +49,20 @@ it('indexes validated addition nodes with deduplicated dependencies', () => {
   const artifact = compileGraph(graph);
   expect(artifact.topology.dependencyCounts).toEqual([0, 1, 1]);
   expect(artifact.nodes.map(node => node.id)).toEqual(['input', 'sum', 'output']);
+});
+
+it('round-trips Studio port metadata without changing compiled transfers or output', async () => {
+  const edited = {
+    ...graph,
+    canvasPorts: {
+      sum: { inputs: [{ id: 'left', label: 'First operand' }], outputs: [] },
+      input: { inputs: [], outputs: [{ id: 'arguments', exposed: true }] },
+    },
+  };
+  const saved = graphSchema.parse(JSON.parse(JSON.stringify(edited)));
+  expect(saved.canvasPorts).toEqual(edited.canvasPorts);
+  expect(compileGraph(saved)).toEqual(compileGraph(graph));
+  await expect(runGraphDraft(saved, { value: 5 })).resolves.toEqual({ value: 10 });
 });
 
 it('rejects unsupported operations and invalid configuration', () => {

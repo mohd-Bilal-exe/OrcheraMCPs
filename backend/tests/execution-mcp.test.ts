@@ -1,3 +1,4 @@
+import { request as httpRequest } from 'node:http';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { generateKeyPair, SignJWT } from 'jose';
 import { expect, it, vi } from 'vitest';
@@ -51,6 +52,7 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
   const pin = { id: 'pin', url: 'https://upstream.example.test/mcp', snapshot, credentialId: null };
   const active = {
     id: 'active',
+    capabilityId: capability,
     name: 'export_echo',
     artifact: { schemaVersion: 1 as const, type: 'external-mcp' as const, revision: 1, pin },
   };
@@ -180,6 +182,7 @@ it('requires the live project vault credential before exposing a bearer-backed t
   };
   const tool = {
     id: 'deployment',
+    capabilityId: capability,
     name: 'export_echo',
     artifact: { schemaVersion: 1 as const, type: 'external-mcp' as const, revision: 1, pin },
   };
@@ -228,4 +231,121 @@ it('requires the live project vault credential before exposing a bearer-backed t
 it('starts with liveness settings only unless an execution resource is explicitly configured', () => {
   expect(readExecutionConfig({ DATABASE_URL: 'postgres://fixture' })).toBeUndefined();
   expect(() => readExecutionConfig({ EXECUTION_MCP_ORIGIN: origin.origin })).toThrow();
+});
+
+it('rejects oversized MCP requests and cancels a running call when its HTTP response disconnects', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const token = await new SignJWT({ scope: 'mcp:tools' })
+    .setProtectedHeader({ alg: 'RS256' })
+    .setAudience(endpoint.href)
+    .setSubject('member')
+    .setIssuer(issuer)
+    .setExpirationTime('2m')
+    .sign(privateKey);
+  const entered = Promise.withResolvers<AbortSignal>();
+  const stopped = Promise.withResolvers<void>();
+  const cleanup = new AbortController();
+  const testPinned = vi.fn<Parameters<typeof buildExecutionApp>[0]['upstream']['testPinned']>(
+    async (_member, _project, _pin, _input, signal) => {
+      const untilStopped = AbortSignal.any([signal, cleanup.signal]);
+      entered.resolve(signal);
+      if (!untilStopped.aborted) {
+        await new Promise<void>(resolve =>
+          untilStopped.addEventListener('abort', () => resolve(), { once: true })
+        );
+      }
+      if (signal.aborted) stopped.resolve();
+      throw untilStopped.reason;
+    }
+  );
+  const app = buildExecutionApp({
+    origin,
+    issuer,
+    grants: new Map([[grantKey(project, 'member'), [capability]]]),
+    verify: createExecutionVerifier(issuer, async () => publicKey),
+    deployments: {
+      resolveProjectMember: async () => ({ id: 'user', role: 'owner' }),
+      listGranted: async () => [
+        {
+          id: 'deployment',
+          capabilityId: capability,
+          name: 'external_echo',
+          artifact: {
+            type: 'external-mcp',
+            schemaVersion: 1,
+            revision: 1,
+            pin: {
+              id: 'pin',
+              url: 'https://upstream.example.test/mcp',
+              credentialId: null,
+              snapshot: {
+                name: 'echo',
+                description: '',
+                fingerprint: 'ab'.repeat(32),
+                inputSchema: { type: 'object' },
+              },
+            },
+          },
+        },
+      ],
+    },
+    upstream: { isTargetApproved: () => true, testPinned },
+  });
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  const payload = (message: string) =>
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'external_echo', arguments: { message } },
+    });
+  const startRequest = (body: string) => {
+    const client = httpRequest(new URL(endpoint.pathname, address), {
+      method: 'POST',
+      headers: {
+        host: origin.host,
+        authorization: 'Bearer ' + token,
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+      },
+    });
+    return client.end(body);
+  };
+  const bounded = <T>(promise: Promise<T>, message: string) =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(message)), 2000);
+      void promise.then(value => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
+  try {
+    const rejected = startRequest(payload('x'.repeat(32 * 1024)));
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      rejected.once('error', reject);
+      rejected.once('response', response => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+    });
+    expect(status).toBe(413);
+    expect(testPinned).not.toHaveBeenCalled();
+
+    const client = startRequest(payload('slow'));
+    const returned = vi.fn();
+    client.once('error', () => {}); // Expected when the client closes its own socket.
+    client.once('response', returned);
+    try {
+      const signal = await bounded(entered.promise, 'The upstream call never started');
+      expect(signal.aborted).toBe(false);
+    } finally {
+      client.destroy();
+    }
+    await bounded(stopped.promise, 'The upstream call did not see the response disconnect');
+    expect(returned).not.toHaveBeenCalled();
+  } finally {
+    cleanup.abort();
+    await app.close();
+  }
 });

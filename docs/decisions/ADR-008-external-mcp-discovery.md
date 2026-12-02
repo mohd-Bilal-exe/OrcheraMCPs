@@ -11,3 +11,7 @@ Owners can explicitly pin a discovered tool. The server checks the current metad
 An operator may attach a project vault credential ID to an approved endpoint. The ID contributes to the fingerprint, and the vault resolves the bearer for the current owner, project and origin before each POST. A pin with a different configured credential ID fails before connecting. Credential values are never persisted with pins. Responses containing the literal bearer in a JSON key or value are rejected, and successful authenticated invocation returns only a success flag to the dashboard or graph. Pin discovery still exposes tool metadata, so operators approve upstreams they trust to supply schemas. A revoked credential preserves historical pins and blocks further authenticated calls.
 
 Project owners can also use a pin as the execution source for a graphless re-export draft. The deployment approval and execution plane remain responsible for public direct re-export. Live external verification remains open. See [ADR-009](ADR-009-direct-reexport-drafts.md).
+
+## What changed
+
+Pins continue to support the two existing authoring paths. Capability profile discovery is a later layer over granted capabilities. See [ADR-013](ADR-013-capability-first-architecture.md).

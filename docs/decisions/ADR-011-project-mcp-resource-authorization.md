@@ -8,4 +8,8 @@ Map the verified issuer and subject to a current PostgreSQL project membership. 
 
 The MCP SDK serves both supported protocol eras. Requests authorize before artifact lookup, and tool calls reuse the bounded external MCP client to recheck the pinned schema, validate arguments, and invoke the approved target once. Inbound authorization headers and dashboard cookies stay outside the upstream adapter. The listener binds to loopback. With no resource configuration it serves liveness only.
 
-The same grants cover deterministic graph artifacts. Discovery uses their stored tool schemas and invocation passes the stored compilation and request cancellation signal to the bounded runtime. Published graph connector authorization, live OAuth discovery and negative cases, provider selection, and release verification remain open. [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+The same configured grants cover deterministic graph artifacts. Discovery uses their stored tool schemas and invocation passes the stored compilation and request cancellation signal to the bounded runtime. Published Resend uses a separate owner-managed PostgreSQL capability grant. Its local authorization checks are verified. Live OAuth negative cases, provider selection, and release verification remain open. [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+
+## What changed
+
+The project resource token, current membership, and capability grant stay mandatory for published Resend. The connector also checks its approved send policy and current credential. See [ADR-015](ADR-015-published-resend-capability.md).

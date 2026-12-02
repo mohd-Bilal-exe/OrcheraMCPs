@@ -9,3 +9,7 @@ Resolve IPv4 through the system resolver and reject the destination if an answer
 The request and public response bodies have independent 32 KiB caps. Stream the public response into a bounded buffer and expose successful status and UTF-8 body. Discard response headers and error bodies. For vault-backed requests, expose successful status only because an upstream service could reflect or transform the bearer token anywhere in its response. The vault still checks the owner, project, credential and destination origin at resolution. Structured node traces carry node IDs and states. Network failures surface as generic execution errors.
 
 This egress path runs from saved drafts on the control plane. Published invocations and external MCP setup each need their own authorization and egress wiring.
+
+## What changed
+
+Draft HTTPS remains the current general-purpose egress path. The first planned published connector uses the bounded transport and adds fixed-destination, credential, and send-policy checks. See [ADR-015](ADR-015-published-resend-capability.md).

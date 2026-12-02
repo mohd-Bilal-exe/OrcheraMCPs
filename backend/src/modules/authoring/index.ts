@@ -182,17 +182,18 @@ export class AuthoringRepository {
     actorId: string,
     projectId: string,
     capabilityId: string,
-    revision: number
+    revision: number,
+    activeOnly = false
   ): Promise<Revision | undefined> {
     const { rows } = await this.pool.query<Revision>(
       `SELECT r.* FROM "CapabilityRevision" r
        JOIN "ProjectMembership" m ON m."projectId" = r."projectId"
        WHERE m."userId" = $1 AND r."projectId" = $2 AND r."capabilityId" = $3 AND r."revision" = $4
-         AND (r."externalMcpPinId" IS NULL OR EXISTS (
+         AND ((NOT $5::boolean AND r."externalMcpPinId" IS NULL) OR EXISTS (
            SELECT 1 FROM "Capability" c
            WHERE c."projectId" = r."projectId" AND c."id" = r."capabilityId" AND c."archivedAt" IS NULL
          ))`,
-      [actorId, projectId, capabilityId, revision]
+      [actorId, projectId, capabilityId, revision, activeOnly]
     );
     return rows[0];
   }

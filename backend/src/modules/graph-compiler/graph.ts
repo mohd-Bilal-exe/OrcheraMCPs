@@ -2,6 +2,7 @@ import {
   builtInNodeSpecs,
   handleConnectionIssue,
   httpsMethods,
+  isResendMailbox,
   nodeHandles,
   parseHttpsTarget,
 } from '@orchera/contracts';
@@ -61,10 +62,37 @@ const httpsConfig = z.strictObject({
   retry: z.literal('never'),
   credentialId: z.uuid().optional(),
 });
+const mailbox = z.string().refine(isResendMailbox, 'Use a valid email address');
+const resendConfig = z.strictObject({
+  sender: z.union([z.literal(''), mailbox]),
+  recipients: z
+    .array(mailbox)
+    .max(32)
+    .refine(addresses => new Set(addresses).size === addresses.length),
+  credentialId: z.union([z.literal(''), z.uuid()]),
+  format: z.enum(['text', 'html']),
+});
+const canvasPortList = z
+  .array(
+    z.strictObject({
+      id: id.max(1024),
+      label: z.string().trim().min(1).max(80).optional(),
+      exposed: z.boolean().optional(),
+    })
+  )
+  .max(256)
+  .refine(
+    ports => new Set(ports.map(port => port.id)).size === ports.length,
+    'Canvas ports must be unique'
+  );
+
 export const graphSchema = z.strictObject({
   schemaVersion: z.literal(1),
   id,
   revision: z.number().int().positive(),
+  canvasPorts: z
+    .record(id, z.strictObject({ inputs: canvasPortList, outputs: canvasPortList }))
+    .optional(),
   positions: z
     .record(
       id,
@@ -80,6 +108,7 @@ export const graphSchema = z.strictObject({
       z.strictObject(nodeSchema(builtInNodeSpecs['tool-output'], toolConfig)),
       z.strictObject(nodeSchema(builtInNodeSpecs.arithmetic, z.strictObject({}))),
       z.strictObject(nodeSchema(builtInNodeSpecs['https-request'], httpsConfig)),
+      z.strictObject(nodeSchema(builtInNodeSpecs['resend-email'], resendConfig)),
       z.strictObject(
         nodeSchema(
           builtInNodeSpecs['external-mcp'],
@@ -245,6 +274,9 @@ export function compileGraph(value: unknown): GraphArtifact {
   for (const binding of graph.bindings ?? []) {
     connect(binding.id, binding.targetNodeId, binding.targetHandleId, binding.source);
   }
+  if (graph.nodes.filter(node => node.type === 'resend-email').length > 1) {
+    throw new GraphValidationError('A graph supports one Resend Email node');
+  }
   for (const [nodeId, handles] of inputHandles) {
     const incoming = transfers.get(nodeId);
     const node = nodes.get(nodeId)!;
@@ -254,6 +286,14 @@ export function compileGraph(value: unknown): GraphArtifact {
     }
     if (node.type === 'external-mcp' && !node.config.pinId) {
       throw new GraphValidationError(`Node ${nodeId} needs an external MCP tool pin`);
+    }
+    if (
+      node.type === 'resend-email' &&
+      (!node.config.sender || !node.config.credentialId || !node.config.recipients.length)
+    ) {
+      throw new GraphValidationError(
+        `Node ${nodeId} needs a sender, recipient allowlist and project credential`
+      );
     }
     for (const { handle, slot } of handles.values()) {
       if (handle.required && !incoming?.has(slot)) {

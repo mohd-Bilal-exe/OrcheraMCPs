@@ -1,6 +1,7 @@
 'use client';
 
 import { nodeHandles } from '@orchera/contracts';
+import { GearSix } from '@phosphor-icons/react';
 import type { ExecutionNodeState, GraphDefinition, NodeInstance } from '@orchera/contracts';
 import {
   Background,
@@ -13,27 +14,49 @@ import {
 } from '@xyflow/react';
 import type { Connection, Edge, Node, NodeProps, XYPosition } from '@xyflow/react';
 import { useEffect, useMemo } from 'react';
-import { graphEdges, nodeLabels, savedPosition } from './model';
+import {
+  connectedPorts,
+  graphEdges,
+  isPrimaryPort,
+  nodeLabels,
+  portLabel,
+  savedCanvasPorts,
+  savedPosition,
+} from './model';
 import type { DraftEdge } from './model';
 import '@xyflow/react/style.css';
 import './editor.css';
 
+type VisiblePort = { id: string; type: string; label: string };
 type StudioNode = Node<
-  { instance: NodeInstance; status: ExecutionNodeState['status'] | undefined },
+  {
+    instance: NodeInstance;
+    status: ExecutionNodeState['status'] | undefined;
+    inputs: VisiblePort[];
+    outputs: VisiblePort[];
+    configure: (id: string, trigger: HTMLButtonElement) => void;
+    busy: boolean;
+  },
   'studio'
 >;
 
 function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
-  const { instance, status } = data;
-  const { inputs, outputs } = nodeHandles(instance);
+  const { instance, status, inputs, outputs } = data;
   const update = useUpdateNodeInternals();
   useEffect(() => {
     update(id);
-  }, [instance, id, update]);
+  }, [inputs, outputs, id, update]);
   return (
     <div className={`draft-node bg-panel ${selected ? 'border-accent' : 'border-line'}`}>
       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-3">
-        <span className="truncate text-sm font-semibold">{nodeLabels[instance.type]}</span>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold" title={nodeLabels[instance.type]}>
+            {nodeLabels[instance.type]}
+          </div>
+          {instance.type === 'https-request' && (
+            <div className="font-mono text-[10px] text-muted">{instance.config.method}</div>
+          )}
+        </div>
         {status && (
           <span
             className={`font-mono text-[10px] ${status === 'failed' ? 'text-error' : 'text-accent'}`}
@@ -41,30 +64,51 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
             {status}
           </span>
         )}
+        <button
+          type="button"
+          className="nodrag nopan shrink-0 p-1 text-muted hover:text-foreground"
+          aria-label={`Configure ${nodeLabels[instance.type]}`}
+          disabled={data.busy}
+          onClick={event => {
+            event.stopPropagation();
+            data.configure(id, event.currentTarget);
+          }}
+        >
+          <GearSix size={16} aria-hidden="true" />
+        </button>
       </div>
       <div className="space-y-1 p-2">
         {inputs.map(handle => (
-          <div key={handle.id} className="relative py-1 pl-3 font-mono text-xs text-muted">
+          <div
+            key={handle.id}
+            className="relative flex justify-between gap-2 py-1 pl-3 font-mono text-xs text-muted"
+          >
             <Handle
               type="target"
               id={handle.id}
               position={Position.Left}
-              aria-label={`Input ${handle.id}`}
+              aria-label={`Input ${handle.label} (${handle.type})`}
             />
-            {handle.id.replace('result:', '')}
+            <span className="truncate" title={handle.label}>
+              {handle.label}
+            </span>
+            <span className="text-[10px]">{handle.type}</span>
           </div>
         ))}
         {outputs.map(handle => (
           <div
             key={handle.id}
-            className="relative py-1 pr-3 text-right font-mono text-xs text-muted"
+            className="relative flex justify-between gap-2 py-1 pr-3 text-right font-mono text-xs text-muted"
           >
-            {handle.id.replace('argument:', '')}
+            <span className="text-[10px]">{handle.type}</span>
+            <span className="truncate" title={handle.label}>
+              {handle.label}
+            </span>
             <Handle
               type="source"
               id={handle.id}
               position={Position.Right}
-              aria-label={`Output ${handle.id}`}
+              aria-label={`Output ${handle.label} (${handle.type})`}
             />
           </div>
         ))}
@@ -92,6 +136,7 @@ export function DraftCanvas({
   states,
   busy,
   select,
+  configure,
   connect,
   accepts,
   move,
@@ -101,10 +146,36 @@ export function DraftCanvas({
   states: readonly ExecutionNodeState[];
   busy: boolean;
   select: (id: string) => void;
+  configure: (id: string, trigger: HTMLButtonElement) => void;
   connect: (edge: Omit<DraftEdge, 'id'>) => void;
   accepts: (edge: Omit<DraftEdge, 'id'>) => boolean;
   move: (id: string, position: XYPosition) => void;
 }) {
+  const nodePorts = useMemo(() => {
+    const connected = connectedPorts(graph);
+    return new Map(
+      graph.nodes.map(instance => {
+        const saved = savedCanvasPorts(graph, instance.id);
+        const handles = nodeHandles(instance);
+        const visible = (direction: 'inputs' | 'outputs') =>
+          handles[direction].flatMap(handle => {
+            const settings = saved[direction].find(port => port.id === handle.id);
+            return settings?.exposed ||
+              isPrimaryPort(instance, direction, handle.id) ||
+              connected.get(instance.id)?.[direction].has(handle.id)
+              ? [
+                  {
+                    id: handle.id,
+                    type: handle.type,
+                    label: settings?.label ?? portLabel(handle.id),
+                  },
+                ]
+              : [];
+          });
+        return [instance.id, { inputs: visible('inputs'), outputs: visible('outputs') }];
+      })
+    );
+  }, [graph]);
   const renderedNodes = useMemo(
     () =>
       graph.nodes.map(
@@ -112,7 +183,13 @@ export function DraftCanvas({
           id: instance.id,
           type: 'studio',
           selected: selected === instance.id,
-          data: { instance, status: states.find(state => state.nodeId === instance.id)?.status },
+          data: {
+            instance,
+            status: states.find(state => state.nodeId === instance.id)?.status,
+            ...nodePorts.get(instance.id)!,
+            configure,
+            busy,
+          },
           position: savedPosition(graph, instance.id) ?? {
             x: (index % 3) * 245,
             y: Math.floor(index / 3) * 200,
@@ -120,7 +197,7 @@ export function DraftCanvas({
           ariaLabel: `${nodeLabels[instance.type]} node`,
         })
       ),
-    [graph.nodes, graph.positions, selected, states]
+    [graph, nodePorts, selected, states, configure, busy]
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<StudioNode>(renderedNodes);
   useEffect(() => {

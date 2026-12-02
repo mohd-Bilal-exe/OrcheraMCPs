@@ -1,4 +1,5 @@
-import { errors, jwtVerify } from 'jose';
+import { createMcpVerifier, grantKey } from '../../shared/mcp-authorization.ts';
+export { grantKey } from '../../shared/mcp-authorization.ts';
 import type { JWTVerifyGetKey } from 'jose';
 import { z } from 'zod';
 
@@ -20,10 +21,6 @@ const grantSchema = z.strictObject({
   subject: z.string().min(1).max(255),
   capabilityIds: z.array(uuid).min(1).max(32),
 });
-
-export function grantKey(projectId: string, subject: string) {
-  return JSON.stringify([projectId, subject]);
-}
 
 export function readExecutionConfig(env: NodeJS.ProcessEnv) {
   const {
@@ -68,24 +65,10 @@ export function readExecutionConfig(env: NodeJS.ProcessEnv) {
   return { ...config, grants };
 }
 
-export function createExecutionVerifier(issuer: string, key: JWTVerifyGetKey) {
-  return async (token: string, audience: string) => {
-    try {
-      const { payload } = await jwtVerify(token, key, {
-        issuer,
-        audience,
-        algorithms: ['RS256'],
-        requiredClaims: ['exp', 'sub'],
-      });
-      const audiences = typeof payload.aud === 'string' ? [payload.aud] : payload.aud;
-      if (audiences?.length !== 1 || !payload.sub) return;
-      return {
-        subject: payload.sub,
-        hasScope: typeof payload.scope === 'string' && payload.scope.split(' ').includes(scope),
-      };
-    } catch (error) {
-      if (error instanceof errors.JOSEError && !(error instanceof errors.JWKSTimeout)) return;
-      throw error;
-    }
-  };
+export function createExecutionVerifier(
+  issuer: string,
+  key: JWTVerifyGetKey,
+  requiredScope = scope
+) {
+  return createMcpVerifier(issuer, key, requiredScope);
 }

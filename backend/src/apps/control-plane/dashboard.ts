@@ -11,6 +11,8 @@ import {
   sessionLifetimeSeconds,
 } from '../../modules/dashboard-auth/index.ts';
 import { buildControlApp } from './app.ts';
+import { readManagementConfig, registerManagement } from './management.ts';
+import { ManagementTools } from '../../modules/management/index.ts';
 import { readHttpsTargets } from '../../modules/https-request/index.ts';
 import {
   ExternalMcp,
@@ -29,6 +31,7 @@ interface DashboardConfig {
   readonly credentialKeys?: CredentialKeys;
   readonly httpsTargets?: ReadonlySet<string>;
   readonly mcpTargets?: ReturnType<typeof readExternalMcpTargets>;
+  readonly management?: ReturnType<typeof readManagementConfig>;
 }
 
 export function readDashboardConfig(env: NodeJS.ProcessEnv): DashboardConfig | undefined {
@@ -68,6 +71,7 @@ export function readDashboardConfig(env: NodeJS.ProcessEnv): DashboardConfig | u
     databaseUrl,
     httpsTargets: readHttpsTargets(env.HTTPS_REQUEST_TARGETS),
     mcpTargets: readExternalMcpTargets(env.EXTERNAL_MCP_TARGETS),
+    management: readManagementConfig(env),
     ...(credentialKeys ? { credentialKeys } : {}),
   };
 }
@@ -89,6 +93,7 @@ export async function discoverDashboardProvider(settings: DashboardConfig) {
 export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Configuration) {
   const pool = new Pool({ connectionString: settings.databaseUrl, connectionTimeoutMillis: 5000 });
   const repository = new AuthoringRepository(pool);
+  const deployments = new DirectToolDeployments(pool);
   const vault = settings.credentialKeys
     ? new CredentialVault(pool, settings.credentialKeys)
     : undefined;
@@ -102,7 +107,7 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
   const app = buildControlApp(
     {
       repository,
-      deployments: new DirectToolDeployments(pool),
+      deployments,
       dashboardOrigin: settings.origin,
       resolveSession: header => sessions.resolveSession(parseCookie(header ?? '')[sessionCookie]),
       ...(settings.httpsTargets ? { httpsTargets: settings.httpsTargets } : {}),
@@ -116,6 +121,13 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
     },
     true
   );
+  if (settings.management) {
+    registerManagement(app, {
+      ...settings.management,
+      tools: new ManagementTools(repository, deployments),
+      resolveMember: deployments.resolveProjectMember.bind(deployments),
+    });
+  }
   pool.on('error', () => app.log.error('Dashboard database connection failed'));
   app.addHook('onClose', () => pool.end());
 

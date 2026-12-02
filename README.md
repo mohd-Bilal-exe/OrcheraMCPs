@@ -1,14 +1,14 @@
 # Orchera
 
-**Open-source orchestration for the Model Context Protocol.**
+**Build once. Empower any agent.**
 
-Orchera brings tools from multiple MCP servers together. Its roadmap includes a visual editor for composing capabilities, managed MCP endpoints for serving them, and a management MCP server for authorized agents.
+Orchera is open-source, harness-independent capability infrastructure. Build and test reusable capabilities in Studio, re-export existing tools directly, and publish approved revisions through MCP for compatible agent harnesses.
 
-[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [Self-hosting](docs/guides/SELF_HOSTING.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
 ## Current status
 
-The workspace includes a Next.js application, separate Fastify control and execution processes, local PostgreSQL and Redis configuration, a [loopback MCP echo proof](docs/architecture/MCP_ARCHITECTURE.md), and initial graph topology compilation. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
+Studio supports authenticated draft authoring and testing. The execution plane serves approved deterministic graphs and direct MCP re-exports through a project endpoint. Compact node configuration and published Resend email are the next planned milestone. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
 
 | Command                  | Purpose                                         |
 | ------------------------ | ----------------------------------------------- |
@@ -38,3 +38,7 @@ The workspace includes a Next.js application, separate Fastify control and execu
 Orchera's original code is licensed under [GNU AGPL v3.0 only](LICENSE). If you modify Orchera and users interact with that version over a network, section 13 requires you to offer those users the corresponding source. Third-party dependencies retain their own licenses.
 
 Use [private vulnerability reporting](SECURITY.md) for security issues.
+
+## What changed
+
+Orchera’s public positioning now centers on reusable capabilities across compatible harnesses. The [product goals](docs/PRODUCT_GOALS.md) define the role of MCP and the next release slice.

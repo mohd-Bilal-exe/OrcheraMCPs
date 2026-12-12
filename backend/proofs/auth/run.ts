@@ -1,0 +1,195 @@
+import { createInterface } from 'node:readline/promises';
+import { Writable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
+import { symmetricDecrypt } from 'better-auth/crypto';
+import { z } from 'zod';
+import { readClientActivity, revokeClientAccess } from './activity.ts';
+import { buildProofApp } from './app.ts';
+import { introspectionClient, openProof, readConfig } from './config.ts';
+import { bootstrap, initialProject, resourceUrl, setResource } from './domain.ts';
+import {
+  buildStudioFrontend,
+  registerStudioFrontend,
+  runStudioFrontend,
+  studioFrontendOrigin,
+} from './studio-frontend.ts';
+import {
+  initializeStudioAdmin,
+  openStudioRehearsal,
+  registerStudioRehearsal,
+} from './studio-rehearsal.ts';
+
+const config = readConfig(process.env);
+const { auth, db } = openProof(config);
+const [command, kind, rawId, rawProjectId] = process.argv.slice(2);
+const studioOrigin = config.includeManagement
+  ? studioFrontendOrigin(process.env, config)
+  : undefined;
+
+async function verifySetup() {
+  const identity = await db.identity.findFirst({
+    where: { issuer: config.issuer, user: { admin: true } },
+  });
+  const client = await db.oauthClient.findUnique({ where: { clientId: introspectionClient } });
+  const context = await auth.$context;
+  const matches =
+    client?.clientSecret &&
+    (await symmetricDecrypt({ key: context.secretConfig, data: client.clientSecret }).catch(
+      () => undefined
+    )) === config.clientSecret;
+  if (!identity || !matches)
+    throw new Error('Proof issuer or secrets differ from the initialized database');
+}
+
+async function setup() {
+  if (!(await db.bootstrap.findUnique({ where: { id: 1 } }))) {
+    if (!process.stdin.isTTY)
+      throw new Error('Administrator bootstrap requires an interactive terminal');
+    let hidden = false;
+    const output = new Writable({
+      write(chunk, _, done) {
+        if (!hidden) process.stdout.write(chunk);
+        done();
+      },
+    });
+    const prompt = createInterface({ input: process.stdin, output, terminal: true });
+    try {
+      const email = z
+        .email()
+        .parse((await prompt.question('Administrator email: ')).trim().toLowerCase());
+      process.stdout.write('Administrator password (12–128 characters): ');
+      hidden = true;
+      const password = await prompt.question('');
+      process.stdout.write('\nRepeat password: ');
+      if (password !== (await prompt.question(''))) throw new Error('Passwords differ');
+      await bootstrap(db, auth, config, email, password);
+    } finally {
+      prompt.close();
+      process.stdout.write('\n');
+    }
+  }
+  await verifySetup();
+  if (!studioOrigin && !(await db.resource.findUnique({ where: { id: initialProject } }))) {
+    await setResource(db, config, 'projects', initialProject, initialProject, true);
+  }
+}
+
+try {
+  if (command === 'start' || command === 'serve') {
+    if (command === 'start') await setup();
+    else if (!(await db.bootstrap.findUnique({ where: { id: 1 } })))
+      throw new Error('Run proof setup first');
+    else await verifySetup();
+    if (command === 'start' && studioOrigin) await buildStudioFrontend(config, studioOrigin);
+    const pool = studioOrigin ? openStudioRehearsal(process.env) : undefined;
+    try {
+      if (pool) await initializeStudioAdmin(pool, db, config);
+    } catch (error) {
+      await pool?.end();
+      throw error;
+    }
+    const app = buildProofApp(
+      db,
+      auth,
+      config,
+      undefined,
+      pool && studioOrigin
+        ? server => {
+            registerStudioRehearsal(server, pool, db, auth, config);
+            registerStudioFrontend(server, studioOrigin);
+          }
+        : undefined,
+      Boolean(studioOrigin)
+    );
+    app.addHook('onClose', async () => db.$disconnect());
+    if (pool) app.addHook('onClose', () => pool.end());
+    let frontend: ReturnType<typeof runStudioFrontend> | undefined;
+    app.addHook('onClose', async () => {
+      frontend?.kill();
+    });
+    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+      process.once(signal, () => void app.close());
+    try {
+      await app.listen({ host: '127.0.0.1', port: config.port });
+      if (studioOrigin) {
+        const child = runStudioFrontend(config, studioOrigin, 'start');
+        frontend = child;
+        let failed = false;
+        child.once('error', () => {
+          failed = true;
+        });
+        child.once('exit', () => {
+          failed = true;
+          if (!child.killed) {
+            process.exitCode = 1;
+            void app.close();
+          }
+        });
+        const endpoint = new URL('/studio', studioOrigin);
+        const deadline = Date.now() + 20_000;
+        let ready = false;
+        while (!failed && Date.now() < deadline && !ready) {
+          ready = await fetch(endpoint, { signal: AbortSignal.timeout(1000) })
+            .then(async response => {
+              await response.body?.cancel();
+              return response.ok;
+            })
+            .catch(() => false);
+          if (!ready) await delay(250);
+        }
+        if (!ready) throw new Error('Studio frontend did not become ready');
+        console.log(`Studio ${config.origin.origin}/studio`);
+      } else {
+        console.log(`Dashboard ${config.origin.origin}/sign-in`);
+        console.log(`MCP endpoint ${resourceUrl(config, 'projects', initialProject)}`);
+      }
+    } catch (error) {
+      await app.close();
+      throw error;
+    }
+  } else {
+    if (command === 'setup') {
+      await setup();
+      if (studioOrigin) {
+        const pool = openStudioRehearsal(process.env);
+        try {
+          await initializeStudioAdmin(pool, db, config);
+          await buildStudioFrontend(config, studioOrigin);
+        } finally {
+          await pool.end();
+        }
+      } else console.log(`MCP endpoint ${resourceUrl(config, 'projects', initialProject)}`);
+    } else if (command === 'resource' && (kind === 'projects' || kind === 'profiles')) {
+      await verifySetup();
+      const id = z.uuid().parse(rawId).toLowerCase();
+      const parent = kind === 'projects' ? id : z.uuid().parse(rawProjectId).toLowerCase();
+      console.log(
+        await setResource(db, config, kind, id, parent, !process.argv.includes('--disable'))
+      );
+    } else if (
+      (command === 'activity' || command === 'revoke-access') &&
+      (kind === 'projects' || kind === 'profiles')
+    ) {
+      await verifySetup();
+      const id = z.uuid().parse(rawId).toLowerCase();
+      const client = z.url({ protocol: /^https$/ }).parse(rawProjectId);
+      const resource = await db.resource.findFirst({ where: { id, kind } });
+      if (!resource) throw new Error('Unknown proof resource');
+      const audience = resourceUrl(config, kind, id);
+      const result =
+        command === 'activity'
+          ? await readClientActivity(db, client, audience)
+          : { revokedAccess: await revokeClientAccess(db, client, audience) };
+      console.log(JSON.stringify(result));
+    } else
+      throw new Error(
+        'Use start, setup, serve, resource projects|profiles <uuid> [parent uuid] [--disable], or activity|revoke-access projects|profiles <uuid> <CIMD client URL>'
+      );
+    await db.$disconnect();
+  }
+} catch (error) {
+  await db.$disconnect();
+  if (error instanceof Error && !/Prisma/.test(error.name)) console.error(error.message);
+  else console.error('Proof command failed. Check the disposable database and applied migrations.');
+  process.exitCode = 1;
+}

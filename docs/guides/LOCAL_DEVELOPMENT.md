@@ -6,6 +6,8 @@ Run `pnpm dev` for infrastructure, frontend and both planes. The frontend defaul
 
 Run `pnpm dev:all` to also start the local MCP proof at http://127.0.0.1:3003/mcp. Press Ctrl+C to stop the application servers. PostgreSQL and Redis stay running in Docker.
 
+For the isolated Better Auth proof, run `pnpm auth:proof start`. It uses a dedicated PostgreSQL database, prompts for its first administrator, and prints the dashboard and MCP URLs. See the [proof configuration and client checks](SELF_HOSTED_AUTH.md).
+
 Run `pnpm dev:local` to start or reuse all four local HTTP servers. If Docker is unavailable, the launcher starts the HTTP servers and reports that Compose was skipped.
 
 Run `pnpm dev:tunnel` with `cloudflared` installed to start the local stack and print temporary public HTTPS URLs for Studio, the control plane, the execution plane, and the synthetic MCP proof. Keep the launcher running to use the URLs. Ctrl+C closes the tunnels and stops any application servers the launcher started. PostgreSQL and Redis are reachable through the local application only. Cloudflare Quick Tunnels support the proof's HTTP requests and have no SSE support.

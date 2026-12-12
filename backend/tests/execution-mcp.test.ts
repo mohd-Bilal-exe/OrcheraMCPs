@@ -62,6 +62,7 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
       name && name !== active.name ? [] : [active]
   );
   const resolveMember = vi.fn().mockResolvedValue({ id: 'verified-user', role: 'owner' });
+  const hasIdentity = vi.fn().mockResolvedValue(true);
   const testPinned = vi.fn().mockResolvedValue({ text: ['synthetic echo'] });
   const isTargetApproved = vi.fn().mockReturnValue(true);
   const logs: string[] = [];
@@ -70,6 +71,7 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
       origin,
       issuer,
       grants: new Map([[grantKey(project, 'granted-subject'), [capability]]]),
+      hasIdentity,
       verify: createExecutionVerifier(issuer, async () => publicKey),
       deployments: { listGranted: granted, resolveProjectMember: resolveMember },
       upstream: { isTargetApproved, testPinned },
@@ -97,6 +99,23 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
     const missing = await send();
     expect(missing.statusCode).toBe(401);
     expect(missing.headers['www-authenticate']).toContain(metadataPath);
+    const transport = await app.inject({
+      method: 'POST',
+      url: endpoint.pathname,
+      headers: { host: origin.host, 'content-type': 'application/octet-stream' },
+      payload: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(transport.statusCode).toBe(415);
+    expect(transport.headers['www-authenticate']).toBeUndefined();
+    expect(logs.map(line => JSON.parse(line))).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          msg: 'MCP transport rejected',
+          reason: 'unsupported_media_type',
+          statusCode: 415,
+        }),
+      ])
+    );
     for (const token of [
       await sign({ aud: new URL('/mcp/projects/' + other, origin).href }),
       await sign({ aud: [endpoint.href, origin.href] }),
@@ -110,8 +129,35 @@ it('protects MCP discovery and invocation with resource tokens, live membership,
     expect((await send(token, endpoint.pathname, 'https://wrong.example.test')).statusCode).toBe(
       403
     );
-    expect((await send(await sign({ tokenScope: 'other:read' }))).statusCode).toBe(403);
-    expect((await send(await sign({ subject: 'ungranted' }))).statusCode).toBe(403);
+    const wrongScope = await send(await sign({ tokenScope: 'other:read' }));
+    expect(wrongScope.statusCode).toBe(403);
+    expect(wrongScope.headers['www-authenticate']).toContain('error="insufficient_scope"');
+    const missingGrant = await send(await sign({ subject: 'ungranted' }));
+    expect(missingGrant.statusCode).toBe(403);
+    expect(missingGrant.headers['www-authenticate']).toBeUndefined();
+    expect(missingGrant.body).toBe('');
+    for (const [mapped, reason] of [
+      [false, 'identity'],
+      [true, 'membership'],
+    ] as const) {
+      resolveMember.mockResolvedValueOnce(undefined);
+      hasIdentity.mockResolvedValueOnce(mapped);
+      expect((await send(token)).statusCode).toBe(403);
+      expect(logs.some(line => JSON.parse(line).reason === reason)).toBe(true);
+    }
+    const reasons = logs.map(line => JSON.parse(line).reason);
+    expect(reasons).toEqual(
+      expect.arrayContaining([
+        'missing_token',
+        'audience',
+        'issuer',
+        'invalid_token',
+        'scope',
+        'capability_grant',
+      ])
+    );
+    expect(logs.join('')).not.toContain(token);
+    expect(logs.join('')).not.toContain('granted-subject');
     expect(granted).not.toHaveBeenCalled();
 
     for (const mode of ['legacy', { pin: '2026-07-28' }] as const) {

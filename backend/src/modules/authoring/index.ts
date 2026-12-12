@@ -37,18 +37,24 @@ const member = membership + ' FOR SHARE';
 const owner = membership + ` AND m."role" = 'owner' FOR SHARE`;
 
 export class AuthoringRepository {
-  constructor(privatePool: Pool) {
+  constructor(privatePool: Pick<Pool, 'query'>) {
     this.pool = privatePool;
   }
 
-  private readonly pool: Pool;
+  private readonly pool: Pick<Pool, 'query'>;
 
   /** Call only with issuer and subject obtained from verified dashboard identity. */
   async ensureUser(issuer: string, subject: string): Promise<string> {
     const { rows } = await this.pool.query<{ id: string }>(
-      `INSERT INTO "User" ("id", "issuer", "subject") VALUES ($1, $2, $3)
-       ON CONFLICT ("issuer", "subject") DO UPDATE SET "subject" = EXCLUDED."subject"
-       RETURNING "id"`,
+      `WITH identity AS (
+         SELECT "userId" AS "id" FROM "UserIdentity" WHERE "issuer" = $2 AND "subject" = $3
+       ), created AS (
+         INSERT INTO "User" ("id", "issuer", "subject")
+         SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM identity)
+         ON CONFLICT ("issuer", "subject") DO UPDATE SET "subject" = EXCLUDED."subject"
+         RETURNING "id"
+       )
+       SELECT "id" FROM identity UNION ALL SELECT "id" FROM created`,
       [randomUUID(), issuer, subject]
     );
     return rows[0]!.id;
@@ -87,12 +93,55 @@ export class AuthoringRepository {
     );
     return rows[0]?.role;
   }
-  async addEditor(actorId: string, projectId: string, userId: string): Promise<boolean> {
+
+  async getProjectMcpAccess(actorId: string, projectId: string) {
+    const { rows } = await this.pool.query<{ enabled: boolean; canManage: boolean }>(
+      `SELECT p."mcpEnabled" AS enabled, m.role = 'owner' AS "canManage"
+       FROM "Project" p JOIN "ProjectMembership" m ON m."projectId" = p.id
+       WHERE m."userId" = $1 AND p.id = $2`,
+      [actorId, projectId]
+    );
+    return rows[0];
+  }
+
+  async setProjectMcpAccess(actorId: string, projectId: string, enabled: boolean) {
     const { rowCount } = await this.pool.query(
-      `INSERT INTO "ProjectMembership" ("projectId", "userId", "role")
-       SELECT $2, $3, 'editor' FROM "ProjectMembership" m
-       WHERE m."userId" = $1 AND m."projectId" = $2 AND m."role" = 'owner'
-       FOR SHARE ON CONFLICT DO NOTHING`,
+      `UPDATE "Project" SET "mcpEnabled" = $3 WHERE id = $2 AND EXISTS (${owner})`,
+      [actorId, projectId, enabled]
+    );
+    return rowCount === 1;
+  }
+
+  async addEditor(
+    actorId: string,
+    projectId: string,
+    userId: string,
+    issuer?: string
+  ): Promise<boolean> {
+    const { rows } = await this.pool.query<{ added: boolean; allowed: boolean }>(
+      `WITH eligible AS MATERIALIZED (
+         SELECT u.id FROM "User" u
+         WHERE u.id = $3 AND EXISTS (${owner})
+           AND ($4::text IS NULL OR EXISTS (
+             SELECT 1 FROM "UserIdentity" i WHERE i."userId" = u.id AND i.issuer = $4 FOR SHARE
+           ))
+         FOR KEY SHARE OF u
+       ), inserted AS (
+         INSERT INTO "ProjectMembership" ("projectId", "userId", role)
+         SELECT $2, id, 'editor' FROM eligible ON CONFLICT DO NOTHING RETURNING 1
+       )
+       SELECT EXISTS (SELECT 1 FROM inserted) AS added, EXISTS (SELECT 1 FROM eligible) AS allowed`,
+      [actorId, projectId, userId, issuer ?? null]
+    );
+    // Existing-account assignments can be retried after a successful write.
+    return issuer === undefined ? rows[0]?.added === true : rows[0]?.allowed === true;
+  }
+
+  async removeEditor(actorId: string, projectId: string, userId: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `DELETE FROM "ProjectMembership" target
+       WHERE target."projectId" = $2 AND target."userId" = $3 AND target.role = 'editor'
+         AND EXISTS (${owner})`,
       [actorId, projectId, userId]
     );
     return rowCount === 1;

@@ -7,3 +7,4 @@ coverage/
 .env.*
 !.env.example
 frontend/next-env.d.ts
+backend/proofs/auth/generated/

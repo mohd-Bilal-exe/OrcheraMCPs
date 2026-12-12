@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:17.9-alpine
+    environment:
+      POSTGRES_USER: orchera
+      POSTGRES_PASSWORD: ${AUTH_PROOF_POSTGRES_PASSWORD:?}
+    ports:
+      - '127.0.0.1:55437:5432'
+    volumes:
+      - auth-proof-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'orchera', '-d', 'postgres']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+volumes:
+  auth-proof-data:

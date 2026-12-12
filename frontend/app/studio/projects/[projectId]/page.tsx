@@ -1,9 +1,19 @@
 import { ArrowLeft } from '@phosphor-icons/react/ssr';
 import Link from 'next/link';
 import { StudioChrome } from '../../chrome';
-import { listCapabilities, listExternalMcpTargets, listProjects } from '../../data';
+import {
+  listCapabilities,
+  listCapabilityProfiles,
+  listExternalMcpTargets,
+  listProjectMcpGrants,
+  listProjects,
+  readProjectMcpAccess,
+} from '../../data';
 import { StudioEntry } from '../../entry';
 import { ProjectTools } from '../../project-tools';
+import { ProjectMcpAccess } from '../../project-mcp-access';
+import { ProjectMcpGrants } from '../../project-mcp-grants';
+import { ProjectProfiles } from '../../project-profiles';
 
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
@@ -11,9 +21,19 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
   if (projects.status !== 'ready') return <StudioEntry status={projects.status} />;
 
   const project = projects.value.find(item => item.id === projectId);
-  const [capabilities, upstreams] = project
-    ? await Promise.all([listCapabilities(project.id), listExternalMcpTargets(project.id)])
-    : [{ status: 'missing' as const }, { status: 'missing' as const }];
+  const [capabilities, upstreams, access, profiles] = project
+    ? await Promise.all([
+        listCapabilities(project.id),
+        listExternalMcpTargets(project.id),
+        readProjectMcpAccess(project.id),
+        listCapabilityProfiles(project.id),
+      ])
+    : [
+        { status: 'missing' as const },
+        { status: 'missing' as const },
+        { status: 'missing' as const },
+        { status: 'missing' as const },
+      ];
   if (capabilities.status === 'signed-out') return <StudioEntry />;
   if (capabilities.status !== 'ready' || !project) {
     const unavailable = capabilities.status === 'unavailable';
@@ -34,6 +54,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
     );
   }
 
+  const grants =
+    access.status === 'ready' && access.value.canManage
+      ? await listProjectMcpGrants(project.id)
+      : undefined;
   return (
     <StudioChrome signedIn projectName={project.name}>
       <section className="studio-enter py-10 sm:py-15">
@@ -49,12 +73,30 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           </h1>
           <p className="mt-3 text-muted">Capabilities and their current draft revisions.</p>
         </div>
+        {access.status === 'ready' && <ProjectMcpAccess projectId={project.id} {...access.value} />}
         <ProjectTools
           key={project.id}
           projectId={project.id}
           capabilities={capabilities.value}
           upstreamUrls={upstreams.status === 'ready' ? upstreams.value.urls : undefined}
         />
+        {grants?.status === 'ready' && (
+          <ProjectMcpGrants
+            projectId={project.id}
+            members={grants.value}
+            capabilities={capabilities.value}
+            canInvite={access.status === 'ready' && access.value.canInvite === true}
+            canManageEditors={access.status === 'ready' && access.value.canManageEditors === true}
+          />
+        )}
+        {profiles.status === 'ready' && (
+          <ProjectProfiles
+            projectId={project.id}
+            profiles={profiles.value}
+            capabilities={capabilities.value}
+            canManage={access.status === 'ready' && access.value.canManage}
+          />
+        )}
       </section>
     </StudioChrome>
   );

@@ -51,16 +51,7 @@ async function checkChallenge(resource, metadataUrl, token) {
   );
 }
 
-try {
-  assert(
-    process.argv.length === 5,
-    'Usage: node scripts/check-mcp-oauth.mjs <resource-url> <issuer-url> <scope>'
-  );
-  const resource = httpsUrl(process.argv[2], 'Resource');
-  const issuer = httpsUrl(process.argv[3], 'Issuer');
-  const scope = process.argv[4];
-  assert(typeof scope === 'string' && /^[A-Za-z0-9:._-]+$/.test(scope), 'Expected one scope name');
-
+async function checkResource(resource, issuer, scope, excludedScope) {
   const metadataUrl = new URL(
     '/.well-known/oauth-protected-resource' + resource.pathname,
     resource.origin
@@ -79,19 +70,29 @@ try {
     Array.isArray(metadata.scopes_supported) && metadata.scopes_supported.includes(scope),
     'Resource metadata did not advertise the expected scope'
   );
+  if (excludedScope) {
+    assert(
+      metadata.authorization_servers.length === 1 &&
+        !metadata.scopes_supported.includes(excludedScope),
+      'Resource metadata did not keep the two audiences scoped separately'
+    );
+  }
   console.log('Protected resource metadata matched the expected resource, issuer, and scope');
 
   await checkChallenge(resource, metadataUrl);
-  await checkChallenge(resource, metadataUrl, 'orchera-malformed-token');
+  if (!excludedScope) await checkChallenge(resource, metadataUrl, 'orchera-malformed-token');
+}
 
+async function checkIssuer(issuer, selfHosted = false) {
   const issuerPath = issuer.pathname.replace(/\/$/, '');
   const discovery = [
     [
       'OAuth authorization server discovery',
       '/.well-known/oauth-authorization-server' + issuerPath,
     ],
-    ['OpenID discovery', issuerPath + '/.well-known/openid-configuration'],
   ];
+  if (!selfHosted)
+    discovery.push(['OpenID discovery', issuerPath + '/.well-known/openid-configuration']);
   let endpoints;
   for (const [label, path] of discovery) {
     const config = await getMetadata(new URL(path, issuer.origin), label);
@@ -108,7 +109,79 @@ try {
         config.code_challenge_methods_supported.includes('S256'),
       `${label} did not advertise PKCE S256`
     );
+    if (selfHosted && path.startsWith('/.well-known/oauth-authorization-server')) {
+      assert(
+        config.client_id_metadata_document_supported === true,
+        'Issuer did not advertise CIMD'
+      );
+      assert(
+        Array.isArray(config.token_endpoint_auth_methods_supported) &&
+          config.token_endpoint_auth_methods_supported.includes('none'),
+        'Issuer did not advertise public token endpoint authentication'
+      );
+      assert(
+        config.registration_endpoint === undefined,
+        'Issuer advertised dynamic client registration'
+      );
+      assert(
+        authorization === `${issuer.href}/oauth2/authorize` &&
+          token === `${issuer.href}/oauth2/token` &&
+          config.revocation_endpoint === `${issuer.href}/oauth2/revoke`,
+        'Issuer did not advertise the canonical authorization, token, and revocation URLs'
+      );
+    }
     console.log(`${label} matched the expected issuer and advertised S256`);
+  }
+}
+
+try {
+  const args = process.argv.slice(2);
+  assert(
+    args.length === 3,
+    'Usage: node scripts/check-mcp-oauth.mjs <resource-url> <issuer-url> <scope>\n       node scripts/check-mcp-oauth.mjs --self-hosted <public-origin> <project-uuid>'
+  );
+  if (args[0] === '--self-hosted') {
+    const origin = httpsUrl(args[1], 'Orchera origin');
+    assert(origin.pathname === '/', 'Orchera origin must not include a path');
+    const project = args[2];
+    assert(
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(project),
+      'Expected a canonical project UUID'
+    );
+    const issuer = new URL('/api/auth', origin);
+    const toolsScope = 'mcp:tools';
+    const manageScope = 'mcp:manage:drafts';
+    await checkResource(
+      new URL(`/mcp/projects/${project}`, origin),
+      issuer,
+      toolsScope,
+      manageScope
+    );
+    await checkResource(
+      new URL(`/mcp/management/projects/${project}`, origin),
+      issuer,
+      manageScope,
+      toolsScope
+    );
+    await checkIssuer(issuer, true);
+    const signIn = await fetch(new URL('/sign-in', origin), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    });
+    await signIn.body?.cancel();
+    assert(signIn.status === 200, `Sign-in page returned HTTP ${signIn.status}`);
+    assert(
+      /\bno-store\b/i.test(signIn.headers.get('cache-control') ?? ''),
+      'Sign-in page did not prohibit caching'
+    );
+    console.log('Self-hosted OAuth readiness checks passed without signing in');
+  } else {
+    const resource = httpsUrl(args[0], 'Resource');
+    const issuer = httpsUrl(args[1], 'Issuer');
+    const scope = args[2];
+    assert(/^[A-Za-z0-9:._-]+$/.test(scope), 'Expected one scope name');
+    await checkResource(resource, issuer, scope);
+    await checkIssuer(issuer);
   }
 } catch (error) {
   // Keep responding endpoints and any returned response content out of the report.

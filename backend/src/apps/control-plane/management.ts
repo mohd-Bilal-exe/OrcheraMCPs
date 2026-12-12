@@ -6,10 +6,16 @@ import { createRemoteJWKSet } from 'jose';
 import { z } from 'zod';
 import { managementTools, type ManagementTools } from '../../modules/management/index.ts';
 import type { DirectToolDeployments } from '../../modules/deployments/index.ts';
-import { createMcpVerifier, grantKey } from '../../shared/mcp-authorization.ts';
+import {
+  createMcpVerifier,
+  grantKey,
+  logMcpDenial,
+  managementResourcePath as resourcePath,
+  managementScope,
+  type McpDenial,
+} from '../../shared/mcp-authorization.ts';
 
-export const managementScope = 'mcp:manage:drafts';
-const resourcePath = '/mcp/management/projects/';
+export { managementScope };
 const metadataPrefix = '/.well-known/oauth-protected-resource';
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const projectParams = z.strictObject({ projectId: uuid });
@@ -72,15 +78,22 @@ export function readManagementConfig(env: NodeJS.ProcessEnv) {
 type ManagementOptions = NonNullable<ReturnType<typeof readManagementConfig>> & {
   tools: ManagementTools;
   resolveMember: DirectToolDeployments['resolveProjectMember'];
+  hasIdentity?: DirectToolDeployments['hasIdentity'];
+  hasManagementGrant?: (projectId: string, userId: string) => Promise<boolean>;
+  resourceEnabled?: (projectId: string) => Promise<boolean>;
+  discoverResource?: (projectId: string) => Promise<boolean>;
 };
 
 export function registerManagement(app: FastifyInstance, options: ManagementOptions) {
   const { origin, issuer, allowed, resolveMember, tools, verify } = options;
+  const discoverResource = options.discoverResource ?? options.resourceEnabled;
   app.get(metadataPrefix + resourcePath + ':projectId', async (request, reply) => {
     const params = projectParams.safeParse(request.params);
     if (!params.success || request.headers.host !== origin.host) return reply.code(404).send();
     const resource = new URL(resourcePath + params.data.projectId, origin);
     if (request.url !== metadataPrefix + resource.pathname) return reply.code(404).send();
+    if (discoverResource && !(await discoverResource(params.data.projectId)))
+      return reply.code(404).send();
     return {
       resource: resource.href,
       authorization_servers: [issuer],
@@ -98,6 +111,7 @@ export function registerManagement(app: FastifyInstance, options: ManagementOpti
       const params = projectParams.safeParse(request.params);
       if (!params.success || request.headers.host !== origin.host) return reply.code(404).send();
       if (request.headers.origin !== undefined && request.headers.origin !== origin.origin) {
+        logMcpDenial(request, 'origin');
         return reply.code(403).send();
       }
       const { projectId } = params.data;
@@ -108,22 +122,49 @@ export function registerManagement(app: FastifyInstance, options: ManagementOpti
       const raw = request.headers.authorization;
       const bearer = /^Bearer ([A-Za-z0-9._~-]+)$/i.exec(raw ?? '');
       try {
-        const principal = bearer ? await verify(bearer[1]!, resource.href) : undefined;
+        let tokenDenial: McpDenial = raw ? 'invalid_token' : 'missing_token';
+        const principal = bearer
+          ? await verify(bearer[1]!, resource.href, reason => {
+              tokenDenial = reason;
+            })
+          : undefined;
         if (!principal) {
+          logMcpDenial(request, tokenDenial);
           return reply
             .code(401)
             .header('WWW-Authenticate', raw ? challenge + ', error="invalid_token"' : challenge)
             .send();
         }
         if (!principal.hasScope) {
+          logMcpDenial(request, 'scope');
           return reply
             .code(403)
             .header('WWW-Authenticate', challenge + ', error="insufficient_scope"')
             .send();
         }
-        if (!allowed.has(grantKey(projectId, principal.subject))) return reply.code(403).send();
+        if (!options.hasManagementGrant && !allowed.has(grantKey(projectId, principal.subject))) {
+          logMcpDenial(request, 'management_grant');
+          return reply.code(403).send();
+        }
         const member = await resolveMember(projectId, issuer, principal.subject);
-        if (!member) return reply.code(403).send();
+        if (!member) {
+          const mapped = await options
+            .hasIdentity?.(issuer, principal.subject)
+            .catch(() => undefined);
+          logMcpDenial(request, mapped === false ? 'identity' : 'membership');
+          return reply.code(403).send();
+        }
+        if (options.resourceEnabled && !(await options.resourceEnabled(projectId))) {
+          logMcpDenial(request, 'resource_disabled');
+          return reply.code(403).send();
+        }
+        if (
+          options.hasManagementGrant &&
+          !(await options.hasManagementGrant(projectId, member.id))
+        ) {
+          logMcpDenial(request, 'management_grant');
+          return reply.code(403).send();
+        }
         if (request.method !== 'POST') return reply.code(405).header('Allow', 'POST').send();
         const handler = createMcpHandler(
           () => {

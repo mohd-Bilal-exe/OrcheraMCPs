@@ -36,6 +36,8 @@ MVP-11 has an opt-in, separately scoped management MCP endpoint on the control p
 
 ## What changed
 
+The isolated Better Auth rehearsal rendered Studio with a linked owner’s session, published a compiled arithmetic graph through the existing authoring API, and invoked it through the existing MCP execution route. The live staging provider continues to be Auth0. Release gates are tracked in the [authentication architecture](architecture/AUTHENTICATION.md).
+
 Compact Studio nodes passed Chrome verification. The approved Resend connector now joins deterministic graphs and direct re-exports in local publication. A synthetic provider verified draft confirmation, exact-revision MCP dispatch, rollback, warm-cache grant and credential revocation, and idempotent replay behavior. Live Resend verification remains open. See the [tracker](MVP_TRACKER.md).
 
 ### CAP-03 measurements

@@ -105,17 +105,19 @@ export class DirectToolDeployments {
     this.cache = cache;
   }
 
-  /** The caller derives actorId from the human dashboard session. */
+  /** The caller derives actorId from the authenticated approval actor. */
   async approve(
     actorId: string,
     projectId: string,
     capabilityId: string,
     revision: number,
     reviewedName: string,
-    confirmResend?: true
+    confirmResend?: true,
+    transaction?: PoolClient
   ) {
+    const database = transaction ?? this.pool;
     const scope = [actorId, projectId, capabilityId, revision, reviewedName];
-    const draft = await this.pool.query<{ graph: unknown }>(
+    const draft = await database.query<{ graph: unknown }>(
       `SELECT r."graph" ${currentDraft}`,
       scope
     );
@@ -129,7 +131,7 @@ export class DirectToolDeployments {
       }
     }
     // The immutable revision is still the one reviewed, even if the head moved during validation.
-    const { rows } = await this.pool.query<{ id: string; expiresAt: Date }>(
+    const { rows } = await database.query<{ id: string; expiresAt: Date }>(
       `INSERT INTO "DeploymentApproval"
          ("projectId", "capabilityId", "id", "revision", "name", "approvedBy", "expiresAt")
        SELECT c."projectId", c."id", $6, r."revision", c."name", m."userId",
@@ -147,7 +149,8 @@ export class DirectToolDeployments {
     projectId: string,
     capabilityId: string,
     approvalId: string,
-    expectedDeploymentId: string | null
+    expectedDeploymentId: string | null,
+    transaction?: PoolClient
   ): Promise<Activation> {
     return this.activate(
       actorId,
@@ -203,7 +206,8 @@ export class DirectToolDeployments {
         );
         return published.rows[0];
       },
-      'publish'
+      'publish',
+      transaction
     );
   }
 
@@ -291,12 +295,20 @@ export class DirectToolDeployments {
 
   async resolveProjectMember(projectId: string, issuer: string, subject: string) {
     const { rows } = await this.pool.query<{ id: string; role: 'owner' | 'editor' }>(
-      `SELECT u."id", m."role" FROM "ProjectMembership" m
-       JOIN "User" u ON u."id" = m."userId"
-       WHERE m."projectId" = $1 AND u."issuer" = $2 AND u."subject" = $3`,
+      `SELECT m."userId" AS "id", m."role" FROM "ProjectMembership" m
+       JOIN "UserIdentity" i ON i."userId" = m."userId"
+       WHERE m."projectId" = $1 AND i."issuer" = $2 AND i."subject" = $3`,
       [projectId, issuer, subject]
     );
     return rows[0];
+  }
+
+  async hasIdentity(issuer: string, subject: string) {
+    const { rowCount } = await this.pool.query(
+      'SELECT 1 FROM "UserIdentity" WHERE "issuer" = $1 AND "subject" = $2',
+      [issuer, subject]
+    );
+    return rowCount === 1;
   }
 
   async requestReview(
@@ -389,11 +401,12 @@ export class DirectToolDeployments {
     capabilityId: string,
     expectedDeploymentId: string | null,
     select: (client: PoolClient) => Promise<{ id: string; name: string } | undefined>,
-    action: 'publish' | 'rollback'
+    action: 'publish' | 'rollback',
+    transaction?: PoolClient
   ): Promise<Activation> {
-    const client = await this.pool.connect();
+    const client = transaction ?? (await this.pool.connect());
     try {
-      await client.query('BEGIN');
+      if (!transaction) await client.query('BEGIN');
       // Serialize active-name changes within a project, including the first publication.
       const owner = await client.query(
         `SELECT 1 FROM "Project" p
@@ -432,9 +445,10 @@ export class DirectToolDeployments {
           }
         }
       }
-      await client.query('COMMIT');
+      if (!transaction) await client.query('COMMIT');
       return result;
     } catch (error) {
+      if (transaction) throw error;
       await client.query('ROLLBACK');
       if (
         error instanceof Error &&
@@ -445,7 +459,7 @@ export class DirectToolDeployments {
       }
       throw error;
     } finally {
-      client.release();
+      if (!transaction) client.release();
     }
   }
 }

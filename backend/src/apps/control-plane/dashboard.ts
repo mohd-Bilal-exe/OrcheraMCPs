@@ -126,6 +126,7 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
       ...settings.management,
       tools: new ManagementTools(repository, deployments),
       resolveMember: deployments.resolveProjectMember.bind(deployments),
+      hasIdentity: deployments.hasIdentity.bind(deployments),
     });
   }
   pool.on('error', () => app.log.error('Dashboard database connection failed'));

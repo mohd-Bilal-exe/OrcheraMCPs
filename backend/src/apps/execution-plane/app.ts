@@ -1,87 +1,154 @@
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { createMcpHandler, Server } from '@modelcontextprotocol/server';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { publishedInvocations } from '../../modules/published-invocation/index.ts';
 import type { PublishedInvocationDependencies } from '../../modules/published-invocation/index.ts';
 import { buildHealthApp } from '../../shared/health-app.ts';
+import { logMcpDenial, type McpDenial } from '../../shared/mcp-authorization.ts';
 import { grantKey, scope } from './auth.ts';
 
 interface ExecutionOptions extends PublishedInvocationDependencies {
   origin: URL;
   issuer: string;
   grants: ReadonlyMap<string, readonly string[]>;
+  resolveCapabilityGrants?: (projectId: string, userId: string) => Promise<readonly string[]>;
+  resourceEnabled?: (projectId: string) => Promise<boolean>;
+  discoverResource?: (projectId: string) => Promise<boolean>;
+  scopes?: readonly string[];
+  resolveProfile?: (
+    profileId: string
+  ) => Promise<{ projectId: string; capabilityIds: readonly string[] } | undefined>;
+  hasIdentity?: (issuer: string, subject: string) => Promise<boolean>;
   verify: (
     token: string,
-    audience: string
+    audience: string,
+    deny?: (reason: McpDenial) => void
   ) => Promise<{ subject: string; hasScope: boolean } | undefined>;
 }
 
-const projectParams = z.strictObject({
-  projectId: z.uuid().transform(value => value.toLowerCase()),
+const resourceParams = z.strictObject({
+  resourceId: z.uuid().transform(value => value.toLowerCase()),
 });
-const mcpPath = '/mcp/projects/';
 const metadataPrefix = '/.well-known/oauth-protected-resource';
 export function buildExecutionApp(
   options: ExecutionOptions,
   logger: Parameters<typeof buildHealthApp>[1] = false
 ) {
   const app = buildHealthApp('execution', logger);
-  const { origin, issuer, grants, verify, deployments, resendVault } = options;
-  app.get(metadataPrefix + mcpPath + ':projectId', async (request, reply) => {
-    const parsed = projectParams.safeParse(request.params);
+  registerExecutionRoutes(app, options);
+  return app;
+}
+
+export function registerExecutionRoutes(app: FastifyInstance, options: ExecutionOptions) {
+  const {
+    origin,
+    issuer,
+    grants,
+    verify,
+    deployments,
+    resendVault,
+    resolveCapabilityGrants,
+    resourceEnabled,
+    resolveProfile,
+  } = options;
+  const mcpPath = resolveProfile ? '/mcp/profiles/' : '/mcp/projects/';
+  const scopes = options.scopes ?? [scope];
+  const discoverResource = options.discoverResource ?? resourceEnabled;
+  app.get(metadataPrefix + mcpPath + ':resourceId', async (request, reply) => {
+    const parsed = resourceParams.safeParse(request.params);
     if (!parsed.success || request.headers.host !== origin.host) return reply.code(404).send();
-    const resource = new URL(mcpPath + parsed.data.projectId, origin);
+    const resource = new URL(mcpPath + parsed.data.resourceId, origin);
     if (request.url !== metadataPrefix + resource.pathname) return reply.code(404).send();
+    if (discoverResource && !(await discoverResource(parsed.data.resourceId)))
+      return reply.code(404).send();
     return {
       resource: resource.href,
       authorization_servers: [issuer],
       bearer_methods_supported: ['header'],
-      scopes_supported: [scope],
+      scopes_supported: scopes,
     };
   });
 
   app.route({
     method: ['POST', 'GET', 'DELETE'],
-    url: mcpPath + ':projectId',
+    url: mcpPath + ':resourceId',
     bodyLimit: 32 * 1024,
     async handler(request, reply) {
       reply.header('Cache-Control', 'no-store');
-      const parsed = projectParams.safeParse(request.params);
+      const parsed = resourceParams.safeParse(request.params);
       if (!parsed.success || request.headers.host !== origin.host) return reply.code(404).send();
-      const { projectId } = parsed.data;
-      const resource = new URL(mcpPath + projectId, origin);
+      const { resourceId } = parsed.data;
+      const resource = new URL(mcpPath + resourceId, origin);
       if (request.url !== resource.pathname) return reply.code(404).send();
       if (request.headers.origin !== undefined && request.headers.origin !== origin.origin) {
+        logMcpDenial(request, 'origin');
         return reply.code(403).send();
       }
       const metadata = new URL(metadataPrefix + resource.pathname, origin);
-      const challenge = `Bearer resource_metadata="${metadata.href}", scope="${scope}"`;
+      const challenge = `Bearer resource_metadata="${metadata.href}", scope="${scopes.join(' ')}"`;
       const header = request.headers.authorization;
       const match = /^Bearer ([A-Za-z0-9._~-]+)$/i.exec(header ?? '');
       try {
-        const principal = match ? await verify(match[1]!, resource.href) : undefined;
+        let tokenDenial: McpDenial = header ? 'invalid_token' : 'missing_token';
+        const principal = match
+          ? await verify(match[1]!, resource.href, reason => {
+              tokenDenial = reason;
+            })
+          : undefined;
         if (!principal) {
+          logMcpDenial(request, tokenDenial);
           return reply
             .code(401)
             .header('WWW-Authenticate', header ? challenge + ', error="invalid_token"' : challenge)
             .send();
         }
         if (!principal.hasScope) {
+          logMcpDenial(request, 'scope');
           return reply
             .code(403)
             .header('WWW-Authenticate', challenge + ', error="insufficient_scope"')
             .send();
         }
-        const configured = grants.get(grantKey(projectId, principal.subject)) ?? [];
-        const member =
-          configured.length || resendVault
-            ? await deployments.resolveProjectMember(projectId, issuer, principal.subject)
-            : undefined;
-        if (!member) return reply.code(403).send();
+        const profile = await resolveProfile?.(resourceId);
+        if (resolveProfile && !profile) {
+          logMcpDenial(request, 'resource_disabled');
+          return reply.code(403).send();
+        }
+        const projectId = profile?.projectId ?? resourceId;
+        const legacy = grants.get(grantKey(projectId, principal.subject)) ?? [];
+        if (!legacy.length && !resendVault && !resolveCapabilityGrants) {
+          logMcpDenial(request, 'capability_grant');
+          return reply.code(403).send();
+        }
+        const member = await deployments.resolveProjectMember(projectId, issuer, principal.subject);
+        if (!member) {
+          const mapped = await options
+            .hasIdentity?.(issuer, principal.subject)
+            .catch(() => undefined);
+          logMcpDenial(request, mapped === false ? 'identity' : 'membership');
+          return reply.code(403).send();
+        }
+        if (resourceEnabled && !(await resourceEnabled(resourceId))) {
+          logMcpDenial(request, 'resource_disabled');
+          return reply.code(403).send();
+        }
+        const grantsForProject = resolveCapabilityGrants
+          ? await resolveCapabilityGrants(projectId, member.id)
+          : legacy;
         const resendGrants = (await resendVault?.listResendGrants(member.id, projectId)) ?? [];
-        const allowed = [...new Set([...configured, ...resendGrants])];
-        if (!allowed.length) return reply.code(403).send();
+        const selected = profile ? new Set(profile.capabilityIds) : undefined;
+        const configured = selected
+          ? grantsForProject.filter(id => selected.has(id))
+          : grantsForProject;
+        const allowed = [
+          ...new Set([...configured, ...resendGrants.filter(id => !selected || selected.has(id))]),
+        ];
+        if (!allowed.length) {
+          logMcpDenial(request, 'capability_grant');
+          return reply.code(403).send();
+        }
         if (request.method !== 'POST') return reply.code(405).header('Allow', 'POST').send();
 
         const { available, invoke } = publishedInvocations(
@@ -185,5 +252,4 @@ export function buildExecutionApp(
       }
     },
   });
-  return app;
 }

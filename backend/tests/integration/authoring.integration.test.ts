@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import type { GraphDefinition } from '@orchera/contracts';
 import { Redis } from 'ioredis';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -12,11 +14,17 @@ import { managementScope, registerManagement } from '../../src/apps/control-plan
 import { buildExecutionApp } from '../../src/apps/execution-plane/app.ts';
 import { createExecutionVerifier, grantKey } from '../../src/apps/execution-plane/auth.ts';
 import { AuthoringRepository } from '../../src/modules/authoring/index.ts';
+import { CapabilityProfiles } from '../../src/modules/capability-profiles/index.ts';
+import {
+  importLegacyGrants,
+  reconcileLegacyGrants,
+} from '../../src/modules/auth-migration/index.ts';
 import { CredentialVault, readCredentialKeys } from '../../src/modules/credential-vault/index.ts';
 import { ArtifactCache, DirectToolDeployments } from '../../src/modules/deployments/index.ts';
 import { ExternalMcpPins } from '../../src/modules/external-mcp/index.ts';
 import { GraphExecutionError } from '../../src/modules/graph-runtime/index.ts';
 import { ManagementTools } from '../../src/modules/management/index.ts';
+import { McpGrants } from '../../src/modules/mcp-grants/index.ts';
 
 async function measureLatency(run: () => Promise<unknown>) {
   for (let sample = 0; sample < 10; sample++) await run();
@@ -30,7 +38,10 @@ async function measureLatency(run: () => Promise<unknown>) {
   return { medianMs: (samples[49]! + samples[50]!) / 2, p95Ms: samples[94] };
 }
 
-async function withAuthoringSchema(run: (pool: pg.Pool, databaseUrl: string) => Promise<void>) {
+async function withAuthoringSchema(
+  run: (pool: pg.Pool, databaseUrl: string) => Promise<void>,
+  beforeIdentityBackfill?: (pool: pg.Pool) => Promise<void>
+) {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error('DATABASE_URL is required');
   const schema = `authoring_test_${randomUUID().replaceAll('-', '')}`;
@@ -51,7 +62,12 @@ async function withAuthoringSchema(run: (pool: pg.Pool, databaseUrl: string) => 
       '20261130000500_direct_tool_deployments',
       '20261201000100_resend_capability_grants',
       '20261201000200_management_reviews',
+      '20261207000100_user_identities',
+      '20261207000200_mcp_grants',
+      '20261207000300_project_mcp_enabled',
+      '20261207000400_capability_profiles',
     ]) {
+      if (migration === '20261207000100_user_identities') await beforeIdentityBackfill?.(pool);
       await pool.query(
         await readFile(
           new URL(`../../prisma/migrations/${migration}/migration.sql`, import.meta.url),
@@ -69,6 +85,138 @@ async function withAuthoringSchema(run: (pool: pg.Pool, databaseUrl: string) => 
     }
   }
 }
+
+it('preserves project ownership and accepts only identities linked to the same user UUID', async () => {
+  const legacy = 'https://legacy.example.test/';
+  const selfHosted = 'https://orchera.example.test/api/auth';
+  let ownerId: string;
+  let projectId: string;
+
+  await withAuthoringSchema(
+    async pool => {
+      const repo = new AuthoringRepository(pool);
+      const deployments = new DirectToolDeployments(pool);
+      expect(await deployments.resolveProjectMember(projectId, legacy, 'owner')).toEqual({
+        id: ownerId,
+        role: 'owner',
+      });
+      expect(
+        await deployments.resolveProjectMember(projectId, selfHosted, 'owner')
+      ).toBeUndefined();
+      await pool.query(
+        'INSERT INTO "UserIdentity" ("issuer", "subject", "userId") VALUES ($1, $2, $3)',
+        [selfHosted, 'linked', ownerId]
+      );
+      expect(await deployments.resolveProjectMember(projectId, selfHosted, 'linked')).toEqual({
+        id: ownerId,
+        role: 'owner',
+      });
+      expect(await repo.ensureUser(selfHosted, 'linked')).toBe(ownerId);
+      const editor = await repo.ensureUser(legacy, 'new-editor');
+      await repo.addEditor(ownerId, projectId, editor);
+      expect(await deployments.hasIdentity(legacy, 'new-editor')).toBe(true);
+      expect(await deployments.resolveProjectMember(projectId, legacy, 'new-editor')).toEqual({
+        id: editor,
+        role: 'editor',
+      });
+    },
+    async pool => {
+      const repo = new AuthoringRepository(pool);
+      ownerId = randomUUID();
+      await pool.query('INSERT INTO "User" ("id", "issuer", "subject") VALUES ($1, $2, $3)', [
+        ownerId,
+        legacy,
+        'owner',
+      ]);
+      ({ id: projectId } = await repo.createProject(ownerId, 'Legacy project'));
+    }
+  );
+});
+
+it('reports only grants with verified identities, memberships, and live project capabilities', async () => {
+  await withAuthoringSchema(async (pool, databaseUrl) => {
+    const repo = new AuthoringRepository(pool);
+    const issuer = 'https://legacy.example.test/';
+    const userId = await repo.ensureUser(issuer, 'owner');
+    const { id: projectId } = await repo.createProject(userId, 'First project');
+    const { id: otherProject } = await repo.createProject(userId, 'Second project');
+    await repo.ensureUser(issuer, 'outsider');
+    const capability = (await repo.createCapability(userId, projectId, 'live', 'Live'))!;
+    const archived = (await repo.createCapability(userId, projectId, 'archive', 'Archive'))!;
+    const foreign = (await repo.createCapability(userId, otherProject, 'foreign', 'Foreign'))!;
+    await pool.query(
+      'UPDATE "Capability" SET "archivedAt" = now() WHERE "projectId" = $1 AND "id" = $2',
+      [projectId, archived.id]
+    );
+    const grant = {
+      kind: 'execution' as const,
+      issuer,
+      subject: 'owner',
+      projectId,
+      capabilityId: capability.id,
+    };
+    const batch = [
+      grant,
+      { kind: 'management' as const, issuer, subject: 'owner', projectId },
+      { ...grant, issuer: 'https://another.example.test/' },
+      { ...grant, subject: 'outsider' },
+      { ...grant, capabilityId: foreign.id },
+      { ...grant, capabilityId: archived.id },
+    ];
+    const { mappings, exceptions } = await reconcileLegacyGrants(pool, batch);
+    expect(mappings).toEqual([
+      { kind: 'execution', projectId, capabilityId: capability.id, userId },
+      { kind: 'management', projectId, userId },
+    ]);
+    expect(exceptions.map(({ ordinal, issue }) => [ordinal, issue])).toEqual([
+      [3, 'identity_missing'],
+      [4, 'membership_missing'],
+      [5, 'capability_missing'],
+      [6, 'capability_archived'],
+    ]);
+    expect(JSON.stringify(exceptions)).not.toContain('outsider');
+    const store = new McpGrants(pool);
+    expect(await importLegacyGrants(pool, batch)).toMatchObject({ exceptions, inserted: 0 });
+    expect(await store.listExecution(projectId, userId)).toEqual([]);
+    expect(await store.hasManagement(projectId, userId)).toBe(false);
+    expect((await importLegacyGrants(pool, batch.slice(0, 2))).inserted).toBe(2);
+    expect((await importLegacyGrants(pool, batch.slice(0, 2))).inserted).toBe(0);
+    expect(await store.listExecution(projectId, userId)).toEqual([capability.id]);
+    expect(await store.listExecution(otherProject, userId)).toEqual([]);
+    expect(await store.hasManagement(projectId, userId)).toBe(true);
+    expect(await store.hasManagement(otherProject, userId)).toBe(false);
+    const script = fileURLToPath(new URL('../../scripts/check-auth-grants.ts', import.meta.url));
+    const output = execFileSync(process.execPath, [script], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: {
+        ...process.env,
+        AUTH_REHEARSAL_DATABASE_URL: databaseUrl,
+        EXECUTION_MCP_ORIGIN: 'https://mcp.example.test',
+        EXECUTION_OAUTH_ISSUER: issuer,
+        EXECUTION_OAUTH_JWKS_URL: `${issuer}.well-known/jwks.json`,
+        EXECUTION_MCP_GRANTS: JSON.stringify([
+          { projectId, subject: 'owner', capabilityIds: [capability.id] },
+        ]),
+        MANAGEMENT_MCP_ORIGIN: 'https://studio.example.test',
+        MANAGEMENT_OAUTH_ISSUER: issuer,
+        MANAGEMENT_OAUTH_JWKS_URL: `${issuer}.well-known/jwks.json`,
+        MANAGEMENT_MCP_USERS: JSON.stringify([{ projectId, subject: 'owner' }]),
+      },
+    });
+    expect(JSON.parse(output)).toEqual({ checked: 2, mapped: 2, exceptions: [] });
+    await pool.query(
+      'UPDATE "Capability" SET "archivedAt" = now() WHERE "projectId" = $1 AND id = $2',
+      [projectId, capability.id]
+    );
+    expect(await store.listExecution(projectId, userId)).toEqual([]);
+    await pool.query('DELETE FROM "ProjectMembership" WHERE "projectId" = $1 AND "userId" = $2', [
+      projectId,
+      userId,
+    ]);
+    expect(await store.hasManagement(projectId, userId)).toBe(false);
+  });
+});
 
 it('publishes the approved compiled graph and invokes the active or rolled-back revision', async () => {
   await withAuthoringSchema(async pool => {
@@ -983,6 +1131,73 @@ it('isolates tenants, atomically creates owners, and appends one revision per he
     expect(await repo.addEditor(owner, project.id, editor)).toBe(true);
     expect(await repo.addEditor(editor, project.id, outsider)).toBe(false);
     expect(await repo.listProjects(editor)).toEqual([project]);
+
+    const dashboardOrigin = 'https://studio.example.test';
+    const control = buildControlApp({
+      repository: repo,
+      dashboardOrigin,
+      projectMcpAccess: repo,
+      mcpGrants: new McpGrants(pool),
+      capabilityProfiles: { repository: new CapabilityProfiles(pool), synchronize: async () => {} },
+      resolveSession: async cookie =>
+        cookie && [owner, editor, outsider].includes(cookie) ? { userId: cookie } : null,
+    });
+    try {
+      const url = '/api/projects/' + project.id + '/mcp-access';
+      const read = (cookie: string) => control.inject({ url, headers: { cookie } });
+      const disable = (cookie: string, origin = dashboardOrigin) =>
+        control.inject({
+          method: 'PATCH',
+          url,
+          headers: { cookie, origin },
+          payload: { enabled: false },
+        });
+      expect((await read(owner)).json()).toEqual({ enabled: true, canManage: true });
+      expect((await read(editor)).json()).toEqual({ enabled: true, canManage: false });
+      expect((await read(outsider)).statusCode).toBe(404);
+      expect((await disable(owner, 'https://foreign.example.test')).statusCode).toBe(403);
+      expect((await disable(editor)).statusCode).toBe(403);
+      expect((await disable(outsider)).statusCode).toBe(404);
+      expect((await disable(owner)).json()).toEqual({ enabled: false, synchronized: true });
+      expect((await read(editor)).json()).toEqual({ enabled: false, canManage: false });
+      expect(await repo.getProjectMcpAccess(outsider, other.id)).toEqual({
+        enabled: true,
+        canManage: true,
+      });
+      const profileUrl = '/api/projects/' + project.id + '/profiles';
+      const createProfile = (cookie: string) =>
+        control.inject({
+          url: profileUrl,
+          method: 'POST',
+          headers: { cookie, origin: dashboardOrigin },
+          payload: { name: 'Project-local profile', enabled: true, capabilityIds: [] },
+        });
+      expect((await createProfile(editor)).statusCode).toBe(403);
+      expect((await createProfile(outsider)).statusCode).toBe(404);
+      expect((await createProfile(owner)).statusCode).toBe(201);
+      const profileList = await control.inject({ url: profileUrl, headers: { cookie: editor } });
+      expect(profileList.json()).toMatchObject([
+        { name: 'Project-local profile', capabilityIds: [] },
+      ]);
+      const grantsUrl = '/api/projects/' + project.id + '/mcp-grants';
+      const manage = (actor: string, target: string) =>
+        control.inject({
+          method: 'PATCH',
+          url: grantsUrl + '/' + target,
+          headers: { cookie: actor, origin: dashboardOrigin },
+          payload: { kind: 'management', enabled: true },
+        });
+      expect(
+        (await control.inject({ url: grantsUrl, headers: { cookie: editor } })).statusCode
+      ).toBe(403);
+      expect((await manage(editor, editor)).statusCode).toBe(403);
+      expect((await manage(outsider, outsider)).statusCode).toBe(404);
+      expect((await manage(owner, outsider)).statusCode).toBe(404);
+      expect((await manage(owner, editor)).statusCode).toBe(204);
+      expect(await new McpGrants(pool).hasManagement(project.id, editor)).toBe(true);
+    } finally {
+      await control.close();
+    }
 
     const capability = await repo.createCapability(editor, project.id, 'calculator', 'Calculator');
     expect(capability).toBeDefined();

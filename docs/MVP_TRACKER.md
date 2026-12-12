@@ -65,7 +65,37 @@ The single-host TLS gateway passed a loopback rehearsal with a local CA. It forw
 
 The [Google Cloud staging runbook](guides/GCP_STAGING.md) covers Compute Engine provisioning through the first ChatGPT invocation. Verify the full project endpoint with a live token whose only audience is the project URL. The echo proof applied a different audience check.
 
-For MVP-12 staging, [the Compose deployment](guides/GCP_STAGING.md#quick-path-with-docker-compose) packages the applications in one image and starts PostgreSQL, migrations, and the HTTPS gateway in order. The public deployment and live ChatGPT verification remain open.
+For MVP-12 staging, [the Compose deployment](guides/GCP_STAGING.md#quick-path-with-docker-compose) packages the applications in one image and starts PostgreSQL, migrations, and the HTTPS gateway in order. The GCP VM currently runs the systemd deployment. Studio and the MCP gateway passed public HTTPS checks. Auth0 accepted the Studio callback, and the owner approved and activated revision 1 of `staging_add`. The published artifact returned the expected result on the VM, the owner has an execution grant, and the actual project endpoint passed public OAuth discovery. Auth0 project token issuance and the authenticated ChatGPT call remain open. See the [deployment evidence](../CODEX_EVIDENCE.md#codex-0061--deploy-orchera-staging-to-google-cloud).
+
+On the direct GCP route, the ChatGPT tool refresh reached the execution endpoint with an Authorization header and received HTTP 403. A renewed authorized trace is required to identify the denial reason using the new legacy MCP diagnostics. Live tool discovery and invocation remain open. Separately, the [self-hosted authentication proof](guides/SELF_HOSTED_AUTH.md) tracks Better Auth compatibility before any provider migration. See the [refresh trace](../CODEX_EVIDENCE.md#trace-the-plugin-refresh-error).
+
+The December 8 legacy recheck found that the public hostname still returned NXDOMAIN. A TLS-verified direct probe reached the staging metadata and distinguished anonymous JSON HTTP 401 from unsupported media HTTP 415. A fresh authorized trace through a reachable staging hostname is still pending.
+
+For the isolated Better Auth issuer, the user reported a successful ChatGPT `staging_add` invocation. The proof database confirmed token issuance, refresh, and refresh recovery after scoped access revocation. The local migration rehearsal confirmed the additive identity backfill preserves ownership and the legacy writer. This advances the self-hosted cutover rehearsal while the GCP provider decision remains pending. See the [authentication evidence](../CODEX_EVIDENCE.md#codex-0062--implement-the-isolated-better-auth-compatibility-proof).
+
+The local Studio rehearsal exercised the existing authoring and execution routes with Better Auth. The linked owner published a compiled `staging_add` graph, and both SDK transport modes returned `{"sum":6}`. Studio project creation provisioned a resource for the same CIMD client, and discovery recovered after an interrupted provision. The isolated importer persists execution and management grants under Orchera UUIDs. Management MCP tested a draft through its separate OAuth audience and rejected access after its persisted grant was removed. The Studio owner control paused both MCP resources, including during an interrupted provider update. Hosted client acceptance and provider cutover remain open.
+
+The combined launcher verified Studio login, authoring, OAuth discovery, and sign-out on one loopback origin. MCP Inspector 2.13.0 used CIMD and PKCE S256 on that origin, discovered the published `staging_add`, and returned `{"sum":6}`. The temporary public HTTPS smoke test published and invoked the graph with a synthetic registered client, refreshed it, and rejected the revoked bearer. An empty request with a content type reproduced the sign-out HTTP 503 through a local TLS gateway. The scoped parser fix cleared Secure cookies and rejected session replay through that gateway. Public sign-out, combined HTTPS client checks, and staging-identity acceptance remain open. The local proof also verified the first project-local capability profiles, their separate OAuth audience, and live profile and project disablement.
+
+An owner of a project in the shared-database rehearsal can now invite a new editor from Studio with a one-hour link. Loopback verification covered sign-in, isolated project membership, explicit execution authorization, immediate grant removal, and rejection after the inviter lost ownership.
+
+Owners can also add existing local accounts as editors by Orchera UUID and remove editor membership in Studio. The same account kept access to a second project after removal from the first. The first project immediately denied both execution and draft management, including after the user rejoined with no grants.
+
+Codex CLI 0.162.1 also completed automatic CIMD selection and OAuth on the combined loopback endpoint. Its app-server discovered and invoked the published `staging_add` with `4` and `2`, returning `{"sum":6}`. The proof used a local snapshot of the public CIMD metadata and a synthetic owner. Combined public HTTPS acceptance remains open.
+
+The combined SDK rehearsal passed over a certificate-verified loopback HTTPS gateway. The same published graph ran before and after refresh. The test denied the execution token on the management audience, rejected it after revocation, and rejected the old Secure session after Studio sign-out.
+
+The combined HTTPS readiness command now verifies execution and management metadata, anonymous challenges, public-client OAuth discovery, and sign-in caching before the operator connects a live client. It passed on loopback and rejected a project that had no resource metadata. The existing Auth0 command still checks both OAuth and OpenID Connect discovery.
+
+The combined HTTPS SDK exercise also passed with the stable ChatGPT document’s exact callback and both token authentication fields. The provider selected the public method, rejected an altered callback, and ran the graph before and after refresh without a client assertion. A live ChatGPT invocation on the combined endpoint is still required.
+
+The HTTPS exercise separately verified token revocation and withdrawal of a Studio capability grant. The revoked bearer returned 401. An OAuth replacement worked while the grant was active. After the owner cleared the grant, both the replacement bearer and a newly refreshed bearer were denied with 403.
+
+The isolated Studio permission panel can grant or revoke project execution and draft management. A new project obtained both permissions through the authenticated Studio API. Repeating a grant was idempotent, and removing it denied an already issued token.
+
+A fresh combined rehearsal now uses one PostgreSQL database. The root setup and serve smoke verified both migration histories, authenticated Studio, OAuth discovery, and session revocation. The existing split-database proof still passes.
+
+The combined loopback launcher imported the sanitized staging test project and accepted a one-time invitation for its original owner UUID. The linked owner published the arithmetic fixture through Studio. The optional prepared invitation also passed on a disposable projection, letting the linked owner invoke the prepublished graph. Live acceptance of that projection over public HTTPS remains open.
 
 Local redaction checks cover rejected OAuth and MCP URLs, management traces from successful and failed tests, and published Resend artifacts and audit logs. Resend artifacts retain their approved configuration and vault credential reference. Invocation logs record the authorized revision, timing, and outcome.
 

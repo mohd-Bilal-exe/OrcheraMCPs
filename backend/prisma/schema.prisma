@@ -11,6 +11,7 @@ model User {
   id                    String                 @id @db.Uuid
   issuer                String
   subject               String
+  identities            UserIdentity[]
   memberships           ProjectMembership[]
   revisions             CapabilityRevision[]
   sessions              DashboardSession[]
@@ -19,6 +20,16 @@ model User {
   reviewRequests        DeploymentReviewRequest[]
 
   @@unique([issuer, subject])
+}
+
+model UserIdentity {
+  issuer  String
+  subject String
+  userId  String @db.Uuid
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([issuer, subject])
+  @@index([userId])
 }
 
 model DashboardSession {
@@ -43,10 +54,34 @@ model DashboardLogin {
 model Project {
   id                  String               @id @db.Uuid
   name                String
+  mcpEnabled          Boolean              @default(true)
   memberships         ProjectMembership[]
   capabilities        Capability[]
   credentials         ProjectCredential[]
   externalMcpToolPins ExternalMcpToolPin[]
+  capabilityProfiles  CapabilityProfile[]
+}
+
+model CapabilityProfile {
+  id        String                  @id @db.Uuid
+  projectId String                  @db.Uuid
+  name      String
+  enabled   Boolean                 @default(true)
+  project   Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  tools     CapabilityProfileTool[]
+
+  @@unique([projectId, id])
+}
+
+model CapabilityProfileTool {
+  projectId    String            @db.Uuid
+  profileId    String            @db.Uuid
+  capabilityId String            @db.Uuid
+  profile      CapabilityProfile @relation(fields: [projectId, profileId], references: [projectId, id], onDelete: Cascade)
+  capability   Capability        @relation(fields: [projectId, capabilityId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([projectId, profileId, capabilityId])
+  @@index([projectId, capabilityId])
 }
 
 model ExternalMcpToolPin {
@@ -87,6 +122,8 @@ model ProjectMembership {
   project   Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
   user      User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   resendGrants ResendCapabilityGrant[]
+  mcpExecutionGrants McpExecutionGrant[]
+  mcpManagementGrant McpManagementGrant?
 
   @@id([projectId, userId])
   @@index([userId])
@@ -102,9 +139,30 @@ model Capability {
   project      Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
   revisions    CapabilityRevision[]
   resendGrants ResendCapabilityGrant[]
+  mcpExecutionGrants McpExecutionGrant[]
+  profileTools CapabilityProfileTool[]
 
   @@id([projectId, id])
   @@unique([projectId, name])
+}
+
+model McpExecutionGrant {
+  projectId   String @db.Uuid
+  userId      String @db.Uuid
+  capabilityId String @db.Uuid
+  membership  ProjectMembership @relation(fields: [projectId, userId], references: [projectId, userId], onDelete: Cascade)
+  capability  Capability @relation(fields: [projectId, capabilityId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([projectId, userId, capabilityId])
+  @@index([projectId, capabilityId])
+}
+
+model McpManagementGrant {
+  projectId  String @db.Uuid
+  userId     String @db.Uuid
+  membership ProjectMembership @relation(fields: [projectId, userId], references: [projectId, userId], onDelete: Cascade)
+
+  @@id([projectId, userId])
 }
 
 model ResendCapabilityGrant {

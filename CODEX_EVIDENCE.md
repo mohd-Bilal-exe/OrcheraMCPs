@@ -3979,3 +3979,407 @@ Check the hosted workflow for this commit and complete public DNS and staging ve
 ### Evidence references
 
 [Staging hostname work](#codex-0058--configure-staging-hostnames) and [GCP staging runbook](docs/guides/GCP_STAGING.md).
+
+## CODEX-0060 — Assess GitHub hosting for a ChatGPT smoke test
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: e1b9fcc
+Resulting commit: Working tree
+Status: Complete
+
+### User prompt
+
+can i use github itself to host? fir my first live gpt call?
+
+Prompt fidelity: Exact
+
+### User intent
+
+Determine whether a GitHub-hosted endpoint can support the first live ChatGPT call and identify the shortest available test path.
+
+### Initial repository state
+
+Local and remote main tracked the hostname and CI update. The unrelated index.html remained untracked.
+
+### Context consulted
+
+MVP tracker, GCP staging guide, the hosted echo verification record, and official GitHub Pages, Codespaces, Container Registry, and Cloud Run documentation.
+
+### Implementation approach
+
+Compare GitHub hosting surfaces against the need for a reachable MCP server and recheck the existing Cloud Run proof with anonymous requests.
+
+### Decisions
+
+Use the existing hosted echo endpoint for an isolated tool-call smoke test. Use the GCP staging deployment for the first live call to a Studio-published capability.
+
+### Changes made
+
+Recorded this assessment in the evidence log.
+
+### Verification
+
+The Cloud Run proof returned HTTP 200 for protected-resource metadata and HTTP 401 for an anonymous MCP POST. The metadata and challenge advertised the expected resource and echo:read scope. An authenticated tool invocation had previously passed. No authenticated call was made during this check.
+
+### Issues encountered
+
+None for the public reachability check.
+
+### Corrections and iterations
+
+None.
+
+### Outcome
+
+The existing proof can be reached over HTTPS. GitHub Pages can host static content, GitHub Container Registry can store the image, and a publicly forwarded Codespace port can serve a temporary endpoint while the codespace runs.
+
+### Next steps
+
+Reuse the echo proof for a quick ChatGPT connectivity check or deploy the project endpoint for the first full staging acceptance check.
+
+### Evidence references
+
+[MVP tracker](docs/MVP_TRACKER.md), [MCP architecture](docs/architecture/MCP_ARCHITECTURE.md), and [GCP runbook](docs/guides/GCP_STAGING.md).
+
+## CODEX-0061 — Deploy Orchera staging to Google Cloud
+
+Date: 2026-12-02
+Agent/tool: Codex
+Git branch: main
+Starting commit: e1b9fcc
+Resulting commit: Working tree
+Status: Partial
+
+### User prompt
+
+Can you host the platform on gcp for me?
+
+Ive gcp cli installed and signed in
+
+Follow-up: create "orchera-mcps" gcp project
+
+Prompt fidelity: Exact
+
+### User intent
+
+Deploy the full staging platform in a new Google Cloud project named orchera-mcps.
+
+### Initial repository state
+
+The staging hostnames and CI build ordering were on GitHub main at e1b9fcc. The preceding hosting assessment was uncommitted in this log. The local CLI was authenticated, and its active project hosted the existing isolated echo proof.
+
+### Context consulted
+
+MVP-12, GCP staging runbook, latest GitHub Actions run, Google Cloud CLI inventory, and public DNS.
+
+### Implementation approach
+
+Provision the new project and a staging VM, deploy the reviewed release, then configure and verify public HTTPS and OAuth.
+
+### Decisions
+
+Used the dedicated project specified by the user and linked the existing active billing account. Deployed with systemd because the Linux Docker smoke test failed. Reused the configured Orchera Studio development Auth0 application and left project invocation grants empty pending the first project and approved tool.
+
+### Changes made
+
+Created Google Cloud project orchera-mcps, a staging VPC and subnet, reserved public IPv4 34.100.167.113, and started the Debian VM orchera-staging in asia-south1-a. The firewall permits public TCP 80 and 443 and permits SSH from IAP. Uploaded the e1b9fcc archive via IAP, built the workspace, applied database migrations, and started Studio, both Fastify planes, PostgreSQL and Caddy. Transferred only required Studio OAuth settings into a root-only service file. Configured project execution OAuth metadata without capability grants.
+
+### Verification
+
+Verified the VM was running at the reserved IPv4. Confirmed all eight Prisma migrations were applied. Studio returned 200 on loopback, unsigned authoring and MCP returned 401, and MCP metadata advertised the canonical HTTPS resource and scope. Studio's login redirect included the intended callback and PKCE S256. Caddy returned HTTP 308 for both hostnames when aimed at the reserved IP. Cloudflare's authoritative server still returned NXDOMAIN for both names. Workspace lint, backend type checks and evidence validation passed.
+
+### Issues encountered
+
+The staging-image job failed on e1b9fcc. Its general verification job passed. Browser access for the DNS and Auth0 dashboards was unavailable in this chat. An anonymous Auth0 authorization request returned 403 without redirecting to the Studio callback. Public HTTPS and authenticated authorization remain unverified.
+
+### Corrections and iterations
+
+The user specified a new project after the proposed target was identified as the existing echo proof project. Quoted the gcloud firewall list after Windows PowerShell split it, used explicit file paths after PSCP rejected the home-directory destination, and used secure SCP after the SSH standard-input attempt did not pass the settings to the VM. The user requested help with DNS or Auth0. Sent the exact DNS records and callback steps.
+
+### Outcome
+
+The staging release is running on the VM and the public gateway responds at its IP. Public TLS is waiting on authoritative DNS. A Studio-published tool and authenticated ChatGPT call remain pending.
+
+### Next steps
+
+Verify both Cloudflare records and the Auth0 callback after the account owner saves them. Check certificates, sign in to Studio, publish the smoke-test capability, configure its project authorization, and verify ChatGPT discovery and invocation.
+
+### Evidence references
+
+[Google Cloud staging guide](docs/guides/GCP_STAGING.md) and [release CI](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/46830937766).
+
+### Public HTTPS and Auth0 callback follow-up
+
+The user replied “Done with both” after saving the Cloudflare and Auth0 changes. Cloudflare served proxied records for both staging names. Public HTTPS returned HTTP 200 for Studio and MCP metadata. Direct HTTPS to the GCP origin using each hostname also returned 200 and passed certificate verification. Caddy reported successful certificate issuance for both names.
+
+The public Studio sign-in route returned 302, issued a Secure login cookie, and directed to Auth0 with the expected Studio callback and PKCE S256. Auth0 accepted that callback and redirected with login_required for the anonymous probe. Unsigned Studio authoring returned 401. The public MCP OAuth preflight confirmed protected-resource metadata, 401 challenges for absent and malformed tokens, and both issuer discovery documents. The preflight used a synthetic project UUID and verified transport and metadata. A real project, activated capability, and authenticated call still require the Studio owner's sign-in and approval. Local browser access was unavailable for this chat.
+
+### Active staging capability and project grant follow-up
+
+The user supplied the capability page for project 39ea8603-c316-49b7-b7ea-822889bbcd10 and capability f109fe2d-4d25-471b-aa50-8b0aadbaf777. Verified in staging PostgreSQL that `staging_add` had exactly one project owner and an active, approved revision 1. Executed the immutable graph on the GCP VM with left 4 and right 2 and observed `{"sum":6}`. Added the exact capability to the current owner's execution grant using the existing issuer and preserved the rest of the configuration. The restarted execution service passed its health check. No user subject was printed or recorded.
+
+The public OAuth preflight passed on the actual project URL, including discovery and anonymous and malformed-token challenges. Auth0 must issue an access token for that project resource with `mcp:tools` before a live ChatGPT invocation can be verified. Browser access and an Auth0 administration connector were unavailable for applying the provider settings.
+
+### Confirm the exact project URL
+
+The user pasted the project endpoint followed by a period and asked to check it. Anonymous GET and tools/list POST both returned HTTP 404 when the period was included. Both returned HTTP 401 with the expected Bearer challenge at the canonical URL. The public preflight also confirmed resource and issuer discovery, malformed-token rejection, and advertised PKCE S256. An authenticated invocation was outside this URL check.
+
+### ChatGPT testing instructions
+
+The user asked “Give me steps to, you know, check this in ChatGPT”. Cross-checked the current Plugins workflow and Auth0 redirect requirements against OpenAI's documentation. Provided the canonical staging URL, the existing OAuth application and required scope, and the prompt and expected tool result for `staging_add`. No connection was created or authenticated as part of these instructions.
+
+### Diagnose missing ChatGPT tool discovery
+
+The user reported that ChatGPT did not invoke `staging_add` and exposed only the echo tool in its registry. The current chat also exposed only the echo integration. Plugin directory search found no installable Orchera Staging or Auth0 integration. The GCP execution service was active, the database showed active revision 1, and recent execution logs contained no completed published call. The public project OAuth preflight passed again. An isolated execution app on the VM used the live staging database in read-only mode, the existing execution grants, and an ephemeral test signing key. Its MCP `tools/list` included `staging_add` and `tools/call` with left 4 and right 2 returned `{"sum":6}`. This confirmed server-side discovery and invocation with a test principal. ChatGPT plugin installation, Auth0 sign-in through that connection, and live invocation remain unverified.
+
+A later check of the reported empty registry again found only the echo integration in the available chat tools. Rechecked both GCP services and the public project's OAuth preflight. The execution journal showed no completed tool call. Since authenticated discovery is not logged, the empty chat registry does not establish whether ChatGPT called the server or whether OAuth rejected the request. Verified the OpenAI guidance to refresh tool metadata from the plugin management page and select the installed plugin in a fresh conversation. The plugin's tool list and any OAuth refresh error are the next useful evidence. No deployment or authorization settings changed.
+
+### Trace the plugin refresh error
+
+The user shared screenshots showing Orchera Staging installed, a Primary OAuth connection, the correct project MCP URL, and development review status. The user reported that Refresh tools displayed “cant updATE APP”. Added a temporary Caddy runtime configuration with per-host method and status counters available through the loopback admin endpoint. It did not collect headers, tokens, bodies, or request URLs. The calibration request was counted. During the controlled window, the user reproduced the refresh error, reported successful Auth0 sign-in through Connect another account, and reported that Try in chat still showed no tools. No MCP POST reached the GCP gateway. The two observed GET responses matched the independent public and origin TLS probes. Restored the standard Caddy runtime configuration. Direct HTTPS to the GCP IP with the MCP hostname passed TLS validation and returned HTTP 200 for metadata.
+
+Cloudflare still served proxied addresses at the end of the trace. The evidence does not identify whether the failure occurred at the proxy or before ChatGPT sent a request. Offered a temporary DNS-only test for the MCP subdomain so the routes can be compared without altering OAuth or Studio.
+
+The user selected “Set mcps to DNS only”. Queried the authoritative Cloudflare nameserver and the public `1.1.1.1` resolver. Both returned Cloudflare proxy addresses `104.21.29.15` and `172.67.171.61`, so the direct-origin test could not start. The Cloudflare dashboard opened at the sign-in screen. The DNS change and monitored ChatGPT retry remain pending.
+
+After the user requested reopening Cloudflare and reported completion, the authoritative and public resolvers both returned the reserved GCP IP `34.100.167.113`. A public HTTPS request reached that IP, passed certificate verification, and returned the expected HTTP 401 for an anonymous MCP POST. During the direct-origin refresh window the user again reported “Can't update app”. The gateway counters registered two POST 403s and two POST 415s, separate from the controlled 401. The counters establish that traffic reached GCP during the retry but do not establish individual rejection causes. The five execution-MCP tests passed when run directly with Node and Vitest outside the sandbox after the sandbox blocked its temporary cache write.
+
+An initial attempt at the classified trace emitted no records because the Windows line endings prevented matching the MCP host block. After normalizing line endings, a first configuration attempt failed validation due to the syntax of a multiple-value header matcher. The validated trace excluded raw headers, URLs, and bodies. A calibrated same-origin JSON POST produced a logged 401 as expected. The next refresh attempt produced an unauthenticated `application/octet-stream` POST with HTTP 415 and a separate JSON POST with an Authorization header, no Origin header, and HTTP 403. The execution route returns 401 when JWT verification fails. With no Origin header, its 403 branches reject a verified token missing `mcp:tools`, a missing project member, or a member without a relevant grant. The trace distinguishes the two requests but does not capture which of those authorization checks failed. The user asked whether anything had changed and whether republishing was needed. The user changed DNS for the direct test and the agent temporarily instrumented the gateway. The deployed application and capability revision were not modified or republished.
+
+The trace timed out and reloaded `/etc/caddy/Caddyfile`. Recorded the project scope and membership checks as the outstanding diagnosis in MVP-12. Evidence structure validation passed for 61 entries, and `git diff --check` passed for both documentation files.
+
+## CODEX-0062 — Implement the isolated Better Auth compatibility proof
+
+Date: 2026-12-03
+Agent/tool: Codex
+Git branch: main
+Starting commit: e1b9fcc
+Resulting commit: Uncommitted working tree
+Status: Partial
+Prompt fidelity: Summarized
+
+### User prompt
+
+Implement the approved Orchera self-contained authentication plan and amendments. Build the isolated proof, test ChatGPT early, implement dynamic project and profile resources, use opaque introspection, benchmark it, diagnose the old staging authorization failure independently, automate setup, and preserve Auth0 until explicit release gates pass.
+
+### User intent
+
+Make self-hosted authentication easy to configure and provider-independent while preserving domain identities, permissions, and production access.
+
+### Initial repository state
+
+The worktree already contained changes to this evidence file and the MVP tracker and an untracked root index.html. Existing Studio and staging used Auth0 through configurable OIDC and MCP token verification.
+
+### Context consulted
+
+Read the repository reference documentation and ADRs 004 and 011, the npm registry manifests, Better Auth documentation and pinned source, the MCP authorization specification, and OpenAI plugin authentication documentation and the live ChatGPT CIMD document.
+
+### Implementation approach
+
+Create an opt-in Fastify proof on a disposable PostgreSQL database and add sanitized denial diagnostics to the legacy routes independently.
+
+### Decisions
+
+Use Better Auth OAuth Provider and CIMD 1.7.29 and Prisma 7.5.0. Keep the pinned MCP SDK. Reconcile desired resource state and introspector links atomically in the same isolated database. Keep token verification uncached.
+
+### Changes made
+
+Added the isolated proof schema, setup command, OAuth and dashboard UI, UUID-based resource lifecycle, opaque token checks, SDK exercise, benchmark harness, and migration and compatibility documentation. Added sanitized denial diagnostics on the execution and management routes.
+
+After verification, removed the temporary Codex OAuth credentials and stopped the synthetic HTTPS service, its tunnel, and the two disposable PostgreSQL processes.
+
+### Verification
+
+Verified npm peer compatibility, installed pinned dev dependencies with strict peers, generated the isolated Prisma client, and applied one migration to disposable PostgreSQL 17.12. `exercise.ts` passed code exchange, replay cleanup, two transport modes, dynamic resources, interrupted provisioning rollback and retry, legacy and plural CIMD public-client metadata, audience and membership denies, refresh, revocation, and an injected introspection outage. Two setup runs preserved the initialized environment file byte for byte. MCP Inspector 2.13.0 independently listed and invoked `staging_add` using an issued opaque token. The three targeted Vitest suites passed 12 tests, and `pnpm test` passed 61 tests. Workspace lint, backend type checking and build, and proof TypeScript checks passed.
+
+At concurrency 10 with 300 calls per sample, introspection P50/P95/P99 was 73.292/115.261/153.409 ms. Invocation P50 rose from 25.829 ms with a fixed introspection response to 104.064 ms with real verification. Database queries rose from 3 to 12 per call, throughput fell from 258 to 87 calls per second, and an injected outage rejected 10 concurrent requests with HTTP 503 in 4.109 ms. The measurement ran against Fastify injection and local PostgreSQL with no graph execution or external network latency.
+
+The temporary HTTPS endpoint passed anonymous challenge, protected-resource discovery, issuer discovery, and CIMD advertisement checks. Better Auth fetched the real ChatGPT CIMD document and reached Orchera sign-in, confirming discovery through the provider. The real Codex CLI used its own OpenAI-hosted client document, PKCE S256, the proof’s login and consent, exchanged its code successfully over HTTPS, and emitted a completed `staging_add` invocation with structured result `{"sum":6}`.
+
+### Issues encountered
+
+The ChatGPT plugin browser was signed out, and the Windows browser control stopped because it could not verify the active browser URL. ChatGPT linking, invocation, refresh, and revocation remain unverified in the actual client. During the independent legacy check, public DNS returned NXDOMAIN for `mcps.orchera.xyz`. Using the documented GCP address with hostname and TLS verification returned HTTP 200 for protected-resource metadata. The DNS failure occurred during this check and does not establish the cause of the historical authenticated `403`. No staging configuration was deployed or changed. The original shell sandbox blocks loopback access and package resolution for some tooling, so the relevant checks used approved execution.
+
+### Corrections and iterations
+
+Used public registry metadata before installation and retrieved disposable Windows PostgreSQL binaries after finding Docker unavailable on PATH. Moved the authorization-code replay assertion after the normal token flow because the OAuth Provider invalidates credentials issued from a replayed code. Added the required modern request envelope to the benchmark fixture. Used the compatible Inspector release for the installed Node 24.18.0.
+
+On goal continuation, added operator-only client activity and access revocation commands to the disposable proof. Both use the exact CIMD client and single resource audience. The activity command returns counts only, including refresh-token rotations. Scoped revocation leaves the refresh grant and other clients’ access available. The disposable PostgreSQL exercise passed with evidence of token rotation, HTTP 401 for revoked access, and a successful invocation by another client on the same resource. Documented how to use those checks with a signed-in ChatGPT connection.
+
+Added `pnpm auth:proof start` to combine configuration, Prisma generation and migrations, first-admin prompting, and server startup. The launcher validates settings before persisting generated configuration and builds the default origin from the configured port. Verified the command from an absent proof environment file and an empty disposable PostgreSQL database. The interactive prompt hid password entry, startup printed the sign-in and MCP URLs on a custom port, an actual password login issued a session cookie, discovery advertised that exact port, and anonymous MCP access returned HTTP 401. Windows ended the first disposable database with its test terminal, so the first follow-up setup attempt did not reach the database. Lint, proof TypeScript checks, formatting, and diff checks passed.
+
+The user requested external-browser steps to avoid signing in through the in-app browser. Ended that browser handoff and provisioned a new temporary HTTPS endpoint with a disposable synthetic account. The synthetic login is in an ignored local file. The ChatGPT connection and its tool invocation remain pending.
+
+On the next continuation, verified that the tunnel and local proof server processes were still present. The tunnel log showed repeated `Unauthorized: Tunnel not found` responses. Queried only aggregate counts in the isolated database before stopping it. The database had zero discovered clients, browser sessions, access tokens, and refresh rotations. Stopped the expired tunnel and its dedicated proof server and database. A new live test needs a fresh HTTPS origin and a ready signed-in ChatGPT workspace.
+
+Rechecked the worktree and the prior proof process handles. The temporary service remained stopped and no new live ChatGPT acceptance evidence was available. The required test still needs a signed-in workspace ready to add a fresh HTTPS endpoint. The production provider change remains gated on live acceptance and separate approval.
+
+The user said “Continue.” Started a fresh disposable PostgreSQL database and proof listener behind a new temporary HTTPS tunnel. Applied the isolated migration and created a synthetic administrator. The HTTPS preflight returned sign-in HTTP 200, exact protected resource and CIMD discovery, and anonymous MCP HTTP 401. Shared the endpoint and local synthetic-login file for use in the user's regular browser. Over 45 seconds of database monitoring, no discovered clients, sign-in sessions, access tokens, or refresh rotations were observed. The test endpoint was available at the end of the check.
+
+On December 7, the user reported that Orchid ran `staging_add` with left 4 and right 2 and returned `{"sum":6}`. They asked to proceed and preserve the login page. The isolated proof showed one ChatGPT client, one session, four issued access tokens, and three refresh rotations. Revoked the four current access tokens for the exact ChatGPT client and proof resource. Their active count fell to zero. After revocation the live database recorded a fifth access token and fourth refresh rotation. The server did not record a rejected bearer during the observed retry, so the live evidence shows refresh with a replacement token and the isolated SDK exercise remains the direct rejection check. The login and consent markup were left intact.
+
+Prepared the additive `UserIdentity` migration and updated dashboard and MCP lookups to resolve verified provider identities to Orchera user UUIDs. The migration backfills existing users and records identities inserted by legacy writers. There was no staging or production deployment. The first isolated migration test attempted to seed legacy state with the new repository query and failed because the new table did not yet exist. Corrected the fixture to use the pre-migration insert. Five targeted PostgreSQL integration tests passed, including preserving the original owner, a linked identity resolving to the same UUID, and an unlinked identity being denied.
+
+Workspace lint and type checks, Prisma schema validation, the backend build, all 61 non-integration tests, evidence validation, and diff checks passed.
+
+The user asked for a step-by-step guide to their next action. Clarified that their immediate step is to send the result of the retry in Orchid if they have not done so, and that the later staging rehearsal uses an explicit account-linking flow followed by permission and tool checks. The rehearsal environment and instructions will be supplied when that flow is ready.
+
+The user then confirmed that the Orchid retry ran `staging_add` with left 4 and right 2, returned `{"sum":6}`, and showed no errors. Paired with the independently observed replacement token and refresh rotation, this verifies ChatGPT recovered after scoped test access revocation. Added a read-only grant reconciliation command for a migrated database copy. It reuses the legacy MCP configuration parsers, resolves grants using verified issuer and subject pairs, validates membership and project-scoped capabilities, and reports unresolved grants without printing provider subjects or connection settings.
+
+The disposable PostgreSQL tests passed the identity backfill and grant audit. The CLI mapped one execution grant and one management grant. The audit rejected a wrong issuer, missing project membership, a capability from another project, and an archived capability. Lint, workspace type checks, the backend build, and 61 non-integration tests passed. The actual staging grant inventory and account-linking rehearsal remain pending.
+
+The user requested a step-by-step guide after confirming the Orchid retry. The handoff starts once the staging rehearsal URL is available. It covers signing in, linking the existing Orchera account, checking the expected projects and permissions, and invoking one staging MCP tool from the same ChatGPT account. The completed Orchid test does not need to be repeated for this handoff.
+
+The user asked for the staging link. The worktree and deployment notes show the local identity migration and grant audit, with the staging account-linking environment still pending. There is no verified rehearsal URL to share.
+
+The user then explicitly requested preparation of the link. GCP confirmed the staging VM and the Studio, control, execution, and PostgreSQL services were active, although public Studio DNS returned NXDOMAIN. Queried the agreed staging test project read-only over IAP and verified one owner and an active `staging_add` deployment. Copied only the project name, project UUID, and owner UUID into a local staging projection. An initial stdin-based psql attempt was rejected and the read-only query was retried through a bounded remote argument. No staging records or service settings were changed.
+
+Added one-hour single-use account linking to the isolated Better Auth proof. The invitation is bound to the operator-selected existing owner UUID, and the browser uses a disposable account. The database claims the hashed invitation and binds the new credential account in one transaction. Verified on disposable PostgreSQL that a foreign origin was rejected, exactly one concurrent redemption succeeded, and the linked user signed in and saw the assigned project. Ran the rest of the existing OAuth, cross-project, refresh, and revocation proof in the same run. Published the rehearsal route on the existing temporary proof tunnel and verified the public account-linking and sign-in pages, exact staging project metadata with the proof issuer, and anonymous MCP HTTP 401. The invitation is stored in an ignored local file and was left unconsumed. This rehearsal covers the selected owner's identity and project visibility with the isolated MCP test tool. Full Studio authoring and production grant import remain separate.
+
+The user reported PASS for `newOrchera.staging_add` with left 4 and right 2 and exact tool output `{"sum":6}`. The rehearsal database independently confirmed that the new account was mapped to the original staging owner UUID, had the test project membership and tool permission, and had a sign-in session and five ChatGPT access tokens scoped to that project. On the current staging VM, a read-only check found one owner with the active `staging_add` tool, one configured project execution grant, and one exact issuer, subject, and capability match. Only aggregate counts were returned. No staging changes were applied.
+
+The user asked to proceed. Added an opt-in test rehearsal using the real Studio authoring and MCP execution routes, Better Auth sessions, authenticated introspection, and a UUID-scoped fixture grant. The authoring database was a separate disposable PostgreSQL database with the nine workspace migrations applied. The first exercise reached deployment activation and stopped because the fixture expected HTTP 201. Corrected it to assert the actual HTTP 200 and activation status. The existing sign-in and consent markup was preserved.
+
+The Studio exercise linked a synthetic owner, checked the signed-out API and a foreign-origin write, and created, saved, approved, and published a graph via the authoring API. Next.js on loopback rendered the signed-out Studio page, that owner’s project list, and the published capability on the project page. The MCP SDK independently listed and invoked the compiled graph in both transport modes with left 4 and right 2 and returned `{"sum":6}`. A fresh token issued by refresh also executed successfully. The execution route returned HTTP 401 for a revoked bearer, a dashboard-only session, a refresh token used as a bearer, and a token issued for another project. It returned HTTP 403 when membership or the capability grant was removed, and HTTP 503 during an injected introspection outage.
+
+Ran `node backend/proofs/auth/exercise.ts` with `AUTH_STUDIO_REHEARSAL_DATABASE_URL` and repeated the exercise with `AUTH_STUDIO_REHEARSAL_FRONTEND` targeting the existing Next.js dev server. Both passed. In the run without Next.js, the existing synthetic benchmark at concurrency 10 used 300 calls per sample. Introspection P50/P95/P99 was 64.797/102.294/127.304 ms, P50 invocation latency was 23.869 ms with fixed verification data and 94.593 ms with real introspection, queries increased from 3 to 12 per call, and throughput fell from 280 to 98 calls per second. The synthetic outage batch took 2.743 ms. These benchmark figures exclude compiled graph execution, Next.js, and WAN latency.
+
+Workspace lint and type checks, standalone proof type checking, the backend build, and all 61 unit tests passed. The first targeted PostgreSQL regression run exceeded the default five-second timeout in the grant-audit subprocess. The rerun of the PostgreSQL-only authoring suite with `--testTimeout 20000` passed all ten tests. The Redis-backed test was excluded from this run.
+
+On goal continuation, connected the isolated Studio project-creation route to OAuth resource provisioning. The project and membership are committed before the provider write. If that write fails, discovery can retry from the committed project row. Provider resource, allowed scopes, and introspection registration are transactional. Execution checks the current project and enabled provider state and cannot provision resources. Discovery preserves deliberately disabled resources. The proof reserves no synthetic capability or membership grant for newly created Studio projects.
+
+Ran `node backend/proofs/auth/exercise.ts` twice with the disposable Studio database. The exercise confirmed immediate provisioning through the project creation route, protected-resource discovery at the canonical URL, and a successful graph invocation from the same CIMD client with no additional registration or service restart. An unavailable introspection registration caused the provisioning transaction to roll back. The project remained visible, discovery failed with HTTP 503, and two concurrent discovery requests returned the same resource after recovery. Unknown projects returned HTTP 404. A disabled project returned HTTP 404 on discovery and HTTP 403 on invocation. All 61 unit tests, workspace lint and type checking, standalone proof type checking, formatting for touched implementation files, and the diff check passed. Stopped the disposable database after the runs. Existing deployments and the goal’s cutover approval gate were preserved.
+
+On the next continuation, added the additive `20261207000200_mcp_grants` migration and durable execution and management grants keyed by Orchera user and project IDs. Execution grants also reference a capability in that same project. Membership deletion clears both grant types. The existing read-only audit gained explicit `--apply` support for the disposable loopback Studio database. It validates the whole batch in one serializable transaction and inserts no rows when an exception is present. It reports counts and sanitized reconciliation exceptions. No deployment switched its grant source.
+
+The existing execution route in the isolated rehearsal now reads its grants from PostgreSQL. The Better Auth client invoked the graph before and after rebuilding the Fastify instance. Removing the execution grant returned HTTP 403 for the same bearer. Removing and recreating membership left the former grant absent until it was imported again. The exercised CLI inserted the missing management grant on the first run and zero rows on the second. The PostgreSQL tests also verified wrong-tenant access, archived capability rejection, membership cascade, and atomic rejection of a mixed valid and invalid import batch. The management grant store is verified via import and database tests. The management MCP route still uses its existing grant configuration.
+
+Prisma schema validation and migration deploy succeeded on the disposable authoring database. The first standalone run found a TypeScript constructor parameter property incompatible with Node 24 strip-only execution. Replaced it with a field assignment and reran `node backend/proofs/auth/exercise.ts` successfully. Standalone type checking then identified an ambiguous subprocess overload, which was corrected by selecting UTF-8 text output and typing it explicitly. Workspace checks, all 61 unit tests, and all ten PostgreSQL-only authoring integration tests passed. The Redis-dependent case was excluded. Stopped the disposable database after verification.
+
+On goal continuation, wired the real Management MCP route into the isolated Better Auth Studio rehearsal. It uses a separate UUID-based audience and requires `mcp:manage:drafts`. It checks current project membership, resource state, and the stored Orchera UUID grant. Provisioning creates the execution and management audience and their introspection links in one transaction. Discovery can fill in a missing management resource for an existing enabled project. Project resource disablement disables the companion audience as well. The existing deployment path continues to use its configured provider and grants.
+
+The disposable PostgreSQL exercise passed synthetic CIMD discovery, consent, exchange, and an authenticated `test_tool` invocation on the saved graph. This client’s metadata explicitly requested Management MCP scope. The tool list exposed draft operations, and a refreshed bearer validated the exact saved revision. The route rejected the revoked management token, a same-audience token without the required scope, a dashboard cookie alone, and tokens presented to the wrong audience in either direction. Removing the management grant returned HTTP 403 for the existing bearer while published execution still returned `{"sum":6}`. Removing project membership also denied Management MCP. Disabled projects returned HTTP 404 on management resource discovery. The original Auth0-style management regression passed. Initial standalone type checking required explicit assertions against the SDK’s untyped structured content. The corrected full exercise, lint, workspace and standalone type checks, 61 unit tests, backend build, and touched-file formatting passed. Stopped the disposable PostgreSQL process after the exercise. Hosted client acceptance for this route remains pending.
+
+On goal continuation, added `20261207000300_project_mcp_enabled` and an owner-only project setting for MCP access. The Studio page reads the setting and uses the protected authoring API to update it. The saved project setting is authoritative during a provider outage. Reconciliation holds the project row lock while it applies the latest setting to both OAuth resources. This serializes synchronization for a project and allows discovery to repair an interrupted update. An owner can pause access while preserving authoring and can re-enable still-valid grants and credentials. Permanent revocation remains a separate operation.
+
+Prisma validation and migration deploy passed against the disposable Studio database. The PostgreSQL integration tests confirmed owner-only writes, editor visibility, cross-project isolation, foreign-origin rejection, and authoring while disabled. The full Better Auth exercise committed a pause during an interrupted provider update. After restoring the provider, both routes denied their active bearers with HTTP 403 while provider state still showed enabled. Discovery repaired both provider resources and returned HTTP 404. Re-enabling restored tool invocation. The Next.js smoke test rendered both the enable and disable controls on the authenticated project page. The control was verified through server-rendered pages and direct authoring API requests. Lint, workspace and proof types, backend build, 61 unit tests, ten PostgreSQL-only integration tests, formatting, and diff checks passed. Stopped the disposable servers after verification. Existing deployments stayed on their original provider path.
+
+On goal continuation, added `pnpm auth:proof start --studio` and the matching setup mode. The existing root command prepares both disposable schemas and builds the existing frontend. The combined listener serves sign-in and sign-out, Studio, authoring, OAuth metadata, and both MCP routes on one canonical origin. The launcher keeps Next.js on loopback. Bootstrap links the verified proof administrator to the same Orchera UUID in the authoring database and rejects a conflicting existing mapping. Explicit loopback database URLs and a private alternate environment file support repeatable trials. The managed Docker setup branch was not run on this Windows host.
+
+The first root test deliberately varied the listening port and initially relied on an implicit issuer. Setup refused the mismatch. Reran with the original canonical issuer supplied explicitly. The loopback smoke revealed that Node Fetch did not forward the overridden Host, so the rehearsal’s server-rendered authoring requests now use Node HTTP with the configured Host. The production-built Studio passed authenticated project creation, page and static asset checks, both canonical MCP discovery URLs, and sign-out using one origin and a distinct gateway port.
+
+Prepared a fresh synthetic database and public HTTPS tunnel. Over that single origin, a synthetic administrator signed in with a Secure session cookie, created a project, published the arithmetic graph, and saw it in Studio. A locally registered synthetic public client completed consent and PKCE S256 exchange over HTTPS, listed the published tool, invoked `staging_add(4, 2)` with result `{"sum":6}`, refreshed, invoked again, and received HTTP 401 when the rotated bearer was revoked. This smoke test used a fixture registration and did not establish live CIMD acceptance of the combined deployment. Management metadata used the distinct canonical audience.
+
+HTTPS sign-out returned HTTP 503. Direct Fastify injection with the HTTPS configuration returned HTTP 200 for the same sign-out handler. Automatic approval review rejected a further Cloudflare diagnostic involving a synthetic session cookie because that third-party transfer lacked explicit authorization. No workaround was attempted. Stopped the public tunnel, the combined listener, and both disposable PostgreSQL clusters. Staging and production were untouched. Local lint, workspace and proof type checks, the Studio production build, all 61 unit tests, and diff checks passed.
+
+On December 8 goal continuation, added `20261207000400_capability_profiles`, the project-scoped profile repository, owner controls in Studio, and profile resource registration in the shared execution handler. Owners can create, rename, curate, and pause profiles. Editors can view project profiles. Both tool discovery and invocation intersect the profile selection with current tenant membership and project capability grants. The UUID determines the URL. Profile enablement and the parent project setting govern live access. Initial scope is static selection within one project.
+
+Prisma schema validation and the profile migration succeeded on disposable PostgreSQL. The proof exercised a failed provider write during profile creation, then recovered through discovery. The existing CIMD client completed authorization for the profile, and a published graph returned `{"sum":6}`. Project and profile bearers were rejected across audiences. The route rejected a selected tool without a grant and a granted tool outside the selection. It also rejected a capability from a different project during authoring, preserved the URL on rename, and denied the existing bearer during profile and parent pauses. The same profile became usable again after the appropriate setting was restored. The loopback Next.js smoke rendered profile controls, a saved profile, and its canonical path. The PostgreSQL tenant regression confirmed owner-only creation and editor visibility. Workspace lint and types, standalone proof types, backend build, 61 unit tests, ten PostgreSQL-only integration tests, and formatting passed. No public tunnel or existing provider was changed.
+
+On the next continuation, added the owner-only MCP permissions panel and API so a new project can issue its first execution and draft-management permissions in Studio. The writes lock and validate the actor’s ownership and target’s membership together and keep execution restricted to a capability in that project. The panel shows both copyable MCP endpoints. Existing legacy deployments keep their configured grant source.
+
+The disposable exercise created a project and published a graph with empty grants. Both MCP endpoints denied the initial bearer. The test granted and revoked both permissions through the normal authenticated Studio API, verified immediate denial after removal with the same bearers, and confirmed idempotent grants and wrong-project capability rejection. The graph still returned `{"sum":6}` after granting access, and the separate Management endpoint listed draft tools after its grant. Next.js rendered the permission panel. The PostgreSQL regression rejected grant writes from editors and outsiders and rejected a nonmember target. Workspace lint, type checks, standalone proof types, 61 unit tests, backend build, formatting, and diff checks passed. The test used a local isolated database and synthetic CIMD client, with no live provider change or external session transfer.
+
+On the next continuation, reproduced a sign-out HTTP 503 using a local TLS reverse proxy and a synthetic Secure session. A bodyless request without a content type passed. Empty JSON and binary content-type requests, including empty chunked JSON, hit Fastify's body parser before reaching the origin check. The safe server log recorded `FST_ERR_CTP_EMPTY_JSON_BODY` and `FST_ERR_CTP_INVALID_MEDIA_TYPE`. Scoped the bounded parser to the Studio logout route and moved its canonical-origin check ahead of body parsing. Other proof routes retain their parsers.
+
+Applied both migration sets to disposable PostgreSQL and generated a two-day loopback certificate with `openssl req -x509` and a loopback IP SAN. With certificate verification enabled, the post-fix run passed all four request forms. A foreign origin returned HTTP 403 and left the session valid. Valid sign-out returned HTTP 200 and expired the Secure cookie. Presenting the original cookie to the protected project API returned HTTP 401. The check used a TLS gateway wholly on loopback. This reproduces a concrete 503 cause and verifies the fix for that cause. The earlier third-party gateway failure was not rechecked or attributed conclusively. No session material was sent externally.
+
+On the next continuation, consolidated new combined rehearsals onto a single application PostgreSQL database. With one Studio database URL, `pnpm auth:proof setup --studio` derived the fixed `orchera_auth` schema for Better Auth and retained `public` for Studio. The adapter and invitation lock use the configured schema. Existing two-database settings continue to target their original proof schema. The test rejected an alternate schema and a mismatched database target.
+
+Ran the root setup with only the Studio database connection set. It installed both migration sets into one fresh loopback database and halted at operator-only bootstrap in a non-interactive terminal. The synthetic fixture then completed `node backend/proofs/auth/exercise.ts`, including account linking, CIMD authorization, graph invocation, refresh, Studio grant revocation, profile isolation, and sign-out. Repeated setup preserved the environment file byte for byte and built Studio. The root `serve` smoke verified one application database with 12 Studio and one auth migration records in their separate schemas, a signed-in project page, canonical MCP discovery, and session revocation. The older two-database exercise also passed. Lint, workspace and proof type checks, 61 unit tests, frontend build, and formatting passed. Native loopback PostgreSQL was used for the runtime tests. The Docker launch branch was not exercised on this Windows host. Existing staging and production services were untouched.
+
+On the next continuation, added `pnpm auth:proof staging-link` for the combined rehearsal. It imports the approved test-project projection without changing a preexisting matching owner or project. The one-hour owner invitation is bound to the selected project. Redemption checks current ownership and creates the provider account and both canonical mappings in the same transaction. The public form remains unchanged.
+
+Ran the single-database PostgreSQL auth exercise twice. The synthetic projection passed repeated operator issuance, rejection from the standalone route and foreign origins, rejection after demotion to editor, and exactly one redemption in two concurrent requests. The Better Auth subject mapped to the original project owner UUID, and that linked owner published and invoked the arithmetic graph using the fixture CIMD client. Reused the previously approved sanitized staging projection in a separate loopback smoke through the actual root launcher. A disposable account linked to the copied owner UUID and saw the copied project, published the arithmetic fixture, granted access to the exact capability, loaded Studio, and discovered the exact project resource. This second check used the real staging projection with a synthetic account and graph. It did not contact staging or a public tunnel. Stopped all disposable listeners and databases used in the checks. Workspace lint and types, proof types, backend build, 61 unit tests, formatting, and diff checks passed.
+
+On the next continuation, added `AUTH_PROOF_BENCHMARK_PUBLISHED=1` to the disposable Studio exercise. Each sample measured 300 calls at concurrency 10 after 20 warmups. It validates real token introspection independently, executes the already-loaded published graph, and compares complete Fastify invocations with real introspection and fixed test claims. Each invocation checked the sum. The fixed claims exist only inside the benchmark.
+
+Consolidated the project resource checks into one shared-schema SQL query. Project, domain resource, and OAuth resource state are read in one snapshot. The split-database proof retains its previous reads. Full authenticated execution dropped from 15 PostgreSQL queries per call to 13. In the post-change run, introspection used nine queries and measured P50/P95/P99 of 62.396/93.893/108.939 ms at 141 verifications per second. The loaded graph measured 0.333/0.539/0.613 ms. The complete route measured 20.306/29.794/33.841 ms with fixed claims and 96.354/121.330/129.714 ms with real introspection. Measured throughput was 397 versus 97 calls per second. Ten concurrent requests failed closed with HTTP 503 in 3.894 ms during an injected outage. The earlier authenticated median was 152.808 ms, with standalone introspection also running slower in that sample. Host load varied, so the before and after figures support the query count improvement without isolating its effect on latency. Documented the revocation and availability trade-offs of JWT and caching alternatives. Runtime token verification remains uncached.
+
+The complete shared-database exercise passed before and after the change. The split-database exercise, workspace lint and types, standalone proof types, backend build, 61 unit tests, formatting, and diff checks passed. Stopped the disposable PostgreSQL instances. The change did not touch the staging or production provider path.
+
+On the next continuation, added `pnpm auth:proof staging-link ... --publish-fixture` for the isolated combined rehearsal. The option prepares the fixed `staging_add` graph and the selected owner's execution grant before generating the invitation. It uses the existing save, approve, publish, and authorization logic within one PostgreSQL transaction. The authenticated rehearsal administrator's UUID is recorded for the approval and activation. Its temporary membership never commits. An exact existing fixture is left in place. The command rejects an existing changed fixture or a revoked grant.
+
+The disposable single-database exercise called the root staging-link command twice. One approval and the administrator activation were recorded, and the projected owner remained the only project member. The linked account completed the CIMD OAuth flow and invoked the prepublished graph with `left=4` and `right=2`, returning `{"sum":6}` without authoring or provisioning a grant after sign-in. The owner revoked the grant, the same bearer was denied, and the command refused to restore the grant. Revalidated normal authoring and approval in ten PostgreSQL integration tests. Lint, workspace and proof types, 61 unit tests, backend build, formatting, and diff checks passed. No external tunnel was started and no staging or production services were changed.
+
+On the next continuation, the user asked whether everything was done and whether any action was needed. Rechecked the historical Auth0 staging HTTP 403 independently of Better Auth. Read-only service status and aggregate journal inspection over GCP IAP confirmed that `orchera-execution.service` was active. The retained journal since December 2 contained nine JSON entries and no recognized project POST or structured authorization denial. Sensitive-route access logging is disabled, so the counts cannot establish request volume. `Resolve-DnsName` against the public resolver reported NXDOMAIN for `mcps.orchera.xyz`. `curl --resolve` against the documented staging address kept hostname and certificate validation active. The protected-resource metadata returned HTTP 200 with the expected resource and scope. An anonymous JSON `tools/list` returned HTTP 401. Sending the same request with `application/octet-stream` returned HTTP 415. No credentials were used and staging was unchanged. The check cannot establish the historical 403 cause.
+
+The shared Fastify application now emits a sanitized `MCP transport rejected` event on MCP HTTP 415. The regression covers that event without an OAuth challenge, the insufficient-scope HTTP 403 challenge, and the bodyless grant HTTP 403. `npm run lint`, `pnpm typecheck`, `pnpm test` (61 tests), and `pnpm --filter @orchera/backend build` passed. The user-reported `newOrchera.staging_add` success remains recorded as a live invocation of the earlier isolated fixture. The combined setup still needs its public HTTPS client checks.
+
+On goal continuation, added optional `AUTH_PROOF_INSPECTOR_OAUTH_CLI` coverage to the disposable combined Studio exercise. Ran the installed MCP Inspector 2.13.0 CLI against the combined execution route on loopback HTTP with PostgreSQL 17.12. The CLI began without an injected bearer or saved credentials. It discovered OAuth metadata and requested authorization with its CIMD ID, exact project resource, PKCE S256, and the exact loopback redirect `http://127.0.0.1:6276/oauth/callback`. The fixture supplied CIMD metadata and performed browser-equivalent login and consent for the synthetic owner. The unmodified Inspector CLI received the callback and exchanged the code, listed the published `staging_add`, and a second Inspector command called `staging_add(4, 2)` using its own saved authorization. The result was `{"sum":6}`. The rehearsal kept DCR disabled and removed the isolated Inspector storage. The database was stopped after both runs. No public HTTPS transport or Inspector web UI was exercised, and no staging or production service changed.
+
+The full `node backend/proofs/auth/exercise.ts` shared-database run passed twice, including the rerun with the Inspector child environment restricted to OS paths and its own test configuration. `npm run lint`, workspace and standalone proof TypeScript checks, 61 unit tests, the backend build, evidence structure, formatting of the touched code and guides, and diff checks passed. The initial standalone compiler call in the sandbox reported SDK-dependent implicit type errors. The same command passed with normal workspace package resolution. Updated the compatibility matrix and tracker with the observed client result.
+
+On goal continuation, audited the default clone-and-start path. The Compose entry point only created its selected database when initializing an empty volume, and its readiness probe could use the temporary server’s Unix socket. Changed the health probe to TCP on the maintenance database. The launcher now validates the managed URLs against the fixed proof service and creates missing proof databases under a PostgreSQL advisory lock before migrations. A fresh combined setup selects only `orchera_studio_rehearsal`, with Better Auth scoped to `orchera_auth`. An existing standalone or split-layout rehearsal keeps its database and stored credentials. The self-hosting guide now leads with the combined command.
+
+On native disposable PostgreSQL 17.12 with SCRAM authentication, verified that two concurrent preparations created exactly one application database, an existing managed server could then provision the standalone database, both modes could be prepared again, existing data survived, and a conflicting managed port was rejected. Stopped the test database. Neither Windows nor the installed Ubuntu WSL distribution had Docker or Podman available. Two isolated `node scripts/auth-proof.mjs setup --studio` attempts reached the new missing-Compose error, selected the shared schema, and left the saved environment byte-identical. The actual container launch remains unverified. Workspace lint and types, proof TypeScript checks, 61 unit tests, the backend build, formatting, evidence validation, and diff checks passed. No staging or production configuration changed.
+
+On goal continuation, added owner-issued editor invitations to the shared-database Studio rehearsal. Studio returns a one-hour single-use link for private sharing. The existing account form redeems it. Redemption verifies current project ownership and commits the password account, canonical UUID, issuer/subject mappings, and editor membership in one transaction. It leaves existing accounts unchanged when an email collides. The owner’s project permission panel displays the local member’s sign-in email for identification. MCP authorization and all grants still use the canonical UUID. Studio controls for adding an existing account by UUID remain pending.
+
+The first authentication exercise stopped before the new checks when the second staging fixture child exited while the Studio build was also running. A sequential rerun passed the full `node backend/proofs/auth/exercise.ts` exercise against disposable PostgreSQL, including the older staging fixture, MCP Inspector OAuth, and the new invitation workflow. It rejected unauthenticated and cross-origin issuance, a cross-project invitation, non-owner issuance, replay and concurrent competing invitations for one normalized email. It also rejected redemption after the owner was demoted. The invited editor signed in, saw only the invited project, and got HTTP 403 on execution until the owner granted the capability. The same bearer then returned `{"sum":6}` and immediately received HTTP 403 after grant removal. Workspace lint and type checks, standalone proof TypeScript, all 61 unit tests, and the backend and Studio builds passed. The frontend build covered the changed invitation form. Signed-in browser rendering of the new form, public HTTPS, and any provider switch were outside these checks.
+
+On goal continuation, exposed the signed-in internal UUID on the rehearsal Studio projects page and let project owners add an existing local account or remove editor membership from the permission panel. Adding by UUID checks the same installation’s verified issuer mapping and is idempotent. Removing only applies to editors and relies on the existing PostgreSQL grant foreign keys. The production Auth0 authoring route does not enable these proof controls.
+
+The disposable loopback test used the same signed-in account in two projects. It rejected cross-origin and non-owner assignment, assignment of an identity mapped only to the other issuer, and removal of an owner or removal by an editor. The user independently completed OAuth for execution and draft management. When the owner removed their first project membership, both existing tokens received HTTP 403 and Studio denied that project. The other project remained visible. Re-adding the member succeeded without restoring grants. The first management success assertion used an incomplete test request and returned HTTP 406. The corrected check used the MCP SDK and listed draft tools before removal. The production-built Next.js server rendered the signed-in UUID, both editor controls, and a signed-out view without the user ID. Workspace and proof types, lint, all 61 unit tests, backend and Studio builds, formatting, and diff checks passed. No staging or production provider was changed.
+
+The first integration attempt passed 11 tests and stopped on the two Redis cases because `REDIS_URL` was unset. The first disposable Redis launch supplied an option unsupported by the installed Windows Redis 3.0.504. Reran `pnpm test:integration` against disposable loopback PostgreSQL and a PID-verified loopback Redis instance using compatible settings. All 13 integration tests passed. Both disposable processes were stopped. The Windows drive initially had zero free bytes and prevented sandbox launches. Removed only the regenerable Next.js cache within the workspace to resume verification.
+
+On goal continuation, independently verified the installed Codex CLI 0.162.1 against the combined published-graph endpoint. Checked the current official Codex OAuth and app-server documentation, the public stable Codex CIMD document, and the RPC bindings generated by the installed CLI. Added `AUTH_PROOF_CODEX_BINARY` as an opt-in to `node backend/proofs/auth/exercise.ts`. The proof uses a snapshot of relevant public CIMD fields. The real CLI began with empty isolated OAuth storage, selected CIMD automatically with DCR disabled, requested the exact project resource and PKCE S256, and exchanged the code following synthetic browser-equivalent login and consent. The callback used the CLI’s ephemeral loopback port and exact `/callback` path, with checked state and issuer. The CLI app-server listed the published tool and invoked `staging_add(4, 2)` with structured result `{"sum":6}`. The check did not use OpenAI sign-in or a model call and did not send session material outside loopback. Temporary credentials were removed and disposable PostgreSQL stopped.
+
+The full shared-database proof, standalone strict TypeScript, workspace lint, all 61 unit tests, evidence validation, formatting, and diff checks passed. Updated the compatibility matrix and tracker. Combined public HTTPS client checks and provider cutover remain pending.
+
+On goal continuation, audited authentication request limits before the public HTTPS rehearsal. The previous configuration enabled Better Auth throttling only for non-loopback hostnames and did not establish a trusted source address at the Fastify boundary. Enabled the provider’s request limiter in `local` and `oauth` modes. Fastify overwrites the private header from its socket peer and leaves proxy trust disabled. The guide records that reverse-proxy requests share a bucket and that in-memory limits reset on restart. The loopback-only exercise mode retains its fixture behavior. No second storage service or authorization path was added.
+
+The disposable exercise tested valid sign-ins with Fastify-injected peer addresses. Better Auth accepted three requests from one peer, returned HTTP 429 with a retry hint on the next request, and accepted a sign-in from a distinct peer. Candidate forwarding headers did not alter the selected bucket. Parallel checks initially hit a Windows allocation failure after the throttle assertion passed. Removed the stopped agent-created managed-startup scratch cluster and reran sequentially. The full PostgreSQL proof, including Codex’s authenticated graph invocation, passed and shut down its database. `npm run lint`, sequential workspace type checks, standalone proof TypeScript, 61 unit tests, formatting, evidence validation, and diff checks passed. No public endpoint or provider change was made.
+
+On goal continuation, added a repeatable loopback HTTPS option to the combined proof using `AUTH_PROOF_LOOPBACK_TLS_CERT` and `AUTH_PROOF_LOOPBACK_TLS_KEY`. Generated a throwaway `127.0.0.1` IP SAN certificate with OpenSSL, trusted it via `NODE_EXTRA_CA_CERTS`, and ran `node backend/proofs/auth/exercise.ts` against a fresh SCRAM-authenticated PostgreSQL 17.12 rehearsal database. Applied the Studio and Better Auth migrations with their registered Prisma configs. The local TLS gateway preserved the canonical Host and streamed requests to the regular Fastify routes. The SDK discovered the OAuth metadata, completed Secure login, consent, and the PKCE S256 exchange with synthetic CIMD metadata, and invoked the published `staging_add(4, 2)` before and after refresh, receiving `{"sum":6}` both times. The test rejected the execution bearer on management, rejected the revoked bearer at execution, and rejected reuse of the expired Secure Studio session after sign-out. The rest of the shared-database proof passed in the same run.
+
+Initial test runs encountered a Windows loopback port reservation, a missing bundled `createdb` executable, and a full volume. Reused the known disposable port, created the database with the repository’s PostgreSQL client, and cleared only stopped agent-created test directories. A subsequent Windows child-process abort at the legacy grant audit passed when the full exercise was rerun with a 256 MB Node heap cap. Stopped the database and deleted the disposable certificate, key, and database directory. This SDK test used no external OAuth endpoint or real account and does not establish public HTTPS client acceptance.
+
+Workspace lint, sequential workspace type checks, standalone proof TypeScript, all 61 unit tests, the backend build, formatting, evidence validation, and diff checks passed.
+
+On goal continuation, added the credential-free `node scripts/check-mcp-oauth.mjs --self-hosted <public-origin> <project-uuid>` check for the combined rehearsal. It verifies canonical execution and management resources, separate scopes, anonymous HTTP 401 challenges with matching resource metadata, the single OAuth issuer, canonical endpoints, PKCE S256, CIMD public-client authentication with DCR absent, and the no-store sign-in page. The first TLS run reached the OAuth metadata and found that the provider rejects `getOpenIdConfig` when `openid` is absent. Removed the failed proof-only OpenID route and kept legacy OpenID discovery in the original command mode. The combined check now follows the configured OAuth-only discovery contract.
+
+Verified the self-hosted command through the certificate-verified loopback gateway with both Prisma migration histories. An unknown project returned HTTP 404, and HTTP origins and malformed project IDs failed input validation before discovery. Running the unchanged legacy argument form against the proof failed at the expected missing OpenID document. That legacy form passed against a separate synthetic HTTPS fixture with both OAuth and OpenID Connect metadata, including its malformed-token rejection. The rest of the TLS proof passed. The disposable databases and certificate and key were removed. No public URL was contacted and no staging or production provider was changed.
+
+On December 12, rechecked the known legacy staging hostname with `Resolve-DnsName` against the public resolver. `mcps.orchera.xyz` still returned NXDOMAIN. This does not identify the cause of the historical authenticated 403. Added a release checklist to the self-hosting guide that records the local evidence by gate and the exact steps still needed on an approved public HTTPS destination. No new public destination has been approved. The provider cutover remains gated on external client acceptance and separate approval.
+
+The earlier validation process handle was unavailable after the workspace resumed. Repeated workspace lint, sequential workspace type checks, standalone proof TypeScript, all 61 unit tests, and the backend build. All passed, as did evidence validation, formatting of touched files, and diff checks.
+
+On goal continuation, rechecked the official OpenAI authentication guide and public stable ChatGPT CIMD document. The document still specifies the exact ChatGPT connector callback, both `none` and `private_key_jwt` in the plural method list, and the signed method as the legacy preference. Replaced the synthetic client metadata used by the certificate-verified loopback HTTPS exercise with a snapshot of the relevant public fields. The first public-client code exchange returned HTTP 400. Inspecting the installed CIMD 1.7.29 implementation confirmed that it consumes the legacy singular method and ignores the plural methods in this path.
+
+Kept the pinned provider and added a narrowly scoped adapter for the stable ChatGPT CIMD URL. It delegates transport to the existing fetcher, bounds document size, limits method selection to a public option explicitly offered by the document, and leaves the pinned validation in place. The issuer advertises public and internal confidential-client methods. A signed-only plural declaration is rejected for that stable URL. On a fresh disposable PostgreSQL 17.12 cluster, both Prisma migrations succeeded and the loopback HTTPS exercise rejected the modified callback, exchanged the code at the exact callback with no client assertion, and invoked the published graph with result `{"sum":6}` before and after refresh. Revocation, cross-audience rejection, and Secure session sign-out passed, along with the rest of the combined exercise. The test did not follow the callback to ChatGPT or send session material off loopback. No provider cutover occurred.
+
+Workspace lint and sequential type checks, the standalone strict proof type check, all 61 unit tests, the backend build, formatting, evidence validation, and diff checks passed. Stopped and removed the disposable test clusters and TLS files.
+
+On goal continuation, verified the difference between OAuth access-token revocation and live tool permission removal. The operator’s `revoke-access` command targets issued access tokens for one client and audience and leaves refresh credentials available. Extended the certificate-verified combined HTTPS exercise to prove the intended behavior with the stable ChatGPT metadata snapshot. The OAuth revocation endpoint invalidated the old bearer with HTTP 401. A replacement issued from the existing refresh credential still invoked `staging_add(4, 2)` and returned `{"sum":6}` while the Studio grant was active. After the owner cleared the execution grant through the regular Studio API, that bearer and another freshly issued bearer both received HTTP 403. The originally revoked bearer continued receiving HTTP 401. The exercise restored the synthetic grant before the remaining checks and passed the full combined proof. Updated the public acceptance steps to record token revocation and live denial separately. No live ChatGPT connection or provider change occurred.
+
+Workspace lint and types, standalone proof types, 61 unit tests, the backend build, formatting, evidence validation, and diff checks passed. Stopped and removed the disposable PostgreSQL cluster and TLS files.
+
+On goal continuation, verified the official Better Auth 1.7.30 maintenance release and the public npm manifest versions and peer dependencies before installation. The release fixes immediate connection failures in the Node CIMD transport. Pinned Better Auth, CIMD, OAuth Provider, the Prisma adapter, and the Better Auth CLI together at 1.7.30 using `pnpm --filter @orchera/backend add --save-dev --save-exact --strict-peer-dependencies`. Confirmed installed Prisma and Prisma Client 7.5.0, MCP client and server 2.4.0, and MCP Node 2.1.2. The installed CIMD plugin still reads the singular token authentication field, so retained the stable ChatGPT adapter. No schema change was needed for this patch. [Better Auth changelog](https://better-auth.com/changelog)
+
+The existing disposable 1.7.29 PostgreSQL database passed the complete exercise on 1.7.30, including authenticated `staging_add` invocations through Codex and MCP Inspector. A second run applied both migration sets to a fresh disposable database and passed the complete certificate-verified loopback HTTPS exercise, including ChatGPT metadata, Secure sessions, exact redirect matching, refresh, and revocation. No public endpoint or deployed provider was changed.
+
+Reran `AUTH_PROOF_BENCHMARK_PUBLISHED=1 node backend/proofs/auth/exercise.ts` separately with 300 samples per case at concurrency 10. Introspection P50/P95/P99 was 77.843/102.506/106.116 ms, with nine PostgreSQL queries and 119 verifications per second. The loaded graph measured 0.315/0.586/0.673 ms and 23,279 calls per second. The fixed-claims route measured 28.909/41.102/43.320 ms, four queries and 284 calls per second. The authenticated route measured 131.521/184.542/200.534 ms, 13 queries and 69 calls per second. Ten concurrent requests returned HTTP 503 after an injected outage in 3.059 ms. The samples show local costs after repinning. Host load and run timing varied, so the figures do not isolate a patch-induced latency change.
+
+`pnpm install --frozen-lockfile --offline --strict-peer-dependencies`, workspace lint and types, strict proof TypeScript, all 61 unit tests, the backend build, formatting, evidence validation, and diff checks passed. The fresh disposable database and temporary TLS files were removed.
+
+On goal continuation, profiled the nine provider database operations behind uncached introspection. Added a benchmark-only aggregate from 20 sequential verifications separate from the 300-call concurrency measurement. The callback receives query text and elapsed time without Prisma parameters. Its report only emits allowlisted operation names, counts, and timings. Prisma query events are enabled for the exercise callback and omitted in the ordinary proof runtime.
+
+Both disposable PostgreSQL runs measured the same nine reads per verification. Three accessed `oauthClient`, two accessed `oauthResource`, and one each accessed `oauthAccessToken`, `oauthClientResource`, `session`, and `user`. Summed Prisma-reported durations averaged 6.23 and 7.22 ms across the sequential samples. The 300-call introspection samples at concurrency 10 measured P50/P95/P99 of 84.505/115.628/136.692 ms at 111 verifications per second and 101.200/127.996/164.432 ms at 94 verifications per second. The complete route used 13 queries in both runs and all ten outage requests returned HTTP 503 in 3.320 and 4.474 ms. These samples support investigating provider processing and connection-pool behavior before attributing the request latency to SQL execution. The two full disposable exercises passed and their PostgreSQL instances stopped. Token verification still queries the live provider for each request. No public endpoint or provider change occurred. [Prisma query timing reference](https://www.prisma.io/docs/orm/v7/reference/prisma-client-reference)
+
+The user asked to continue the authentication work and push the code. Collected the completed validation run after resuming. Workspace lint, workspace and standalone proof type checks, all 61 unit tests, and the backend build passed. Prepared the changes for `codex/self-hosted-auth-proof` from the verified `origin/main` base. The unrelated root `index.html` stays outside the commit. The branch carries the isolated compatibility proof and additive migration work. The approved public HTTPS rehearsal and a separate provider-switch decision remain open.
+
+### Outcome
+
+The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.
+
+### Next steps
+
+Repeat sign-out and the now-verified loopback staging-owner rehearsal on an explicitly approved public HTTPS destination. Test live clients through that origin, including the isolated management route and Studio MCP access control. The first project-local profile lifecycle is available in the rehearsal. Broader profile composition remains planned. Capture a fresh authorized request for the legacy HTTP 403 before requesting provider cutover approval.
+
+### Evidence references
+
+[ADR-016](docs/decisions/ADR-016-self-hosted-authentication.md), [self-hosting and compatibility matrix](docs/guides/SELF_HOSTED_AUTH.md), and [migration plan](docs/architecture/AUTHENTICATION.md).

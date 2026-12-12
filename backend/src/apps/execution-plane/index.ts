@@ -31,18 +31,20 @@ try {
           retryStrategy: attempt => Math.min(attempt * 500, 5000),
         })
       : undefined;
+  const deployments = pool ? new DirectToolDeployments(pool, new ArtifactCache(redis)) : undefined;
   const app =
-    config && pool && targets
+    config && pool && targets && deployments
       ? buildExecutionApp(
           {
             origin: config.origin,
             issuer: config.issuer,
             grants: config.grants,
+            hasIdentity: deployments.hasIdentity.bind(deployments),
             verify: createExecutionVerifier(
               config.issuer,
               createRemoteJWKSet(config.jwks, { timeoutDuration: 2500 })
             ),
-            deployments: new DirectToolDeployments(pool, new ArtifactCache(redis)),
+            deployments,
             upstream: new ExternalMcp(targets, vault),
             ...(vault ? { vault, resendVault: vault } : {}),
           },

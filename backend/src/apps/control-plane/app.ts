@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AuthoringRepository } from '../../modules/authoring/index.ts';
+import type { CapabilityProfiles } from '../../modules/capability-profiles/index.ts';
+import type { McpGrants } from '../../modules/mcp-grants/index.ts';
 import { credentialInputSchema } from '../../modules/credential-vault/index.ts';
 import type { CredentialVault } from '../../modules/credential-vault/index.ts';
 import type { DirectToolDeployments } from '../../modules/deployments/index.ts';
@@ -42,6 +44,22 @@ interface AuthoringOptions {
   readonly externalMcp?: ExternalMcp;
   readonly externalMcpPins?: Pick<ExternalMcpPins, 'save' | 'get' | 'getMany'>;
   readonly deployments?: DirectToolDeployments;
+  readonly provisionProjectResource?: (projectId: string) => Promise<unknown>;
+  readonly capabilityProfiles?: {
+    repository: CapabilityProfiles;
+    synchronize: (profileId: string) => Promise<void>;
+  };
+  readonly mcpGrants?: Pick<McpGrants, 'listForOwner' | 'setGrant'>;
+  readonly inviteProjectEditor?: (
+    actorId: string,
+    projectId: string,
+    email: string
+  ) => Promise<string | undefined>;
+  readonly projectEditors?: Pick<AuthoringRepository, 'addEditor' | 'removeEditor'>;
+  readonly projectMcpAccess?: Pick<
+    AuthoringRepository,
+    'getProjectMcpAccess' | 'setProjectMcpAccess'
+  >;
   readonly sendResend?: typeof sendResendEmail;
   /** Resolves an active browser session to its server-owned local user ID. */
   readonly resolveSession: (cookieHeader: string | undefined) => Promise<{ userId: string } | null>;
@@ -99,11 +117,11 @@ export function buildControlApp(
   return app;
 }
 
-function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions) {
+export function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions) {
   const repo = options.repository;
 
   function route(
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
     handler: AuthoringHandler
   ) {
@@ -157,10 +175,156 @@ function registerAuthoringRoutes(app: FastifyInstance, options: AuthoringOptions
   }
 
   route('GET', '/projects', async actor => repo.listProjects(actor));
+  async function syncProjectResource(id: string, request: FastifyRequest) {
+    try {
+      await options.provisionProjectResource?.(id);
+      return true;
+    } catch {
+      request.log.warn('Project OAuth resource provisioning deferred');
+      return false;
+    }
+  }
+
   route('POST', '/projects', async (actor, request, reply) => {
     const body = z.strictObject({ name: title }).parse(request.body);
-    return reply.code(201).send(await repo.createProject(actor, body.name));
+    const project = await repo.createProject(actor, body.name);
+    await syncProjectResource(project.id, request);
+    return reply.code(201).send(project);
   });
+  const mcpAccess = options.projectMcpAccess;
+  if (mcpAccess) {
+    const path = '/projects/:projectId/mcp-access';
+    route('GET', path, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      const access = await mcpAccess.getProjectMcpAccess(actor, projectId);
+      return access
+        ? {
+            ...access,
+            ...(options.inviteProjectEditor && access.canManage ? { canInvite: true } : {}),
+            ...(options.projectEditors && access.canManage ? { canManageEditors: true } : {}),
+          }
+        : notFound(reply);
+    });
+    route('PATCH', path, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(request.body);
+      const current = await mcpAccess.getProjectMcpAccess(actor, projectId);
+      if (!current) return notFound(reply);
+      if (!current.canManage) return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
+      if (!(await mcpAccess.setProjectMcpAccess(actor, projectId, enabled))) return notFound(reply);
+      return { enabled, synchronized: await syncProjectResource(projectId, request) };
+    });
+  }
+
+  const editors = options.projectEditors;
+  if (editors) {
+    route('GET', '/account-id', async userId => ({ userId }));
+    const path = '/projects/:projectId/editors/:userId';
+    const editorParams = projectParams.extend({ userId: z.uuid() });
+    route('PUT', path, async (actor, request, reply) => {
+      const { projectId, userId } = editorParams.parse(request.params);
+      return (await editors.addEditor(actor, projectId, userId))
+        ? reply.code(204).send()
+        : notFound(reply);
+    });
+    route('DELETE', path, async (actor, request, reply) => {
+      const { projectId, userId } = editorParams.parse(request.params);
+      return (await editors.removeEditor(actor, projectId, userId))
+        ? reply.code(204).send()
+        : notFound(reply);
+    });
+  }
+
+  const inviteEditor = options.inviteProjectEditor;
+  if (inviteEditor) {
+    route('POST', '/projects/:projectId/editor-invitations', async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      const { email } = z
+        .strictObject({ email: z.string().trim().max(254).pipe(z.email()) })
+        .parse(request.body);
+      const url = await inviteEditor(actor, projectId, email);
+      if (url === undefined) return notFound(reply);
+      return reply.code(201).send({ url });
+    });
+  }
+
+  const grants = options.mcpGrants;
+  if (grants) {
+    const path = '/projects/:projectId/mcp-grants';
+    const memberParams = projectParams.extend({ userId: z.uuid() });
+    const changeGrant = z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('execution'),
+        enabled: z.boolean(),
+        capabilityId: z.uuid(),
+      }),
+      z.strictObject({ kind: z.literal('management'), enabled: z.boolean() }),
+    ]);
+    route('GET', path, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      const role = await repo.getProjectRole(actor, projectId);
+      if (!role) return notFound(reply);
+      if (role !== 'owner') return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
+      return grants.listForOwner(projectId, actor);
+    });
+    route('PATCH', path + '/:userId', async (actor, request, reply) => {
+      const { projectId, userId } = memberParams.parse(request.params);
+      const role = await repo.getProjectRole(actor, projectId);
+      if (!role) return notFound(reply);
+      if (role !== 'owner') return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
+      const input = changeGrant.parse(request.body);
+      const changed = await grants.setGrant(
+        projectId,
+        actor,
+        userId,
+        input.enabled,
+        input.kind === 'execution' ? input.capabilityId : undefined
+      );
+      return changed ? reply.code(204).send() : notFound(reply);
+    });
+  }
+
+  const profiles = options.capabilityProfiles;
+  if (profiles) {
+    const path = '/projects/:projectId/profiles';
+    const settings = z.strictObject({
+      name: title,
+      enabled: z.boolean(),
+      capabilityIds: z
+        .array(z.uuid().transform(value => value.toLowerCase()))
+        .max(64)
+        .transform(values => [...new Set(values)]),
+    });
+    const profileParams = projectParams.extend({ profileId: z.uuid() });
+    route('GET', path, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      if (!(await repo.getProjectRole(actor, projectId))) return notFound(reply);
+      return profiles.repository.list(projectId);
+    });
+    const saveProfile: AuthoringHandler = async (actor, request, reply) => {
+      const { projectId, profileId } = profileParams
+        .partial({ profileId: true })
+        .parse(request.params);
+      const role = await repo.getProjectRole(actor, projectId);
+      if (!role) return notFound(reply);
+      if (role !== 'owner') return reply.code(403).send({ error: 'PROJECT_OWNER_REQUIRED' });
+      const input = settings.parse(request.body);
+      const saved = await profiles.repository.save(actor, projectId, input, profileId);
+      if (saved === 'not_found') return notFound(reply);
+      if (saved === 'invalid_selection')
+        return reply.code(422).send({ error: 'INVALID_PROFILE_SELECTION' });
+      let synchronized = true;
+      try {
+        await profiles.synchronize(saved.id);
+      } catch {
+        synchronized = false;
+        request.log.warn('Profile OAuth resource provisioning deferred');
+      }
+      return reply.code(profileId ? 200 : 201).send({ ...saved, synchronized });
+    };
+    route('POST', path, saveProfile);
+    route('PATCH', path + '/:profileId', saveProfile);
+  }
 
   const externalMcp = options.externalMcp;
   const pins = options.externalMcpPins;

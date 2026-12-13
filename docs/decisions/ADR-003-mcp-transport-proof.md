@@ -11,3 +11,5 @@ Using the legacy v1 package would simplify older client examples and require sep
 ## What changed
 
 The echo proof remains a transport and authorization baseline. MCP now serves as the primary interoperability boundary for capabilities across compatible harnesses. See [ADR-013](ADR-013-capability-first-architecture.md).
+
+The later Docker rehearsal reuses the same SDK and transport for published project and profile capabilities under Better Auth. This ADR records the echo proof. Current OAuth and client verification is tracked in [ADR-016](ADR-016-self-hosted-authentication.md) and the [compatibility matrix](../guides/SELF_HOSTED_AUTH.md#client-compatibility).

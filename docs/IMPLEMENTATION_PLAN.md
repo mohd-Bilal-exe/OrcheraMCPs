@@ -16,6 +16,10 @@ Use the [MVP tracker](MVP_TRACKER.md) for the current baseline, next unblocked w
 
 Each phase depends on the preceding contracts and security boundaries. Authorization controls must precede private production exposure.
 
+## Docker self-hosting and live acceptance
+
+The isolated Docker package implements one issuer, one PostgreSQL service, terminal administrator bootstrap, and automatic project and profile resource provisioning. CI verifies the operator’s install path, publication, authenticated MCP call, refresh, revocation, and persisted state. The remaining release check is the live app invocation on an operator-controlled HTTPS origin. Keep external OIDC deployment and any provider migration separate from this packaging work. [Release walkthrough](guides/MVP_RELEASE_WALKTHROUGH.md#docker-self-hosting-check) · [ADR-016](decisions/ADR-016-self-hosted-authentication.md)
+
 ## Capability-first delivery sequence
 
 1. Baseline Studio interactions and cold, worker-memory, and Redis artifact reads. Use a controlled upstream to isolate forwarding overhead.

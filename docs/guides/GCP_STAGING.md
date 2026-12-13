@@ -1,5 +1,7 @@
 # Host Orchera staging on Google Cloud
 
+This runbook covers the existing Auth0 staging deployment. For a fresh Docker installation with Orchera-managed sign-in, see the [self-hosted setup](SELF_HOSTED_AUTH.md#setup). It can be run on infrastructure the operator controls with no mandatory GCP or Auth0 account.
+
 This runbook deploys Orchera to one Debian Compute Engine VM. Caddy exposes two HTTPS hostnames. Use Identity-Aware Proxy (IAP) for SSH. This setup is for a dedicated staging project and test data. The VM and its disk are a single failure domain. Docker Compose is the shorter path. The numbered instructions also include a systemd installation.
 
 The hosted echo proof exercised Auth0 with ChatGPT. The full project endpoint has a stricter token audience requirement, so [the final OAuth and tool call check](#9-verify-publicly-and-invoke-from-chatgpt) is still a staging acceptance gate.
@@ -288,7 +290,7 @@ curl -fsS --retry 5 --retry-connrefused -o /dev/null -w '%{http_code}\n' \
   http://127.0.0.1:3000/studio
 ```
 
-Both backend checks should return JSON containing `"status":"ok"`, and Studio should return HTTP 200. [Repository dashboard authentication settings](LOCAL_DEVELOPMENT.md#dashboard-authentication)
+Both backend checks should return JSON containing `"status":"ok"`, and Studio should return HTTP 200. [Repository dashboard authentication settings](LOCAL_DEVELOPMENT.md#dashboard-authentication-with-external-oidc)
 
 ## 7. Start HTTPS and publish the first capability
 

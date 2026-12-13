@@ -8,9 +8,17 @@ Record the tested Git revision, date, tool versions, and sanitized HTTP and MCP 
 2. Run `pnpm install --frozen-lockfile`, `pnpm evidence:validate`, `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`. Run `pnpm test:integration` with disposable PostgreSQL and Redis settings.
 3. Start Studio and both Fastify processes. Verify liveness responses and verify that an invalid or missing session cannot access private project routes. Record the CI result for the same revision once the branch has CI evidence.
 
+## Docker self-hosting check
+
+1. Use the [Docker quick start](SELF_HOSTED_AUTH.md#setup) to build or load the image and bootstrap the administrator. Run setup again and confirm it uses the existing account and database. Keep both installation volumes when recreating the containers.
+2. [Publish an addition capability](SELF_HOSTED_AUTH.md#create-and-publish-your-first-capability) in Studio. Grant the test account permission to run it. Verify the saved result, active revision, and permission after container recreation.
+3. For an explicitly authorized operator endpoint, run the [credential-free HTTPS preflight](SELF_HOSTED_AUTH.md#connect-from-a-remote-client), then [connect ChatGPT](SELF_HOSTED_AUTH.md#connect-chatgpt). Record the actual tool result and check refresh, token revocation, and live grant withdrawal. Check Codex and MCP Inspector independently before proposing a provider change.
+
+The Docker workflow verified installation, graph editing, publication, authenticated MCP invocation through the bundled gateway, persistence, refresh, and revocation. It also completed OAuth with the published ChatGPT metadata and a synthetic account. A live ChatGPT invocation on the current Docker build remains open. [Passing Docker verification](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104)
+
 ## Authorized HTTPS test deployment
 
-Use the [self-hosting setup](SELF_HOSTING.md) to build, migrate and route the three services behind HTTPS.
+Use the [external OIDC deployment](SELF_HOSTING.md#external-oidc-deployment) for the existing staged topology. This walkthrough covers the broader release, including external tool re-export, Resend, and management MCP.
 
 1. Use a stable HTTPS Studio origin, a dedicated OAuth test tenant and a separate execution origin or resource. Configure exact resource identifiers and callback URLs. Configure management MCP separately with the management scope and a current project member. Run `node scripts/check-mcp-oauth.mjs <resource-url> <issuer-url> mcp:tools` against the project execution resource before authorizing ChatGPT. See the [OAuth verification checks](../architecture/MCP_ARCHITECTURE.md#mvp-05-live-verification).
 2. Use a dedicated test project and an approved read-only external MCP tool. Store any upstream credential in the project vault. If the walkthrough includes Resend, use a sending-only credential scoped to the verified sender and a designated test recipient.

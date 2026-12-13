@@ -1,12 +1,12 @@
 # Self-hosted authentication proof
 
-The proof runs a single Better Auth issuer in an opt-in Fastify process. Its PostgreSQL database is named `orchera_auth_proof`. Use synthetic accounts and disposable data. The verified production paths are documented in the [authentication architecture](../architecture/AUTHENTICATION.md).
+Use this guide to evaluate the Docker self-hosting path with synthetic accounts and disposable data. The combined Studio and MCP stack uses a single Better Auth issuer and one PostgreSQL database named `orchera_studio_rehearsal`. The standalone arithmetic proof uses `orchera_auth_proof`. Existing staging uses Auth0. [Authentication architecture](../architecture/AUTHENTICATION.md)
 
 The proof pins Better Auth, OAuth Provider, CIMD, the Prisma adapter, and the Better Auth CLI to 1.7.30. This patch fixes immediate connection failures in the Node CIMD transport. Prisma remains on 7.5.0. [Better Auth changelog](https://better-auth.com/changelog)
 
 ## Setup
 
-For a Docker-only install, clone or download the repository and run these commands from its root with Docker Compose installed.
+For a Docker-only install, clone or download the repository and run these commands from the root with Docker Compose installed. If using a prebuilt image, use the matching source and Compose files that come with it.
 
 ```sh
 docker compose -f compose.auth-proof.yaml build studio
@@ -14,7 +14,7 @@ docker compose -f compose.auth-proof.yaml run --rm studio setup
 docker compose -f compose.auth-proof.yaml up -d --wait studio
 ```
 
-The build creates `orchera-auth-proof:local`. Setup initializes one private PostgreSQL database and prompts for the first administrator. Open [Studio on port 3010](http://127.0.0.1:3010/studio) to edit graphs with nodes, define and publish capabilities, and copy project or profile MCP URLs. The `auth-state` and `postgres-data` volumes hold installation secrets and application data. Keep both volumes across upgrades and preserve them together when backing up an installation. The `studio` service publishes port 3010 on host loopback. For remote clients, set `AUTH_PROOF_MODE=oauth` and the approved `AUTH_PROOF_ORIGIN` before the first setup, then follow the HTTPS gateway instructions below.
+The build creates `orchera-auth-proof:local`. Setup creates the database and signing and introspection secrets, applies both sets of migrations, and prompts for the first administrator in an interactive terminal. Public signup is disabled. Open [Studio on port 3010](http://127.0.0.1:3010/studio) to edit and publish capabilities and copy MCP URLs. The `auth-state` and `postgres-data` volumes hold installation secrets and application data. Keep both volumes across upgrades and preserve them together when backing up an installation. The `studio` service publishes port 3010 on host loopback. For remote clients, choose the HTTPS origin before your first setup. [Remote client setup](#connect-from-a-remote-client)
 
 To update an existing installation, keep the same Compose project name, volumes, and public origin. Back up PostgreSQL and `auth-state`, rebuild the image from the updated checkout, and rerun `studio setup` before starting your usual service. Setup reapplies pending migrations and reuses the existing administrator and secrets. Preserve `gateway-data` if you use the bundled gateway so Caddy keeps its certificate state.
 
@@ -45,18 +45,20 @@ Run `pnpm auth:proof start` in a standalone proof environment for the isolated a
 
 To run the combined rehearsal against an existing disposable PostgreSQL server, create a loopback database named `orchera_studio_rehearsal` and set `AUTH_STUDIO_REHEARSAL_DATABASE_URL` in a fresh private environment file. Set `AUTH_PROOF_ENV_FILE` to that file. Setup derives the scoped auth connection from the one URL. Existing rehearsal files with a separate `AUTH_PROOF_DATABASE_URL` continue to open their existing authentication database. Managed setup uses the fixed Compose service at loopback port 55437 and ensures the configured proof databases exist before migrations. Repeated setup preserves initialized databases and their credentials.
 
-### Connect a new project
+## Create and publish your first capability
 
-1. Sign in to Studio with the initial administrator. Create a project and publish an approved capability.
-2. In the project’s **MCP permissions** panel, grant your account permission to run that capability. **Draft management** is a separate grant.
-3. Select **Copy execution URL** and add that URL to the MCP client. When the client supports CIMD, Orchera discovers its client metadata and opens the existing sign-in and consent flow. There is no OAuth dashboard step.
-4. To revoke an individual permission, clear it in the same Studio panel. The next MCP request uses the saved grant state.
+1. Sign in to Studio with the initial administrator. Create a project, then create a capability with display name `Add numbers` and tool name `add_numbers`.
+2. Open the capability’s graph and use the starter addition graph. Open a node’s configuration to inspect its inputs and edit the graph if needed. Save the draft. With the starter bindings in place, run the saved draft with `{"left":4,"right":2}` and confirm `{"sum":6}`.
+3. Approve the saved revision and select **Activate approved revision**. Back on the project page, use **MCP permissions** to grant your account **Run Add numbers**. **Draft management** is a separate grant.
+4. Select **Copy execution URL**. Use this URL in your MCP client. Compatible clients can connect through CIMD without registering an OAuth app in a separate dashboard. Clear a run grant in Studio to deny subsequent calls with that user’s existing access token.
 
 In the shared-database rehearsal, a project owner can use **New editor’s email** in **MCP permissions** to create a single-use link for a teammate who needs a new Orchera account. Send the link privately before it expires in one hour. The teammate sets their password on Orchera and signs in with the invited email. Refresh the project page to see them in the permission panel and grant access to individual tools.
 
 A teammate who already has an account can share **Your Orchera user ID** from the Studio projects page. Enter that ID in **MCP permissions** and select **Add editor**. To remove access, expand their entry and select **Remove editor**. Removal deletes their project grants. Adding the same person again creates editor membership with no grants from the earlier membership.
 
-To test remote clients, set `AUTH_PROOF_MODE=oauth` and `AUTH_PROOF_ORIGIN` to the authorized HTTPS origin before the first setup. Forward it to the proof listener on loopback, preserve its public Host, and suppress gateway auth URLs, query strings, and headers from logs. For the combined rehearsal, this single upstream serves Studio, authentication, authoring, and both MCP audience paths. The Next.js process stays on loopback and serves its production build. Use a fresh proof database when changing the canonical issuer. `local` and `test` modes accept only loopback origins. All proof modes reject `NODE_ENV=production` for the proof process.
+## Connect from a remote client
+
+Set `AUTH_PROOF_MODE=oauth` and `AUTH_PROOF_ORIGIN` to your HTTPS origin before the first setup. The gateway must preserve that Host and keep authorization URLs, query strings, and headers out of request logs. The same origin serves Studio, authentication, authoring, and both project MCP audiences. Use a fresh proof database when changing the issuer. `local` and `test` modes accept only loopback origins. The proof process rejects `NODE_ENV=production`, while the Studio child serves a production build.
 
 For an owner-managed Docker install reachable from ChatGPT, point a DNS hostname you control at your Docker host and make ports 80 and 443 reachable for automatic TLS. Set `AUTH_PROOF_MODE=oauth` and `AUTH_PROOF_ORIGIN=https://orchera.example.com` in your shell before the first setup, replacing the example hostname with yours. Use the same settings for subsequent commands. After building the image and running `setup`, start the `gateway` service with the command below. It starts Studio too and uses the same origin for TLS and OAuth.
 
@@ -81,11 +83,17 @@ docker compose -f compose.auth-proof.yaml run --rm --no-deps --entrypoint node s
   scripts/check-mcp-oauth.mjs --self-hosted https://orchera.example.com <project-uuid>
 ```
 
-The command verifies that both project audiences advertise their own scopes and the same issuer, unauthenticated requests receive the expected challenge, the issuer advertises CIMD and PKCE S256 for public clients with DCR disabled, and the sign-in page responds with a no-store cache policy. A pass is ready for the live-client sign-in test.
+The command verifies the two project audiences, their scopes and issuer, anonymous challenges, public-client CIMD and PKCE S256 discovery with DCR disabled, and the sign-in page’s no-store policy. It does not perform login or invoke a tool.
 
-While the service is running, create a second resource with `pnpm auth:proof resource projects <uuid>` or `pnpm auth:proof resource profiles <uuid> <parent-project-uuid>`. Append `--disable` to disable the selected resource. The fixture uses the proof administrator as the synthetic project owner. The same client can request a token for a new resource without registering a new OAuth client. DCR is disabled.
+### Connect ChatGPT
+
+1. In a ChatGPT workspace that allows custom MCP plugins, open **Plugins**, select the plus button, and choose **Add custom MCP server**. Paste the project execution URL from Studio, choose OAuth with CIMD, and create the plugin. [OpenAI connection instructions](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+2. Install the plugin and use it in a test conversation. When prompted, sign in to Orchera with the account that has the run grant and allow the requested access. For the starter graph, ask ChatGPT to invoke `add_numbers` with `left=4` and `right=2`. Confirm that the tool response reports `sum: 6`.
+3. Record the actual result before reporting compatibility. Docker CI verified the SDK path with ChatGPT’s published metadata and a synthetic account. Live ChatGPT invocation on this Docker build remains a separate check. [Client compatibility](#client-compatibility)
 
 ## Repeatable checks
+
+For standalone fixtures using the native launcher, `pnpm auth:proof resource projects <uuid>` and `pnpm auth:proof resource profiles <uuid> <parent-project-uuid>` create synthetic resources. Append `--disable` to pause them. In full Studio, create or disable projects and profiles through the regular authoring controls. Resource provisioning is automatic.
 
 On an isolated loopback test database, apply the proof migrations and run `node backend/proofs/auth/exercise.ts` with `AUTH_PROOF_MODE=test`, a loopback `AUTH_PROOF_ORIGIN`, the proof database URL, and dedicated 32-byte random values for `AUTH_PROOF_SECRET` and `AUTH_PROOF_INTROSPECTION_SECRET`. Reuse those values for reruns against the same disposable database. The script exercises real provider and database paths with a synthetic CIMD fetcher. It benchmarks Fastify injection and PostgreSQL without external network or graph execution latency.
 
@@ -112,6 +120,8 @@ After setting up the combined rehearsal with both schemas in one database, run `
 
 Append `--publish-fixture` to prepare the fixed `staging_add` graph before generating the invitation. The operator’s rehearsal administrator UUID records the approval and activation. The command grants execution to the selected owner in the same transaction. A repeated run keeps an identical active fixture in place. It refuses to replace an edited fixture or restore a revoked grant.
 
+## Client compatibility
+
 | Client                                  | Evidence required                                                                                                 | Status                                                                                                                                                                                                                                                                       |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | SDK v2.4.0 legacy and pinned 2026-07-28 | Discover `staging_add`, invoke `4 + 2`, verify refresh and revocation                                             | Passed with PostgreSQL 17.12 and a synthetic CIMD client                                                                                                                                                                                                                     |
@@ -137,12 +147,14 @@ Use a fresh combined disposable database and set `AUTH_PROOF_ORIGIN=https://127.
 
 ### Verify refresh and revocation in ChatGPT
 
-Use the exact CIMD client URL shown for the connection and the project UUID printed by setup. For the stable ChatGPT client and default project, run:
+Use the exact CIMD client URL shown for the connection and the project UUID from Studio’s execution URL. The following commands use the standalone fixture’s UUID and the stable ChatGPT client. Replace the UUID when testing a Studio project.
 
 ```sh
 pnpm auth:proof activity projects 3835a25e-d091-4fb1-b099-bfb3a74f4ab8 https://chatgpt.com/oauth/client.json
 pnpm auth:proof revoke-access projects 3835a25e-d091-4fb1-b099-bfb3a74f4ab8 https://chatgpt.com/oauth/client.json
 ```
+
+For Docker, prefix either subcommand with `docker compose -f compose.auth-proof.yaml exec -T studio sh deploy/start-auth-proof.sh` in place of `pnpm auth:proof`.
 
 After the first successful invocation, record the activity counts and let the five-minute access token expire. Invoke again through the same connection and confirm that `rotatedRefresh` increased. Then run `revoke-access` and verify that the revoked bearer receives HTTP 401. An automatically refreshed replacement can still work while the project permission is enabled. The operator commands report counts and leave refresh credentials available.
 
@@ -150,14 +162,14 @@ To verify withdrawal of tool access, clear **Run Staging add** for the test owne
 
 ## Before changing providers
 
-| Check                                 | Current evidence                                                                                                                                                                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project and profile lifecycle         | The combined local exercise used an existing CIMD client with a newly created project and profile, recovered interrupted provisioning, and enforced live disablement.                                                                  |
-| Exact audience and live authorization | The combined local exercise rejected cross-project, profile, and management audiences and denied already-issued credentials after membership or grant removal.                                                                         |
-| Refresh, revocation, and transport    | The combined SDK proof invoked the published graph before and after refresh over loopback HTTPS and rejected the revoked bearer. The separate local transport exercise covers both negotiated Streamable HTTP modes.                   |
-| Codex and MCP Inspector               | Both real CLIs completed OAuth and invoked the published graph on the combined loopback endpoint. Combined public HTTPS acceptance is still pending.                                                                                   |
-| ChatGPT                               | The user confirmed an authenticated invocation on the earlier isolated fixture. The combined published-graph endpoint still needs ChatGPT acceptance over approved HTTPS.                                                              |
-| Installation and cutover              | Native PostgreSQL and managed Docker Compose setup passed. CI bootstrapped the administrator, repeated setup without changing secrets, and started Studio from the saved configuration. The staged provider switch remains unverified. |
+| Check                                 | Current evidence                                                                                                                                                                                                                                      |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project and profile lifecycle         | The combined local exercise used an existing CIMD client with a newly created project and profile, recovered interrupted provisioning, and enforced live disablement.                                                                                 |
+| Exact audience and live authorization | The combined local exercise rejected cross-project, profile, and management audiences and denied already-issued credentials after membership or grant removal.                                                                                        |
+| Refresh, revocation, and transport    | The combined SDK proof invoked the published graph before and after refresh over loopback HTTPS and rejected the revoked bearer. The separate local transport exercise covers both negotiated Streamable HTTP modes.                                  |
+| Codex and MCP Inspector               | Both real CLIs completed OAuth and invoked the published graph on the combined loopback endpoint. Combined public HTTPS acceptance is still pending.                                                                                                  |
+| ChatGPT                               | The user confirmed an authenticated invocation on the earlier isolated fixture. The combined published-graph endpoint still needs ChatGPT acceptance over approved HTTPS.                                                                             |
+| Installation and cutover              | Native and Docker installs passed. Docker CI reloaded the exported image, recreated the containers, and preserved the administrator, project, active deployment, execution grant, and TLS trust. Staging and production provider cutover remain open. |
 
 1. Start the disposable combined rehearsal with the approved public HTTPS origin and run the readiness command above against the prepared project. If it fails, record the failed check and resolve it before signing in.
 2. Connect the exact execution URL in ChatGPT. Sign in to Orchera, consent, and ask ChatGPT to invoke `staging_add` with `left=4` and `right=2`. Record the structured `{"sum":6}` result and the client used.

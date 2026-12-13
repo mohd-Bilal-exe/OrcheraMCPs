@@ -2,6 +2,19 @@
 
 The current workspace includes authenticated Studio, graph compilation and draft execution, immutable deployment activation and rollback, and local protected MCP execution for deterministic graphs and direct re-exports.
 
+## Verified Docker self-hosting
+
+On 2026-12-13, all three CI jobs passed at `c7207f0` on `codex/self-hosted-auth-proof`. CI exported and reloaded the Linux `amd64` image before testing it, then uploaded the image and matching source. The published branch is the source of this verified Docker package. [CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104) · [Docker setup](guides/SELF_HOSTED_AUTH.md#setup)
+
+| Check                  | Observed result                                                                                                                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Setup and durability   | CI bootstrapped the administrator, reran setup without prompting, and retained the project, active deployment, execution grant, and TLS trust after container recreation.                                                                                                                   |
+| Browser to MCP         | Chrome edited a graph node, ran the saved draft, approved and activated its revision, and granted execution. The OAuth-authenticated SDK invoked that same deployment through the bundled HTTPS gateway with result `{"sum":10}`. Refresh succeeded and a revoked bearer received HTTP 401. |
+| OpenAI client metadata | The image fetched the published ChatGPT CIMD document, checked the exact callback locally, and completed public PKCE, invocation, refresh, and revocation with a synthetic account. Live ChatGPT invocation on an operator-hosted copy remains open.                                        |
+| Existing staging       | The external-OIDC staging image passed its separate CI packaging check. The installed staging provider remains Auth0. Public staging and provider-switch gates are tracked separately.                                                                                                      |
+
+## Earlier workspace and feature verification
+
 | Area           | Observed result                                                                                                                                                                                                               |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace      | Node.js 24.18.0 and pnpm 12.18.0 on Windows. Frozen install passed.                                                                                                                                                           |

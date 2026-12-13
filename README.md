@@ -10,7 +10,7 @@ The [self-hosted authentication setup](docs/guides/SELF_HOSTED_AUTH.md#setup) bu
 
 ## Current status
 
-Studio supports authenticated draft authoring and testing. The execution plane serves approved deterministic graphs and direct MCP re-exports through a project endpoint. Compact node configuration and published Resend email are the next planned milestone. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
+Studio supports authenticated node editing, draft testing, and approval and activation of saved revisions. The execution plane serves approved graphs and direct MCP re-exports through a project endpoint. The isolated Docker setup has one Orchera-managed issuer and one PostgreSQL service. CI verified installation, browser authoring, OAuth-authenticated invocation, refresh, revocation, and restart persistence. A live ChatGPT invocation against an operator-hosted Docker copy remains open. Existing staging still uses Auth0. [Implementation status](docs/IMPLEMENTATION_STATUS.md)
 
 | Command                  | Purpose                                         |
 | ------------------------ | ----------------------------------------------- |

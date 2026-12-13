@@ -14,7 +14,7 @@ The [master specification](specifications/GREENFIELD_MASTER_PROMPT.md) § 5 defi
 
 Use JSON Schema as the canonical serializable representation for tools and declarative configuration. Keep shared contracts browser-safe and derive compatible validation where practical.
 
-The OAuth provider remains open until live compatibility verifies protected-resource metadata, client registration or client metadata, PKCE S256, resource indicators, and resource-specific token audiences. See the [MCP architecture](architecture/MCP_ARCHITECTURE.md), [repository architecture ADR](decisions/ADR-001-repository-architecture.md), and [local development guide](guides/LOCAL_DEVELOPMENT.md).
+The isolated Docker and native rehearsal pins Better Auth, OAuth Provider, CIMD, the Prisma adapter, and Better Auth CLI to 1.7.30. Prisma remains at 7.5.0. Docker Compose uses PostgreSQL 17.9 and optional Caddy 2.11.9, with no Redis dependency for that path. The external-OIDC staging services continue using Auth0. Use the [authentication ADR](decisions/ADR-016-self-hosted-authentication.md) and [client verification](guides/SELF_HOSTED_AUTH.md#client-compatibility) for the provider decision and its remaining live checks.
 
 ## What changed
 

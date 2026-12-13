@@ -1,10 +1,10 @@
-# Self-host the Orchera MVP
+# Self-host Orchera
 
-Run Studio, the control plane, and the execution plane as three services on one host. Use a TLS reverse proxy and a PostgreSQL database. Redis is optional for the execution artifact cache. The application processes listen on loopback.
+Start with the [Docker quick start](SELF_HOSTED_AUTH.md#setup) to run Studio, OAuth, and MCP with one PostgreSQL service and an Orchera-managed account. Build from source or load the CI-tested image. Add [the bundled HTTPS gateway](SELF_HOSTED_AUTH.md#connect-from-a-remote-client) when testing a remote MCP client from infrastructure you control.
 
-For the isolated Better Auth rehearsal, follow the [single-host setup and gateway instructions](SELF_HOSTED_AUTH.md). The MVP deployment below continues to use its configured OAuth provider.
+## External OIDC deployment
 
-For the faster single-host install, use [Docker Compose on Google Cloud](GCP_STAGING.md#quick-path-with-docker-compose). The runbook also includes the systemd setup below.
+Use the following instructions for the existing external-provider topology. Studio, the control plane, and the execution plane run as separate services. Use a TLS reverse proxy and PostgreSQL. Redis is optional for the execution artifact cache. The application processes listen on loopback. For the existing staged deployment, see the [Google Cloud runbook](GCP_STAGING.md#quick-path-with-docker-compose).
 
 ## Build and migrate
 

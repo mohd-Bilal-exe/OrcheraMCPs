@@ -14,7 +14,7 @@ Studio owns visual authoring and testing. Hub owns external tools, direct re-exp
 
 ## Release scope
 
-The proposed MVP takes a project owner from a visually composed tool and a directly re-exported external tool to one authenticated endpoint. An authorized agent can prepare and test a draft and request publication. A human approves the exact revision. The next delivery slice adds compact Studio nodes and an owner-approved Resend capability callable over MCP. See the [MVP tracker](MVP_TRACKER.md) for the release walkthrough and remaining work.
+The proposed MVP takes a project owner from a visually composed tool and a directly re-exported external tool to one authenticated endpoint. An authorized agent can prepare and test a draft and request publication. A human approves the exact revision. The Docker self-hosting slice lets an independent operator build or load the image, bootstrap one administrator, author and publish a graph, and connect an MCP client with no mandatory external identity-provider account. Live ChatGPT verification and the broader release walkthrough remain open. [MVP tracker](MVP_TRACKER.md) · [Docker quick start](guides/SELF_HOSTED_AUTH.md#setup)
 
 ## Excluded scope
 

@@ -1,0 +1,9 @@
+{
+	log default {
+		exclude http.log.error
+	}
+}
+
+{$ORCHERA_AUTH_PROOF_HOST} {
+	reverse_proxy 127.0.0.1:3010
+}

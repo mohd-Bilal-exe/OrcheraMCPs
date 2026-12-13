@@ -2,6 +2,8 @@
 
 Run Studio, the control plane, and the execution plane as three services on one host. Use a TLS reverse proxy and a PostgreSQL database. Redis is optional for the execution artifact cache. The application processes listen on loopback.
 
+For the isolated Better Auth rehearsal, follow the [single-host setup and gateway instructions](SELF_HOSTED_AUTH.md). The MVP deployment below continues to use its configured OAuth provider.
+
 For the faster single-host install, use [Docker Compose on Google Cloud](GCP_STAGING.md#quick-path-with-docker-compose). The runbook also includes the systemd setup below.
 
 ## Build and migrate

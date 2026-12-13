@@ -4382,6 +4382,8 @@ The first hosted run passed the workspace verification job and failed during man
 
 At `dadfb22`, the `self-hosted-auth` and `verify` jobs passed. The managed check verified clone and frozen install, first-time bootstrap and PostgreSQL migration, non-interactive setup retry with an unchanged environment file, Studio and issuer availability, and HTTP 401 for an anonymous project API request. The check ran on an isolated runner. No public endpoint or provider switch was exercised. Updated the installation gate in the compatibility matrix. [Passing managed setup job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49081566675/job/150977537715)
 
+On goal continuation, added a one-host Caddy configuration for the disposable Studio and OAuth proof, linked it from both self-hosting guides, and extended the managed setup job to use it over certificate-verified loopback HTTPS. The CI fixture checks production-built Studio, a Secure session, project creation and OAuth provisioning, sign-out, rejection of the prior session, and the same credential-free readiness command documented for operators. It uses a temporary private password file and removes the gateway and proof database after the run. Public exposure and provider cutover still require their existing release gates.
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

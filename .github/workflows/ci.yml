@@ -38,6 +38,9 @@ jobs:
     timeout-minutes: 15
     env:
       AUTH_PROOF_ENV_FILE: .env.auth-proof
+      AUTH_PROOF_MODE: oauth
+      AUTH_PROOF_ORIGIN: https://127.0.0.1:3443
+      ORCHERA_AUTH_PROOF_HOST: https://127.0.0.1:3443
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -79,8 +82,11 @@ jobs:
                   safe = re.sub(rb'postgres(?:ql)?://\S+', b'[database URL]', output.replace(password, b'[password]'))
                   print(safe.decode(errors='replace'))
                   raise SystemExit('Managed Studio setup failed or did not bootstrap an administrator')
+          path = os.path.join(os.environ['RUNNER_TEMP'], 'orchera-auth-password')
+          with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as file:
+              file.write(password)
           PY
-      - name: Repeat setup without a terminal and check Studio routes
+      - name: Repeat setup and verify Studio through the HTTPS gateway
         run: |
           before=$(sha256sum "$AUTH_PROOF_ENV_FILE")
           pnpm auth:proof setup --studio </dev/null
@@ -88,14 +94,61 @@ jobs:
           setsid pnpm auth:proof serve &
           studio_pid=$!
           trap 'kill -TERM -- "-$studio_pid" 2>/dev/null || true' EXIT
-          origin=http://127.0.0.1:3010
-          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 60 "$origin/studio" >/dev/null
-          curl -fsS "$origin/.well-known/oauth-authorization-server/api/auth" |
-            jq -e --arg issuer "$origin/api/auth" '.issuer == $issuer and .client_id_metadata_document_supported == true'
-          test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/api/projects")" = 401
-      - name: Remove the disposable proof database
+          docker run --detach --name orchera-auth-proof-gateway --network host \
+            -e ORCHERA_AUTH_PROOF_HOST \
+            -v "$PWD/deploy/Caddyfile.auth-proof:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/orchera-caddy-root.pem"
+          for attempt in {1..20}; do
+            if docker cp orchera-auth-proof-gateway:/data/caddy/pki/authorities/local/root.crt "$NODE_EXTRA_CA_CERTS" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          test -s "$NODE_EXTRA_CA_CERTS"
+          curl -fsS --cacert "$NODE_EXTRA_CA_CERTS" --retry 30 --retry-connrefused --retry-delay 1 \
+            --retry-max-time 60 "$AUTH_PROOF_ORIGIN/studio" >/dev/null
+          project=$(node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFile, unlink } from 'node:fs/promises';
+          import { join } from 'node:path';
+
+          const origin = process.env.AUTH_PROOF_ORIGIN;
+          const passwordFile = join(process.env.RUNNER_TEMP, 'orchera-auth-password');
+          const password = await readFile(passwordFile, 'utf8');
+          await unlink(passwordFile);
+          const json = { origin, 'content-type': 'application/json' };
+          const request = (path, options) => fetch(origin + path, {
+            redirect: 'error', signal: AbortSignal.timeout(10_000), ...options,
+          });
+          assert.equal((await request('/api/projects')).status, 401);
+          const login = await request('/api/auth/sign-in/email', {
+            method: 'POST', headers: json,
+            body: JSON.stringify({ email: 'operator@example.test', password }),
+          });
+          assert.equal(login.status, 200);
+          const cookies = login.headers.getSetCookie();
+          assert(cookies.some(cookie => /;\s*Secure(?:;|$)/i.test(cookie)), 'Expected a Secure cookie');
+          const cookie = cookies.map(value => value.split(';', 1)[0]).join('; ');
+          const created = await request('/api/projects', {
+            method: 'POST', headers: { ...json, cookie },
+            body: JSON.stringify({ name: 'Gateway proof' }),
+          });
+          assert.equal(created.status, 201);
+          const { id } = await created.json();
+          const logout = await request('/api/auth/logout', {
+            method: 'POST', headers: { ...json, cookie },
+          });
+          assert.equal(logout.status, 200);
+          assert.equal((await request('/api/projects', { headers: { cookie } })).status, 401);
+          console.log(id);
+          JS
+          )
+          node scripts/check-mcp-oauth.mjs --self-hosted "$AUTH_PROOF_ORIGIN" "$project"
+      - name: Remove disposable proof resources
         if: always()
         run: |
+          docker rm -fv orchera-auth-proof-gateway || true
+          rm -f "$RUNNER_TEMP/orchera-auth-password" "$RUNNER_TEMP/orchera-caddy-root.pem"
           if [ -f "$AUTH_PROOF_ENV_FILE" ]; then
             docker compose --env-file "$AUTH_PROOF_ENV_FILE" -p orchera-auth-proof \
               -f backend/proofs/auth/compose.yaml down --volumes

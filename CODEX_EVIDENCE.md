@@ -4380,6 +4380,8 @@ On goal continuation, added a separate `self-hosted-auth` CI job for the install
 
 The first hosted run passed the workspace verification job and failed during managed Studio setup. The bootstrap driver hid child output, which prevented confirming the exact error. A clean checkout revealed a missing prerequisite in the root setup command. The shared contracts workspace exports JavaScript from `dist`, and the proof loads it before starting Studio. Setup now builds the contracts before loading proof modules. The next hosted run will print sanitized command output on failure. The contracts build, Python driver syntax, formatting, and evidence validation passed locally. [First managed setup run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49081377958)
 
+At `dadfb22`, the `self-hosted-auth` and `verify` jobs passed. The managed check verified clone and frozen install, first-time bootstrap and PostgreSQL migration, non-interactive setup retry with an unchanged environment file, Studio and issuer availability, and HTTP 401 for an anonymous project API request. The check ran on an isolated runner. No public endpoint or provider switch was exercised. Updated the installation gate in the compatibility matrix. [Passing managed setup job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49081566675/job/150977537715)
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

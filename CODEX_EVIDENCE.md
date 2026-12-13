@@ -4374,6 +4374,10 @@ The user asked to continue the authentication work and push the code. Collected 
 
 Pushed and verified commit `ec2b417` on `origin/codex/self-hosted-auth-proof`. Hosted CI passed the workspace checks, build, 61 unit tests, and integration suite. The staging-image job failed before the gateway checks because Compose populated the optional `EXECUTION_MCP_GRANTS` variable with an empty string. The verifier on `main` already required valid JSON when the variable was present. Confirmed the failure with the built config reader, then changed the Compose default to `[]`. A compiled execution service using this default passed its health check, returned HTTP 200 with the exact protected-resource metadata, and returned HTTP 401 to an anonymous MCP request. [Initial CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/48978289792)
 
+Pushed the staging default fix in `04dee2b`. GitHub Actions confirmed that both `verify` and `staging-image` passed on that commit. The container job runs as a CI smoke test and did not deploy the authentication provider. [Passing CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49080925136)
+
+On goal continuation, added a separate `self-hosted-auth` CI job for the installation flow documented in the proof guide. It starts the managed PostgreSQL service through the root setup command, uses an interactive terminal and generated synthetic credentials to bootstrap Studio, repeats setup without a terminal, and checks that the environment file is preserved. It then starts the configured Studio, checks the page and issuer discovery, and verifies that anonymous project API access is denied. Runner cleanup removes the disposable database. The Windows workspace has no Docker command, and WSL reports `Wsl/E_ACCESSDENIED`, so the full Compose check requires the hosted runner. Production authentication and the pending public-client gate are unchanged.
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

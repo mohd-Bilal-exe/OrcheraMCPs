@@ -33,6 +33,71 @@ jobs:
       - run: pnpm db:deploy
       - run: pnpm test:integration
 
+  self-hosted-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AUTH_PROOF_ENV_FILE: .env.auth-proof
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      - name: Bootstrap Studio through the managed setup command
+        run: |
+          python3 - <<'PY'
+          import os
+          import pty
+          import secrets
+          import subprocess
+
+          terminal, input_fd = pty.openpty()
+          password = secrets.token_urlsafe(24).encode()
+          prompts = [
+              (b'Administrator email: ', b'operator@example.test'),
+              ('Administrator password (12–128 characters): '.encode(), password),
+              (b'Repeat password: ', password),
+          ]
+          with subprocess.Popen(
+              ['pnpm', 'auth:proof', 'setup', '--studio'],
+              stdin=input_fd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+          ) as setup:
+              os.close(input_fd)
+              output = b''
+              while chunk := setup.stdout.read1(4096):
+                  output += chunk
+                  if prompts and prompts[0][0] in output:
+                      prompt, answer = prompts.pop(0)
+                      output = output.split(prompt, 1)[1]
+                      os.write(terminal, answer + b'\n')
+              os.close(terminal)
+              if setup.wait() or prompts:
+                  raise SystemExit('Managed Studio setup failed or did not bootstrap an administrator')
+          PY
+      - name: Repeat setup without a terminal and check Studio routes
+        run: |
+          before=$(sha256sum "$AUTH_PROOF_ENV_FILE")
+          pnpm auth:proof setup --studio </dev/null
+          test "$before" = "$(sha256sum "$AUTH_PROOF_ENV_FILE")"
+          setsid pnpm auth:proof serve &
+          studio_pid=$!
+          trap 'kill -TERM -- "-$studio_pid" 2>/dev/null || true' EXIT
+          origin=http://127.0.0.1:3010
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 60 "$origin/studio" >/dev/null
+          curl -fsS "$origin/.well-known/oauth-authorization-server/api/auth" |
+            jq -e --arg issuer "$origin/api/auth" '.issuer == $issuer and .client_id_metadata_document_supported == true'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/api/projects")" = 401
+      - name: Remove the disposable proof database
+        if: always()
+        run: |
+          if [ -f "$AUTH_PROOF_ENV_FILE" ]; then
+            docker compose --env-file "$AUTH_PROOF_ENV_FILE" -p orchera-auth-proof \
+              -f backend/proofs/auth/compose.yaml down --volumes
+          fi
+
   staging-image:
     runs-on: ubuntu-latest
     timeout-minutes: 15

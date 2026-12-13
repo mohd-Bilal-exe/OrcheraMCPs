@@ -16,8 +16,10 @@
 !backend/src/**
 !backend/proofs/
 !backend/proofs/auth/
-!backend/proofs/auth/**
-backend/proofs/auth/generated/
+!backend/proofs/auth/*.ts
+!backend/proofs/auth/schema.prisma
+!backend/proofs/auth/migrations/
+!backend/proofs/auth/migrations/**
 !deploy/
 !deploy/start-auth-proof.sh
 !frontend/

@@ -132,6 +132,16 @@ jobs:
           test -s "$NODE_EXTRA_CA_CERTS"
           curl -fsS --cacert "$NODE_EXTRA_CA_CERTS" --retry 30 --retry-connrefused --retry-delay 1 \
             --retry-max-time 60 "$AUTH_PROOF_ORIGIN/studio" >/dev/null
+          browser_dir="$RUNNER_TEMP/orchera-browser"
+          npm install --prefix "$browser_dir" --no-audit --no-fund --no-package-lock playwright@1.58.2
+          cp scripts/check-studio-browser.mjs "$browser_dir/"
+          export ORCHERA_BROWSER_CERTIFICATE_KEY="$(
+            openssl s_client -connect 127.0.0.1:3443 -verify_return_error -verify_ip 127.0.0.1 \
+              -CAfile "$NODE_EXTRA_CA_CERTS" </dev/null 2>/dev/null |
+              openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER |
+              openssl dgst -sha256 -binary | openssl base64 -A
+          )"
+          node "$browser_dir/check-studio-browser.mjs"
           project=$(node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { readFile, unlink } from 'node:fs/promises';

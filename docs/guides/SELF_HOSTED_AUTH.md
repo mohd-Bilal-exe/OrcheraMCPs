@@ -18,6 +18,23 @@ The build creates `orchera-auth-proof:local`. Setup initializes one private Post
 
 To update an existing installation, keep the same Compose project name, volumes, and public origin. Back up PostgreSQL and `auth-state`, rebuild the image from the updated checkout, and rerun `studio setup` before starting your usual service. Setup reapplies pending migrations and reuses the existing administrator and secrets. Preserve `gateway-data` if you use the bundled gateway so Caddy keeps its certificate state.
 
+### Install from the tested CI image
+
+On Linux `amd64`, open a passing push run in [GitHub Actions](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/workflows/ci.yml) and download `orchera-self-hosted-linux-amd64-<commit>` from **Artifacts**. GitHub requires sign-in to download workflow artifacts, which are retained for seven days. The archive includes the matching source and Compose files. [GitHub artifact download instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+
+Extract the artifact ZIP, then run these commands in the extracted directory.
+
+```sh
+sha256sum -c SHA256SUMS
+docker image load --input orchera-auth-linux-amd64.tar.gz
+tar -xzf orchera-source.tar.gz
+cd Orchera
+docker compose -f compose.auth-proof.yaml run --rm studio setup
+docker compose -f compose.auth-proof.yaml up -d --wait studio
+```
+
+The image is tagged `orchera-auth-proof:local`. Docker Compose still obtains the PostgreSQL image and, when enabled, Caddy. Use the source build above on other architectures.
+
 ### Host runtime with managed PostgreSQL
 
 After cloning the repository and running `pnpm install --frozen-lockfile`, run `pnpm auth:proof start --studio`. The command initializes `.env.auth-proof`, preserves existing secrets, generates the isolated Prisma client, starts the proof PostgreSQL Compose service, applies migrations, and prompts for the first administrator’s email and hidden password. Public signup is disabled.

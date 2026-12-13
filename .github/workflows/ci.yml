@@ -67,6 +67,22 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: docker compose build studio
+      - name: Export and reload the self-hosted image
+        if: github.event_name == 'push'
+        run: |
+          bundle="$RUNNER_TEMP/orchera-self-hosted"
+          mkdir -p "$bundle"
+          image=orchera-auth-proof:local
+          id=$(docker image inspect --format '{{.Id}}' "$image")
+          docker image save "$image" | gzip -n > "$bundle/orchera-auth-linux-amd64.tar.gz"
+          git archive --format=tar.gz --prefix=Orchera/ -o "$bundle/orchera-source.tar.gz" HEAD
+          (
+            cd "$bundle"
+            sha256sum orchera-auth-linux-amd64.tar.gz orchera-source.tar.gz > SHA256SUMS
+          )
+          docker image rm "$image"
+          docker image load --input "$bundle/orchera-auth-linux-amd64.tar.gz"
+          test "$id" = "$(docker image inspect --format '{{.Id}}' "$image")"
       - run: docker compose up -d --wait postgres
       - name: Bootstrap Studio inside the Docker image
         run: |
@@ -215,6 +231,15 @@ jobs:
       - name: Exercise the published ChatGPT metadata document
         continue-on-error: true
         run: node "$RUNNER_TEMP/orchera-browser/check-studio-browser.mjs" --published-chatgpt-metadata
+      - name: Upload the verified self-hosting bundle
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: orchera-self-hosted-linux-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/orchera-self-hosted/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
       - name: Print Studio startup logs on failure
         if: failure()
         run: docker compose --profile https logs --no-color studio gateway

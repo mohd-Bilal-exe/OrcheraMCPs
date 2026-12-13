@@ -6,6 +6,8 @@ Orchera is open-source, harness-independent capability infrastructure. Build and
 
 [Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [Self-hosting](docs/guides/SELF_HOSTING.md) · [Google Cloud staging](docs/guides/GCP_STAGING.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
+The [self-hosted authentication setup](docs/guides/SELF_HOSTED_AUTH.md#setup) builds a Docker image for Studio, capability publishing, and MCP with an Orchera-managed sign-in. The guide includes the HTTPS setup for remote client testing.
+
 ## Current status
 
 Studio supports authenticated draft authoring and testing. The execution plane serves approved deterministic graphs and direct MCP re-exports through a project endpoint. Compact node configuration and published Resend email are the next planned milestone. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.

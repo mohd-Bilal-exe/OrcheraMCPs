@@ -51,7 +51,7 @@ services:
         - CMD
         - node
         - -e
-        - fetch('http://127.0.0.1:3010/studio', {headers:{host:new URL(process.env.AUTH_PROOF_ORIGIN).host}}).then(r => {if (!r.ok) process.exitCode = 1})
+        - require('node:http').get('http://127.0.0.1:3010/studio', {headers:{host:new URL(process.env.AUTH_PROOF_ORIGIN).host}}, r => {r.resume(); if (r.statusCode !== 200) process.exitCode = 1}).on('error', () => {process.exitCode = 1})
       interval: 3s
       timeout: 3s
       retries: 20

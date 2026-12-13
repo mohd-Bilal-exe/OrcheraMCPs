@@ -54,8 +54,10 @@ try {
   await activeVersion.getByText(/^browser_add · r\d+$/).waitFor();
 
   await page.goto(project.href);
-  await page.getByRole('checkbox', { name: 'Run Browser addition' }).check();
+  const executionGrant = page.getByRole('checkbox', { name: 'Run Browser addition' });
+  await executionGrant.click();
   await page.getByText('Permissions saved.', { exact: true }).waitFor();
+  assert.equal(await executionGrant.isChecked(), true);
   const resource = new URL(project.pathname.replace(/^\/studio/, '/mcp'), origin);
   const callback = new URL('/fixture-callback', origin);
   const issuer = new URL('/api/auth', origin).href;

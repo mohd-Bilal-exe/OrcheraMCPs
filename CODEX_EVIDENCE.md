@@ -4406,6 +4406,8 @@ All three jobs passed at `21a3f68`. The self-hosted job started the bundled Comp
 
 On goal continuation, extended the Docker browser test to grant execution to the installer’s test account and invoke the same capability it edited, approved, and activated in Studio. The fixture inserts a single public OAuth test client directly into disposable CI PostgreSQL. It uses browser consent, PKCE S256, the production image’s public token endpoint, and the pinned MCP SDK over the bundled TLS gateway. It checks the edited sum of `10`, refresh, and bearer revocation. The normal CIMD exercise remains independent. No client was added to application setup or enabled on a deployed installation.
 
+The first extended run built and started the Docker stack and reached the Studio execution grant. Playwright’s `check()` expected the controlled checkbox to change immediately. Studio waits for the permission API before setting its state. The revised test clicks the control, waits for the save confirmation, and then verifies the checked state. The README now links directly to the Docker setup in its main navigation. [First combined browser and MCP run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084228209)
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

@@ -14,7 +14,9 @@ docker compose -f compose.auth-proof.yaml run --rm studio setup
 docker compose -f compose.auth-proof.yaml up -d --wait studio
 ```
 
-The build creates `orchera-auth-proof:local`. Setup initializes one private PostgreSQL database and prompts for the first administrator. Open [Studio on port 3010](http://127.0.0.1:3010/studio) to edit graphs with nodes, define and publish capabilities, and copy project or profile MCP URLs. The `auth-state` and `postgres-data` volumes hold installation secrets and application data. Keep both volumes across upgrades and preserve them together when backing up an installation. For remote clients, set `AUTH_PROOF_MODE=oauth` and the approved `AUTH_PROOF_ORIGIN` before the first setup, then follow the HTTPS gateway instructions below. Docker publishes only the Studio gateway listener on the host’s loopback interface.
+The build creates `orchera-auth-proof:local`. Setup initializes one private PostgreSQL database and prompts for the first administrator. Open [Studio on port 3010](http://127.0.0.1:3010/studio) to edit graphs with nodes, define and publish capabilities, and copy project or profile MCP URLs. The `auth-state` and `postgres-data` volumes hold installation secrets and application data. Keep both volumes across upgrades and preserve them together when backing up an installation. The `studio` service publishes port 3010 on host loopback. For remote clients, set `AUTH_PROOF_MODE=oauth` and the approved `AUTH_PROOF_ORIGIN` before the first setup, then follow the HTTPS gateway instructions below.
+
+To update an existing installation, keep the same Compose project name, volumes, and public origin. Back up PostgreSQL and `auth-state`, rebuild the image from the updated checkout, and rerun `studio setup` before starting your usual service. Setup reapplies pending migrations and reuses the existing administrator and secrets. Preserve `gateway-data` if you use the bundled gateway so Caddy keeps its certificate state.
 
 ### Host runtime with managed PostgreSQL
 

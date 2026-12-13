@@ -155,6 +155,10 @@ jobs:
               openssl dgst -sha256 -binary | openssl base64 -A
           )"
           node "$browser_dir/check-studio-browser.mjs"
+          docker compose -f "$COMPOSE_FILE" -f "$override" --profile https down
+          docker compose -f "$COMPOSE_FILE" -f "$override" up -d --wait gateway
+          curl -fsS --cacert "$NODE_EXTRA_CA_CERTS" --retry 30 --retry-all-errors --retry-delay 1 \
+            --retry-max-time 60 "$AUTH_PROOF_ORIGIN/studio" >/dev/null
           printf 'NODE_EXTRA_CA_CERTS=%s\nORCHERA_BROWSER_CERTIFICATE_KEY=%s\n' \
             "$NODE_EXTRA_CA_CERTS" "$ORCHERA_BROWSER_CERTIFICATE_KEY" >> "$GITHUB_ENV"
           project=$(node --input-type=module <<'JS'
@@ -178,6 +182,21 @@ jobs:
           const cookies = login.headers.getSetCookie();
           assert(cookies.some(cookie => /;\s*Secure(?:;|$)/i.test(cookie)), 'Expected a Secure cookie');
           const cookie = cookies.map(value => value.split(';', 1)[0]).join('; ');
+          const read = async (path) => {
+            const response = await request(path, { headers: { cookie } });
+            assert.equal(response.status, 200);
+            return response.json();
+          };
+          const browserProject = (await read('/api/projects')).find(item => item.name === 'Browser proof');
+          assert.ok(browserProject, 'The browser project must survive container recreation');
+          const projectPath = `/api/projects/${browserProject.id}`;
+          const tool = (await read(`${projectPath}/capabilities`)).find(item => item.name === 'browser_add');
+          assert.ok(tool, 'The browser capability must survive container recreation');
+          const deployment = await read(`${projectPath}/capabilities/${tool.id}/deployments`);
+          assert.equal(deployment.activeRevision, tool.headRevision);
+          assert.ok(deployment.deploymentId);
+          assert.ok((await read(`${projectPath}/mcp-grants`)).some(member => member.isSelf && member.execution.includes(tool.id)));
+          console.error('Container recreation preserved the administrator, project, deployment, grant, and TLS trust.');
           const created = await request('/api/projects', {
             method: 'POST', headers: { ...json, cookie },
             body: JSON.stringify({ name: 'Gateway proof' }),

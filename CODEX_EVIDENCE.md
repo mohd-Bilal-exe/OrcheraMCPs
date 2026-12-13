@@ -4414,6 +4414,8 @@ On goal continuation, rechecked OpenAI’s official authentication documentation
 
 All three jobs passed at `4cfef4a`. The separate external-metadata step itself also passed. The Docker authorization server fetched the published stable document, accepted the exact callback and a public PKCE token exchange, and verified the MCP SDK invocation for the browser-published capability, refresh, bearer revocation, and sign-out. The harness validated the callback without sending the authorization code to that destination. This proves the packaged CIMD path against live public metadata. Authenticated invocation from the ChatGPT application against an operator-hosted copy remains open. [Passing published metadata job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084916686/job/150988026999)
 
+On goal continuation, added automatic restart policies for the Docker-only Studio and PostgreSQL services and documented the volume-preserving update procedure. The CI check now removes and recreates the stack’s containers while retaining the volumes. It checks the existing TLS trust, then signs in with the original administrator and checks that the browser-authored deployment and its execution grant survive. The default branch still requires review of the proof branch before it includes the open-source Docker path.
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

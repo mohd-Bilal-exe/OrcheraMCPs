@@ -16,6 +16,7 @@ services:
 
   postgres:
     image: postgres:17.9-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: orchera_studio_rehearsal
       POSTGRES_USER: orchera
@@ -36,6 +37,7 @@ services:
   studio:
     <<: *proof-image
     init: true
+    restart: unless-stopped
     environment:
       AUTH_PROOF_MODE: ${AUTH_PROOF_MODE:-local}
       AUTH_PROOF_ORIGIN: ${AUTH_PROOF_ORIGIN:-http://127.0.0.1:3010}

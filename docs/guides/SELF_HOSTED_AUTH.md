@@ -102,7 +102,7 @@ Append `--publish-fixture` to prepare the fixed `staging_add` graph before gener
 
 ChatGPT’s public CIMD document currently advertises public-client and signed-assertion methods in the plural field and selects signed assertions in the legacy preference. Use the metadata document and callback shown by the actual connection. [OpenAI authentication guidance](https://developers.openai.com/plugins/build/auth) · [ChatGPT client metadata](https://chatgpt.com/oauth/client.json)
 
-The combined proof advertises public-client token exchange. For the stable ChatGPT CIMD URL, it selects `none` only when the document explicitly offers it. The certificate-verified loopback exercise uses that document’s protocol fields and exact callback, rejects an altered callback, and verifies invocation, refresh, and revocation without a signed client assertion. Live ChatGPT acceptance of the combined HTTPS endpoint remains pending.
+The combined proof advertises public-client token exchange. For the stable ChatGPT CIMD URL, it selects `none` only when the document explicitly offers it. The certificate-verified loopback exercise uses a snapshot of the document’s protocol fields and rejects an altered callback. The Docker CI check also fetched the published document through the running issuer, verified the exact callback without visiting it, and completed invocation, refresh, and revocation with a synthetic account. Live ChatGPT acceptance of the combined HTTPS endpoint remains pending. [Passing Docker compatibility check](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084916686/job/150988026999)
 
 ### Exercise MCP Inspector OAuth locally
 

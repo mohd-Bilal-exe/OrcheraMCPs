@@ -4412,6 +4412,8 @@ All three jobs passed at `3cb8a91`. The Docker acceptance test activated the bro
 
 On goal continuation, rechecked OpenAI’s official authentication documentation and the stable public metadata document. Added a separate non-blocking CI compatibility step against the built Docker image. The running issuer fetches the published document without a pre-registered row for that client. The harness sends requests only to the local issuer, checks the exact ChatGPT callback without following it, and attempts the public PKCE exchange and published MCP invocation. It uses synthetic credentials and has no OpenAI session. The existing deterministic job still verifies the full flow independently of the external metadata service. [OpenAI authentication](https://developers.openai.com/plugins/build/auth) · [ChatGPT client metadata](https://chatgpt.com/oauth/client.json)
 
+All three jobs passed at `4cfef4a`. The separate external-metadata step itself also passed. The Docker authorization server fetched the published stable document, accepted the exact callback and a public PKCE token exchange, and verified the MCP SDK invocation for the browser-published capability, refresh, bearer revocation, and sign-out. The harness validated the callback without sending the authorization code to that destination. This proves the packaged CIMD path against live public metadata. Authenticated invocation from the ChatGPT application against an operator-hosted copy remains open. [Passing published metadata job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084916686/job/150988026999)
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

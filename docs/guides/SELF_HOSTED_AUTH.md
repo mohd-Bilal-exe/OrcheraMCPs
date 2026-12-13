@@ -6,6 +6,18 @@ The proof pins Better Auth, OAuth Provider, CIMD, the Prisma adapter, and the Be
 
 ## Setup
 
+For a Docker-only install, clone or download the repository and run these commands from its root with Docker Compose installed.
+
+```sh
+docker compose -f compose.auth-proof.yaml build studio
+docker compose -f compose.auth-proof.yaml run --rm studio setup
+docker compose -f compose.auth-proof.yaml up -d --wait studio
+```
+
+The build creates `orchera-auth-proof:local`. Setup initializes one private PostgreSQL database and prompts for the first administrator. Open [Studio on port 3010](http://127.0.0.1:3010/studio) to edit graphs with nodes, define and publish capabilities, and copy project or profile MCP URLs. The `auth-state` and `postgres-data` volumes hold installation secrets and application data. Keep both volumes across upgrades and preserve them together when backing up an installation. For remote clients, set `AUTH_PROOF_MODE=oauth` and the approved `AUTH_PROOF_ORIGIN` before the first setup, then follow the HTTPS gateway instructions below. Docker publishes only the Studio gateway listener on the host’s loopback interface.
+
+### Host runtime with managed PostgreSQL
+
 After cloning the repository and running `pnpm install --frozen-lockfile`, run `pnpm auth:proof start --studio`. The command initializes `.env.auth-proof`, preserves existing secrets, generates the isolated Prisma client, starts the proof PostgreSQL Compose service, applies migrations, and prompts for the first administrator’s email and hidden password. Public signup is disabled.
 
 The combined launcher creates one application database and applies Studio migrations to `public` and Better Auth migrations to `orchera_auth`, then builds and starts Studio. The initial administrator uses the same Orchera UUID for sign-in and Studio. The launcher prints the Studio URL. You can split preparation and launch with `pnpm auth:proof setup --studio` followed by `pnpm auth:proof serve`. The local default is `http://127.0.0.1:3010`.
@@ -52,7 +64,7 @@ On an isolated loopback test database, apply the proof migrations and run `node 
 3. Run `node backend/proofs/auth/exercise.ts`. The script links a synthetic Better Auth account to an existing owner UUID, saves and approves a `staging_add` graph through the Studio API, publishes it, and invokes it through the regular execution route using an opaque access token. It checks both MCP SDK modes, refresh, revocation, exact audience, membership, a project and user-scoped capability grant, and an introspection outage.
 4. To include a Studio page check, start `pnpm dev:frontend` with `CONTROL_HOST=127.0.0.1`, `CONTROL_PORT` set to the proof port, and `ORCHERA_STUDIO_PUBLIC_ORIGIN` set to the proof origin. Set `AUTH_STUDIO_REHEARSAL_FRONTEND` to the local frontend origin before running the exercise. Leave the proof port available for the exercise itself. The script checks server-rendered signed-out, project list, and project detail pages.
 
-The Studio exercise also creates a project through the regular API after startup. The existing CIMD client discovers its UUID-based URL and invokes a graph without client registration or a restart. If initial provisioning fails, discovery retries from the saved project once the provider is available. This behavior currently runs in the local Studio exercise.
+The Studio exercise also creates a project through the regular API after startup. The existing CIMD client discovers its UUID-based URL and invokes a graph without client registration or a restart. If initial provisioning fails, discovery retries from the saved project once the provider is available. The `verify` CI job runs the certificate-verified loopback variant on a freshly migrated database with synthetic client metadata.
 
 The exercise imports synthetic legacy grants and uses the persisted capability grant for execution. It checks that rebuilding the app preserves access and that removing the grant denies the same bearer. See the [legacy grant audit and import commands](../architecture/AUTHENTICATION.md#reconcile-legacy-grants-on-an-isolated-copy).
 

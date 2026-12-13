@@ -20,6 +20,7 @@ import {
 } from './studio-rehearsal.ts';
 
 const config = readConfig(process.env);
+const container = process.env.AUTH_PROOF_CONTAINER === '1';
 const { auth, db } = openProof(config);
 const [command, kind, rawId, rawProjectId] = process.argv.slice(2);
 const studioOrigin = config.includeManagement
@@ -80,7 +81,8 @@ try {
     else if (!(await db.bootstrap.findUnique({ where: { id: 1 } })))
       throw new Error('Run proof setup first');
     else await verifySetup();
-    if (command === 'start' && studioOrigin) await buildStudioFrontend(config, studioOrigin);
+    if (command === 'start' && studioOrigin && !container)
+      await buildStudioFrontend(config, studioOrigin);
     const pool = studioOrigin ? openStudioRehearsal(process.env) : undefined;
     try {
       if (pool) await initializeStudioAdmin(pool, db, config);
@@ -110,7 +112,7 @@ try {
     for (const signal of ['SIGINT', 'SIGTERM'] as const)
       process.once(signal, () => void app.close());
     try {
-      await app.listen({ host: '127.0.0.1', port: config.port });
+      await app.listen({ host: container ? '0.0.0.0' : '127.0.0.1', port: config.port });
       if (studioOrigin) {
         const child = runStudioFrontend(config, studioOrigin, 'start');
         frontend = child;
@@ -154,7 +156,7 @@ try {
         const pool = openStudioRehearsal(process.env);
         try {
           await initializeStudioAdmin(pool, db, config);
-          await buildStudioFrontend(config, studioOrigin);
+          if (!container) await buildStudioFrontend(config, studioOrigin);
         } finally {
           await pool.end();
         }

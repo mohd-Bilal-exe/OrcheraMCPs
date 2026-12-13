@@ -1,12 +1,14 @@
 # Local development
 
+Use the [Docker quick start](SELF_HOSTED_AUTH.md#setup) to try a complete local Studio and MCP installation without setting up Node, pnpm, or an external identity provider on the host. Use the workspace instructions below when changing source code or working on the external-OIDC deployment.
+
 Install Node.js 24 LTS, the pnpm version declared in package.json, and Docker with Compose v2. Run `pnpm install --frozen-lockfile`. Copy the root .env.example to .env and supply a developer-generated PostgreSQL password before starting Compose.
 
 Run `pnpm dev` for infrastructure, frontend and both planes. The frontend defaults to http://127.0.0.1:3000, control liveness to http://127.0.0.1:3001/health/live, and execution liveness to http://127.0.0.1:3002/health/live.
 
 Run `pnpm dev:all` to also start the local MCP proof at http://127.0.0.1:3003/mcp. Press Ctrl+C to stop the application servers. PostgreSQL and Redis stay running in Docker.
 
-For the isolated Better Auth proof, run `pnpm auth:proof start`. It uses a dedicated PostgreSQL database, prompts for its first administrator, and prints the dashboard and MCP URLs. See the [proof configuration and client checks](SELF_HOSTED_AUTH.md).
+Run `pnpm auth:proof start --studio` for the full Better Auth rehearsal with the workspace runtime and managed PostgreSQL. Use `pnpm auth:proof start` for the standalone arithmetic fixture. Both use a dedicated proof database and prompt for the first administrator. [Native setup and client checks](SELF_HOSTED_AUTH.md#host-runtime-with-managed-postgresql)
 
 Run `pnpm dev:local` to start or reuse all four local HTTP servers. If Docker is unavailable, the launcher starts the HTTP servers and reports that Compose was skipped.
 
@@ -16,7 +18,7 @@ For authenticated remote authoring, use a stable HTTPS Studio hostname configure
 
 Export `DATABASE_URL` and `REDIS_URL` in the shell before `pnpm test:integration`. The local database uses user and database name `orchera` on port 5432, and Redis runs on port 6379. Percent-encode special characters in the database password when constructing the connection URL. Run `pnpm db:migrate` to apply the database migrations to a local development database. The authoring integration tests apply the migrations in disposable schemas and require permission to create schemas.
 
-## Dashboard authentication
+## Dashboard authentication with external OIDC
 
 Configure a dedicated first-party Auth0 Regular Web Application with Authorization Code enabled, RS256 ID tokens, and `client_secret_basic` (Basic) token endpoint authentication. Enable the intended dashboard test connection and add the exact callback `http://127.0.0.1:3000/api/auth/callback` to Allowed Callback URLs. Use a distinct application for the ChatGPT MCP client. [Auth0 application settings](https://auth0.com/docs/get-started/applications/application-settings) · [Auth0 credential settings](https://auth0.com/docs/get-started/applications/credentials)
 

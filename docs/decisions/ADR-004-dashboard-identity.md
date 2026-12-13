@@ -15,3 +15,5 @@ A browser-managed token would give the frontend custody of provider credentials.
 ## What changed
 
 Dashboard ownership continues to protect authoring and exact-revision approval. Published Resend adds a separate runtime check for the approved connector and credential. See [ADR-015](ADR-015-published-resend-capability.md).
+
+This decision continues to describe the existing Auth0 dashboard path. The isolated Better Auth installation supplies its own session resolver and maps verified issuer and subject to the same Orchera domain identity model. See [ADR-016](ADR-016-self-hosted-authentication.md).

@@ -1,6 +1,6 @@
 # MCP compatibility proof
 
-This document records the isolated echo proof. The [system architecture](SYSTEM_ARCHITECTURE.md) covers the application and its project-scoped capability endpoint.
+This document records the isolated echo transport proof. For the current Docker installation, project and profile resources, and the client compatibility matrix, use the [self-hosting guide](../guides/SELF_HOSTED_AUTH.md). The [system architecture](SYSTEM_ARCHITECTURE.md) covers how application capabilities reach the project endpoint.
 
 Run `pnpm dev:mcp-proof` from the repository root. The standalone process listens at `http://127.0.0.1:3003/mcp` and exposes one read-only tool, `echo`, which returns a supplied message of 1–512 characters. It uses the official TypeScript SDK's request-scoped Streamable HTTP handler with the legacy stateless fallback. It shares no deployment, credential, or tenant state with either Fastify plane.
 
@@ -21,7 +21,7 @@ npx --yes @modelcontextprotocol/inspector@2.17.0 --cli http://127.0.0.1:3003/mcp
 
 Real ChatGPT verification requires a separately authorized, reachable HTTPS test endpoint and an eligible ChatGPT workspace. The loopback proof has no authentication. Current integration guidance documents protected-resource discovery, authorization-server discovery, PKCE S256, resource indicators, and client metadata or registration. The eventual resource server must reject tokens issued for other audiences and enforce scopes alongside Orchera authorization. [OpenAI authentication guidance](https://developers.openai.com/plugins/build/auth)
 
-Auth0 is a hosted candidate with published MCP and CIMD support. Keycloak is a self-hosted candidate whose current guide identifies CIMD and resource indicators as experimental. A provider decision requires live checks against a test tenant for discovery, ChatGPT registration and callback, PKCE rejection, resource binding, and rejection of tokens with the wrong audience. [Auth0 MCP release notes](https://auth0.com/changelog?version=v202643) · [Keycloak MCP compatibility](https://www.keycloak.org/securing-apps/mcp-authz-server)
+The initial OAuth research compared Auth0 and Keycloak. The hosted echo proof and existing staging use Auth0. The Docker compatibility proof uses Better Auth. Its CI verifies audience isolation, public PKCE, refresh, and revocation. The operator-hosted ChatGPT test and any deployed provider switch remain open. [Authentication architecture and release gates](AUTHENTICATION.md)
 
 ### MVP-05 live verification
 

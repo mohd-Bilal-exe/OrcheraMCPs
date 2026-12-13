@@ -4,11 +4,13 @@
 
 Orchera is open-source, harness-independent capability infrastructure. Build and test reusable capabilities in Studio, re-export existing tools directly, and publish approved revisions through MCP for compatible agent harnesses.
 
-[Get started](docs/guides/LOCAL_DEVELOPMENT.md) · [Self-hosting](docs/guides/SELF_HOSTING.md) · [Google Cloud staging](docs/guides/GCP_STAGING.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+[Self-host with Docker](docs/guides/SELF_HOSTED_AUTH.md#setup) · [Local development](docs/guides/LOCAL_DEVELOPMENT.md) · [Google Cloud staging](docs/guides/GCP_STAGING.md) · [MVP tracker](docs/MVP_TRACKER.md) · [Roadmap](docs/IMPLEMENTATION_PLAN.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+
+The [self-hosted authentication setup](docs/guides/SELF_HOSTED_AUTH.md#setup) builds a Docker image for Studio, capability publishing, and MCP with an Orchera-managed sign-in. The guide includes the HTTPS setup for remote client testing.
 
 ## Current status
 
-Studio supports authenticated draft authoring and testing. The execution plane serves approved deterministic graphs and direct MCP re-exports through a project endpoint. Compact node configuration and published Resend email are the next planned milestone. See the [local development guide](docs/guides/LOCAL_DEVELOPMENT.md) for setup and the [implementation status](docs/IMPLEMENTATION_STATUS.md) for verification.
+Studio supports authenticated node editing, draft testing, and approval and activation of saved revisions. The execution plane serves approved graphs and direct MCP re-exports through a project endpoint. The isolated Docker setup has one Orchera-managed issuer and one PostgreSQL service. CI verified installation, browser authoring, OAuth-authenticated invocation, refresh, revocation, and restart persistence. A live ChatGPT invocation against an operator-hosted Docker copy remains open. Existing staging still uses Auth0. [Implementation status](docs/IMPLEMENTATION_STATUS.md)
 
 | Command                  | Purpose                                         |
 | ------------------------ | ----------------------------------------------- |

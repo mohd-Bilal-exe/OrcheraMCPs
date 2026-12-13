@@ -32,6 +32,222 @@ jobs:
       - run: pnpm infra:up
       - run: pnpm db:deploy
       - run: pnpm test:integration
+      - name: Exercise published MCP capabilities with opaque OAuth tokens
+        run: |
+          docker compose exec -T postgres createdb -U orchera orchera_studio_rehearsal
+          export AUTH_STUDIO_REHEARSAL_DATABASE_URL="${DATABASE_URL%/*}/orchera_studio_rehearsal"
+          export AUTH_PROOF_DATABASE_URL="$AUTH_STUDIO_REHEARSAL_DATABASE_URL?schema=orchera_auth"
+          export AUTH_PROOF_MODE=test AUTH_PROOF_ORIGIN=https://127.0.0.1:3041 AUTH_PROOF_PORT=3040
+          export AUTH_PROOF_SECRET="$(openssl rand -hex 32)"
+          export AUTH_PROOF_INTROSPECTION_SECRET="$(openssl rand -hex 32)"
+          tls=$(mktemp -d)
+          trap 'rm -f "$tls/cert.pem" "$tls/key.pem"; rmdir "$tls"' EXIT
+          export AUTH_PROOF_LOOPBACK_TLS_CERT="$tls/cert.pem" AUTH_PROOF_LOOPBACK_TLS_KEY="$tls/key.pem"
+          openssl req -x509 -newkey rsa:2048 -noenc -days 1 -subj '/CN=127.0.0.1' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout "$AUTH_PROOF_LOOPBACK_TLS_KEY" \
+            -out "$AUTH_PROOF_LOOPBACK_TLS_CERT"
+          DATABASE_URL="$AUTH_STUDIO_REHEARSAL_DATABASE_URL" pnpm db:deploy
+          prisma=backend/node_modules/prisma/build/index.js
+          config=backend/proofs/auth/prisma.config.ts
+          node "$prisma" generate --config "$config"
+          node "$prisma" migrate deploy --config "$config"
+          NODE_EXTRA_CA_CERTS="$AUTH_PROOF_LOOPBACK_TLS_CERT" node backend/proofs/auth/exercise.ts
+
+  self-hosted-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AUTH_PROOF_MODE: oauth
+      AUTH_PROOF_ORIGIN: https://localhost:3443
+      COMPOSE_FILE: compose.auth-proof.yaml
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: docker compose build studio
+      - name: Export and reload the self-hosted image
+        if: github.event_name == 'push'
+        run: |
+          bundle="$RUNNER_TEMP/orchera-self-hosted"
+          mkdir -p "$bundle"
+          image=orchera-auth-proof:local
+          id=$(docker image inspect --format '{{.Id}}' "$image")
+          docker image save "$image" | gzip -n > "$bundle/orchera-auth-linux-amd64.tar.gz"
+          git archive --format=tar.gz --prefix=Orchera/ -o "$bundle/orchera-source.tar.gz" HEAD
+          (
+            cd "$bundle"
+            sha256sum orchera-auth-linux-amd64.tar.gz orchera-source.tar.gz > SHA256SUMS
+          )
+          docker image rm "$image"
+          docker image load --input "$bundle/orchera-auth-linux-amd64.tar.gz"
+          test "$id" = "$(docker image inspect --format '{{.Id}}' "$image")"
+      - run: docker compose up -d --wait postgres
+      - name: Bootstrap Studio inside the Docker image
+        run: |
+          python3 - <<'PY'
+          import errno
+          import os
+          import pty
+          import re
+          import secrets
+          import subprocess
+
+          terminal, input_fd = pty.openpty()
+          password = secrets.token_urlsafe(24).encode()
+          prompts = [
+              (b'Administrator email: ', b'operator@example.test'),
+              ('Administrator password (12–128 characters): '.encode(), password),
+              (b'Repeat password: ', password),
+          ]
+          with subprocess.Popen(
+              ['docker', 'compose', 'run', '--rm', 'studio', 'setup'],
+              stdin=input_fd, stdout=input_fd, stderr=input_fd,
+          ) as setup:
+              os.close(input_fd)
+              output = b''
+              while True:
+                  try:
+                      chunk = os.read(terminal, 4096)
+                  except OSError as error:
+                      if error.errno == errno.EIO:
+                          break
+                      raise
+                  if not chunk:
+                      break
+                  output += chunk
+                  if prompts and prompts[0][0] in output:
+                      prompt, answer = prompts.pop(0)
+                      output = output.split(prompt, 1)[1]
+                      os.write(terminal, answer + b'\n')
+              os.close(terminal)
+              if setup.wait() or prompts:
+                  safe = re.sub(rb'postgres(?:ql)?://\S+', b'[database URL]', output.replace(password, b'[password]'))
+                  print(safe.decode(errors='replace'))
+                  raise SystemExit('Managed Studio setup failed or did not bootstrap an administrator')
+          path = os.path.join(os.environ['RUNNER_TEMP'], 'orchera-auth-password')
+          with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as file:
+              file.write(password)
+          PY
+      - name: Repeat setup and verify Studio through the HTTPS gateway
+        run: |
+          docker compose run -T --rm studio setup </dev/null
+          override="$RUNNER_TEMP/orchera-auth-gateway.yaml"
+          cat > "$override" <<'YAML'
+          services:
+            gateway:
+              ports: !override ['127.0.0.1:3443:3443']
+          YAML
+          docker compose -f "$COMPOSE_FILE" -f "$override" up -d --wait gateway
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/orchera-caddy-root.pem"
+          for attempt in {1..20}; do
+            if docker compose --profile https cp gateway:/data/caddy/pki/authorities/local/root.crt "$NODE_EXTRA_CA_CERTS" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          test -s "$NODE_EXTRA_CA_CERTS"
+          curl -fsS --cacert "$NODE_EXTRA_CA_CERTS" --retry 30 --retry-all-errors --retry-delay 1 \
+            --retry-max-time 60 "$AUTH_PROOF_ORIGIN/studio" >/dev/null
+          docker compose exec -T postgres psql -X -U orchera -d orchera_studio_rehearsal \
+            -v ON_ERROR_STOP=1 -v callback="$AUTH_PROOF_ORIGIN/fixture-callback" <<'SQL'
+          INSERT INTO orchera_auth."oauthClient" (
+            "id", "clientId", "name", "tokenEndpointAuthMethod", "redirectUris",
+            "grantTypes", "responseTypes", "scopes", "requirePKCE"
+          ) VALUES (
+            gen_random_uuid()::text, 'orchera-browser-ci', 'Orchera browser CI', 'none', ARRAY[:'callback'],
+            ARRAY['authorization_code', 'refresh_token'], ARRAY['code'], ARRAY['mcp:tools', 'offline_access'], true
+          );
+          SQL
+          browser_dir="$RUNNER_TEMP/orchera-browser"
+          npm install --prefix "$browser_dir" --no-audit --no-fund --no-package-lock \
+            playwright@1.58.2 @modelcontextprotocol/client@2.4.0
+          cp scripts/check-studio-browser.mjs "$browser_dir/"
+          export ORCHERA_BROWSER_CERTIFICATE_KEY="$(
+            openssl s_client -connect 127.0.0.1:3443 -servername localhost -verify_return_error -verify_hostname localhost \
+              -CAfile "$NODE_EXTRA_CA_CERTS" </dev/null 2>/dev/null |
+              openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER |
+              openssl dgst -sha256 -binary | openssl base64 -A
+          )"
+          node "$browser_dir/check-studio-browser.mjs"
+          docker compose -f "$COMPOSE_FILE" -f "$override" --profile https down
+          docker compose -f "$COMPOSE_FILE" -f "$override" up -d --wait gateway
+          curl -fsS --cacert "$NODE_EXTRA_CA_CERTS" --retry 30 --retry-all-errors --retry-delay 1 \
+            --retry-max-time 60 "$AUTH_PROOF_ORIGIN/studio" >/dev/null
+          printf 'NODE_EXTRA_CA_CERTS=%s\nORCHERA_BROWSER_CERTIFICATE_KEY=%s\n' \
+            "$NODE_EXTRA_CA_CERTS" "$ORCHERA_BROWSER_CERTIFICATE_KEY" >> "$GITHUB_ENV"
+          project=$(node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+
+          const origin = process.env.AUTH_PROOF_ORIGIN;
+          const passwordFile = join(process.env.RUNNER_TEMP, 'orchera-auth-password');
+          const password = await readFile(passwordFile, 'utf8');
+          const json = { origin, 'content-type': 'application/json' };
+          const request = (path, options) => fetch(origin + path, {
+            redirect: 'error', signal: AbortSignal.timeout(10_000), ...options,
+          });
+          assert.equal((await request('/api/projects')).status, 401);
+          const login = await request('/api/auth/sign-in/email', {
+            method: 'POST', headers: json,
+            body: JSON.stringify({ email: 'operator@example.test', password }),
+          });
+          assert.equal(login.status, 200);
+          const cookies = login.headers.getSetCookie();
+          assert(cookies.some(cookie => /;\s*Secure(?:;|$)/i.test(cookie)), 'Expected a Secure cookie');
+          const cookie = cookies.map(value => value.split(';', 1)[0]).join('; ');
+          const read = async (path) => {
+            const response = await request(path, { headers: { cookie } });
+            assert.equal(response.status, 200);
+            return response.json();
+          };
+          const browserProject = (await read('/api/projects')).find(item => item.name === 'Browser proof');
+          assert.ok(browserProject, 'The browser project must survive container recreation');
+          const projectPath = `/api/projects/${browserProject.id}`;
+          const tool = (await read(`${projectPath}/capabilities`)).find(item => item.name === 'browser_add');
+          assert.ok(tool, 'The browser capability must survive container recreation');
+          const deployment = await read(`${projectPath}/capabilities/${tool.id}/deployments`);
+          assert.equal(deployment.activeRevision, tool.headRevision);
+          assert.ok(deployment.deploymentId);
+          assert.ok((await read(`${projectPath}/mcp-grants`)).some(member => member.isSelf && member.execution.includes(tool.id)));
+          console.error('Container recreation preserved the administrator, project, deployment, grant, and TLS trust.');
+          const created = await request('/api/projects', {
+            method: 'POST', headers: { ...json, cookie },
+            body: JSON.stringify({ name: 'Gateway proof' }),
+          });
+          assert.equal(created.status, 201);
+          const { id } = await created.json();
+          const logout = await request('/api/auth/logout', {
+            method: 'POST', headers: { ...json, cookie },
+          });
+          assert.equal(logout.status, 200);
+          assert.equal((await request('/api/projects', { headers: { cookie } })).status, 401);
+          console.log(id);
+          JS
+          )
+          node scripts/check-mcp-oauth.mjs --self-hosted "$AUTH_PROOF_ORIGIN" "$project"
+      - name: Exercise the published ChatGPT metadata document
+        continue-on-error: true
+        run: node "$RUNNER_TEMP/orchera-browser/check-studio-browser.mjs" --published-chatgpt-metadata
+      - name: Upload the verified self-hosting bundle
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: orchera-self-hosted-linux-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/orchera-self-hosted/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - name: Print Studio startup logs on failure
+        if: failure()
+        run: docker compose --profile https logs --no-color studio gateway
+      - name: Remove disposable proof resources
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/orchera-auth-password" "$RUNNER_TEMP/orchera-caddy-root.pem"
+          docker compose --profile https down --volumes
 
   staging-image:
     runs-on: ubuntu-latest

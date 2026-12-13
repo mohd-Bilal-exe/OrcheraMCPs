@@ -1,6 +1,6 @@
 # Orchera MVP tracker
 
-Updated 2026-12-02. The committed implementation baseline is main at `fda1de3`.
+Updated 2026-12-13. The verified Docker packaging baseline is `c7207f0` on `codex/self-hosted-auth-proof`. Existing deployment evidence remains under the relevant MVP items.
 
 Use this file to pick the next unblocked item and track it through verification. Update the affected item and its evidence when implementation changes. Mark an item complete once its acceptance check passes. Record task history in the [Codex evidence log](../CODEX_EVIDENCE.md).
 
@@ -25,6 +25,8 @@ Use the [requirements index](REQUIREMENTS.md) to locate the master acceptance cr
 | Verification baseline       | 12 automated tests, workspace type checks and builds, clean production dependency audit at the verified revision, and successful PostgreSQL/Redis CI integration checks                                                    | [Implementation status](IMPLEMENTATION_STATUS.md) · [Evidence log](../CODEX_EVIDENCE.md)                         |
 
 ## Remaining MVP work
+
+The Docker self-hosting path passed CI for installer bootstrap, graph editing and activation in Chrome, authenticated MCP invocation of that deployment, refresh and revocation, and container recreation. The job also used the published ChatGPT CIMD document with a synthetic account. MVP-05 and MVP-12 stay open for live client acceptance against an operator-hosted Docker installation. The existing Auth0 staging walkthrough has separate open checks. [Passing Docker CI](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104) · [Release walkthrough](guides/MVP_RELEASE_WALKTHROUGH.md)
 
 Dependencies use the item IDs below.
 

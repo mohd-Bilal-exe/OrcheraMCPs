@@ -6,6 +6,8 @@ Use GitHub's private vulnerability reporting form to report an issue. Include th
 
 Orchera is in early development. The repository has no supported production release yet.
 
+The isolated Docker authentication package is for evaluating Studio and MCP with synthetic accounts and disposable data. It creates a first administrator through the operator terminal and keeps public signup and DCR disabled. Installation secrets and database state live in separate volumes. Use only an HTTPS origin you control for remote checks. Keep authorization URLs, query strings, and credentials out of proxy logs. [Docker operator guide](docs/guides/SELF_HOSTED_AUTH.md) · [Authentication boundaries](docs/architecture/AUTHENTICATION.md)
+
 ## Engineering requirements
 
 - Authoring and invocation enforce project membership or resource-specific token audience, scope, tenant ownership, and tool permissions. Revocation applies to existing deployments.

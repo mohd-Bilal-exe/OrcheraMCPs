@@ -17,7 +17,7 @@ The first connector publication requirement is Resend email with a bounded, owne
 
 ## Acceptance
 
-Complete a feature when its applicable backend behavior, validation, authorization, frontend integration, and tests pass. Record the affected MVP ID or master criterion, commands and results, and any remaining dependencies in the evidence log. Keep live OAuth and ChatGPT checks open until verified against an authorized HTTPS endpoint and test tenant.
+Complete a feature when its applicable backend behavior, validation, authorization, frontend integration, and tests pass. Record the affected MVP ID or master criterion, commands and results, and any remaining dependencies in the evidence log. Verify Docker self-hosting from a clean checkout through bootstrap, node editing, capability activation, authenticated MCP invocation, and container recreation. Record live ChatGPT and other client checks separately from synthetic SDK tests. Use an authorized HTTPS endpoint for live verification and a separate approval for any deployed provider switch. [Release walkthrough](guides/MVP_RELEASE_WALKTHROUGH.md)
 
 See the [security boundaries](../SECURITY.md), [architecture](../architecture.md), and [implementation plan](IMPLEMENTATION_PLAN.md).
 

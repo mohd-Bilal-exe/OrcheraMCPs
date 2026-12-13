@@ -92,6 +92,7 @@ if (preparing) {
   const targets = managed ? managedDatabaseTargets(process.env) : undefined;
   const prisma = 'backend/node_modules/prisma/build/index.js';
   const prismaConfig = `${proof}/prisma.config.ts`;
+  run(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'packages/contracts']);
   run(process.execPath, [prisma, 'generate', '--config', prismaConfig]);
   run(process.execPath, [
     '--input-type=module',

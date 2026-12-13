@@ -4372,6 +4372,62 @@ Both disposable PostgreSQL runs measured the same nine reads per verification. T
 
 The user asked to continue the authentication work and push the code. Collected the completed validation run after resuming. Workspace lint, workspace and standalone proof type checks, all 61 unit tests, and the backend build passed. Prepared the changes for `codex/self-hosted-auth-proof` from the verified `origin/main` base. The unrelated root `index.html` stays outside the commit. The branch carries the isolated compatibility proof and additive migration work. The approved public HTTPS rehearsal and a separate provider-switch decision remain open.
 
+Pushed and verified commit `ec2b417` on `origin/codex/self-hosted-auth-proof`. Hosted CI passed the workspace checks, build, 61 unit tests, and integration suite. The staging-image job failed before the gateway checks because Compose populated the optional `EXECUTION_MCP_GRANTS` variable with an empty string. The verifier on `main` already required valid JSON when the variable was present. Confirmed the failure with the built config reader, then changed the Compose default to `[]`. A compiled execution service using this default passed its health check, returned HTTP 200 with the exact protected-resource metadata, and returned HTTP 401 to an anonymous MCP request. [Initial CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/48978289792)
+
+Pushed the staging default fix in `04dee2b`. GitHub Actions confirmed that both `verify` and `staging-image` passed on that commit. The container job runs as a CI smoke test and did not deploy the authentication provider. [Passing CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49080925136)
+
+On goal continuation, added a separate `self-hosted-auth` CI job for the installation flow documented in the proof guide. It starts the managed PostgreSQL service through the root setup command, uses an interactive terminal and generated synthetic credentials to bootstrap Studio, repeats setup without a terminal, and checks that the environment file is preserved. It then starts the configured Studio, checks the page and issuer discovery, and verifies that anonymous project API access is denied. Runner cleanup removes the disposable database. The Windows workspace has no Docker command, and WSL reports `Wsl/E_ACCESSDENIED`, so the full Compose check requires the hosted runner. Production authentication and the pending public-client gate are unchanged.
+
+The first hosted run passed the workspace verification job and failed during managed Studio setup. The bootstrap driver hid child output, which prevented confirming the exact error. A clean checkout revealed a missing prerequisite in the root setup command. The shared contracts workspace exports JavaScript from `dist`, and the proof loads it before starting Studio. Setup now builds the contracts before loading proof modules. The next hosted run will print sanitized command output on failure. The contracts build, Python driver syntax, formatting, and evidence validation passed locally. [First managed setup run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49081377958)
+
+At `dadfb22`, the `self-hosted-auth` and `verify` jobs passed. The managed check verified clone and frozen install, first-time bootstrap and PostgreSQL migration, non-interactive setup retry with an unchanged environment file, Studio and issuer availability, and HTTP 401 for an anonymous project API request. The check ran on an isolated runner. No public endpoint or provider switch was exercised. Updated the installation gate in the compatibility matrix. [Passing managed setup job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49081566675/job/150977537715)
+
+On goal continuation, added a one-host Caddy configuration for the disposable Studio and OAuth proof, linked it from both self-hosting guides, and extended the managed setup job to use it over certificate-verified loopback HTTPS. The CI fixture checks production-built Studio, a Secure session, project creation and OAuth provisioning, sign-out, rejection of the prior session, and the same credential-free readiness command documented for operators. It uses a temporary private password file and removes the gateway and proof database after the run. Public exposure and provider cutover still require their existing release gates.
+
+GitHub Actions passed the HTTPS managed setup check at `59ea382` with Caddy 2.11.9. The operator readiness command matched both protected-resource URLs, scopes, and challenges, and confirmed the single issuer and S256. The gateway check also passed HTTPS login, authenticated project creation, and sign-out with the old Studio session rejected. Workspace verification passed. The gateway was accessed only over loopback with the test CA and a synthetic operator account. [Passing HTTPS job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49081933560/job/150978694963)
+
+On goal continuation, wired the existing Studio OAuth exercise into the hosted `verify` job. The check creates a dedicated database in the runner’s disposable PostgreSQL service, applies both migration sets, and supplies a short-lived loopback TLS certificate to the SDK exercise. It covers dynamic resource lifecycle, both transport modes, exact audiences, published graph invocation, refresh, revocation, and live authorization. The test uses synthetic CIMD data and leaves public client acceptance open.
+
+The user clarified the completion criteria for the open-source Docker release. A fresh checkout should run graph editing with nodes, capability definition and publishing, and authenticated GPT connectivity. Added the `auth-proof` image target and `compose.auth-proof.yaml` without changing the default staging image target. The image includes the existing Studio UI and application routes, uses one PostgreSQL container on the Compose network, creates persistent installation secrets, and uses the operator terminal for initial administrator setup. Studio listens on host loopback for its HTTPS gateway. Updated CI to build this image and use it for the existing certificate-verified gateway check. Production provider cutover remains gated.
+
+Local lint, workspace types, formatting, evidence validation, and CI fixture syntax passed. A local configuration check confirmed that the Compose database name resolves only in container mode and arbitrary database hostnames are rejected. At `2158531`, GitHub passed the published graph OAuth exercise and the legacy staging packaging check. The new image built, PostgreSQL started, and administrator setup and retry completed. Studio then failed the container health check. A local HTTP listener confirmed that Node 24 `fetch` replaced the supplied canonical Host with the loopback address, which the proof rejects. The Compose probe now uses `node:http` to preserve Host, and CI captures Studio startup logs on failure. Linked Docker-only setup from the README. [First image run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49082390132)
+
+GitHub Actions passed all three jobs at `ac0d9cb`. The image check built the Compose target on a fresh runner, created durable secrets, migrated PostgreSQL, bootstrapped the operator, repeated setup without prompting, and passed the authenticated Studio and OAuth discovery checks through certificate-verified loopback HTTPS. The separate `verify` job passed the graph-backed OAuth exercise and the staging image check passed on the unchanged default target. The image has not yet been tested with a live ChatGPT connection against an approved public origin. [Passing image and OAuth run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49082758712)
+
+On goal continuation, added a browser walkthrough to the Docker image CI job. It uses the built Studio UI to sign in, create a project and capability, change a node input to a literal, run the saved graph, approve and activate it, reload, and sign out. Playwright 1.58.2 is installed in a temporary runner directory and uses the runner’s Chrome only against the isolated HTTPS origin. The browser pins the test certificate’s key after the gateway certificate has been verified against its local CA. Tightened the Docker context allowlist to the proof source, schema, and migrations. No runtime dependency was added. [Playwright package manifest](https://registry.npmjs.org/playwright/1.58.2)
+
+All three jobs passed at `61dc746`. The Chrome test edited the addition node, ran the saved graph and received `10`, approved and activated the revision, verified it remained active after reload, and signed out. The Docker job also verified both MCP discovery URLs and the issuer. [Passing browser job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49083244593/job/150982782662)
+
+The user clarified that self-hosting means preparing the open-source repository for independent operators. Added an optional Caddy service to the same Compose file and instructions for running the readiness check from the image, so an operator can set up HTTPS and verify MCP without installing Node.js or Caddy on the host. The operator owns the hostname and infrastructure. CI exercises the bundled gateway on loopback with synthetic data. No public deployment was made.
+
+The bundled gateway and Studio both started in the first CI run. The TLS request failed when it used a bare IP through Docker port forwarding. The same Caddyfile had worked with that IP in host-network mode. The gateway fixture now uses `localhost` and sends explicit server-name negotiation in the certificate check, matching the hostname-based operator setup. [First bundled gateway run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49083538365)
+
+All three jobs passed at `21a3f68`. The self-hosted job started the bundled Compose gateway, verified its TLS certificate, repeated the Studio browser walkthrough, and checked both MCP audiences and their issuer. The hosted verification used a disposable runner on loopback. Live ChatGPT against an independently hosted instance remains open. [Passing bundled gateway run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49083814709)
+
+On goal continuation, extended the Docker browser test to grant execution to the installer’s test account and invoke the same capability it edited, approved, and activated in Studio. The fixture inserts a single public OAuth test client directly into disposable CI PostgreSQL. It uses browser consent, PKCE S256, the production image’s public token endpoint, and the pinned MCP SDK over the bundled TLS gateway. It checks the edited sum of `10`, refresh, and bearer revocation. The normal CIMD exercise remains independent. No client was added to application setup or enabled on a deployed installation.
+
+The first extended run built and started the Docker stack and reached the Studio execution grant. Playwright’s `check()` expected the controlled checkbox to change immediately. Studio waits for the permission API before setting its state. The revised test clicks the control, waits for the save confirmation, and then verifies the checked state. The README now links directly to the Docker setup in its main navigation. [First combined browser and MCP run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084228209)
+
+All three jobs passed at `3cb8a91`. The Docker acceptance test activated the browser-edited capability, confirmed the execution grant, completed OAuth consent, called that exact capability through the MCP SDK, and received `{"sum":10}`. It repeated the invocation after refresh and received HTTP 401 for the revoked bearer. The separately hosted CIMD exercise also passed. No live ChatGPT session was used in the Docker job. [Passing browser-to-MCP job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084511574/job/150986772455)
+
+On goal continuation, rechecked OpenAI’s official authentication documentation and the stable public metadata document. Added a separate non-blocking CI compatibility step against the built Docker image. The running issuer fetches the published document without a pre-registered row for that client. The harness sends requests only to the local issuer, checks the exact ChatGPT callback without following it, and attempts the public PKCE exchange and published MCP invocation. It uses synthetic credentials and has no OpenAI session. The existing deterministic job still verifies the full flow independently of the external metadata service. [OpenAI authentication](https://developers.openai.com/plugins/build/auth) · [ChatGPT client metadata](https://chatgpt.com/oauth/client.json)
+
+All three jobs passed at `4cfef4a`. The separate external-metadata step itself also passed. The Docker authorization server fetched the published stable document, accepted the exact callback and a public PKCE token exchange, and verified the MCP SDK invocation for the browser-published capability, refresh, bearer revocation, and sign-out. The harness validated the callback without sending the authorization code to that destination. This proves the packaged CIMD path against live public metadata. Authenticated invocation from the ChatGPT application against an operator-hosted copy remains open. [Passing published metadata job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084916686/job/150988026999)
+
+On goal continuation, added automatic restart policies for the Docker-only Studio and PostgreSQL services and documented the volume-preserving update procedure. The CI check now removes and recreates the stack’s containers while retaining the volumes. It checks the existing TLS trust, then signs in with the original administrator and checks that the browser-authored deployment and its execution grant survive. The default branch still requires review of the proof branch before it includes the open-source Docker path.
+
+All three jobs passed at `21b4923`. The Docker job recreated the containers with the original volumes, verified the existing certificate trust and administrator sign-in, and confirmed the browser-authored project, active deployment, and execution grant remained in place. The published ChatGPT CIMD check also passed after recreation. A read-only GitHub comparison confirmed that `main` includes the initial proof history while the later Docker Compose path is on `codex/self-hosted-auth-proof`. No open pull request used that branch at the time of the check. [Passing persistence run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49085376528)
+
+On goal continuation, checked the current GitHub comparison and hosted results before preparing the Docker branch for review. The comparison against `main` contains the Docker image and Compose setup, documentation, isolated proof adjustments, and CI coverage. The verified production-provider release gates remain in the guide. This review step prepares the code for the default checkout without changing an installed system or the production provider.
+
+The GitHub connector rejected draft pull request creation with HTTP 403 and `Resource not accessible by integration`. The repository’s browser comparison reported that the branches can merge, displayed 15 commits and 15 changed files, and showed a signed-out browser session. No pull request was created. The self-hosted image, staging image, and workspace verification jobs are green at the code commit `21b4923`. [GitHub comparison](https://github.com/mohd-Bilal-exe/OrcheraMCPs/compare/main...codex/self-hosted-auth-proof)
+
+On goal continuation, added a short-lived Linux `amd64` download bundle to passing GitHub push runs so operators can try the same image CI tested. The job exports the image and matching tracked source, records SHA-256 checksums, reloads the image, and checks its ID before starting the installation tests. Upload runs only after the required tests pass. The archive contains an image saved before administrator bootstrap and has no runtime volumes, accounts, or installation secrets. Updated the guide with source and prebuilt installation options. No image registry or deployment was created. [Docker image export](https://docs.docker.com/reference/cli/docker/image/save/) · [GitHub artifact download](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+
+All three jobs passed at `c7207f0`. The self-hosted job reloaded the archive, matched the image ID, and used the loaded image for the browser, MCP invocation, restart, and published ChatGPT metadata checks. GitHub lists the bundle as available, with a size of 493,391,777 bytes and expiry on December 20. The exported bytes were checked on the runner before upload. [Passing bundle run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104) · [Download verified bundle](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104/artifacts/16664930725)
+
+On goal continuation, rechecked the hosted workflow, artifact, and GitHub branch comparison. The bundle remains available, all three jobs passed, and the real published ChatGPT metadata step passed. This verifies the Docker installation, graph editing, capability publication, OAuth mechanics, and SDK invocation. Verification from the live ChatGPT app against an operator-hosted copy still requires an operator-provided endpoint. The user clarified that the deliverable is code and packaging for independent operators, so no public instance was provisioned. GitHub review remains separate because the connector rejected draft creation and `main` lacks the later Compose changes. Production Auth0 remains in use.
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.
@@ -4383,3 +4439,189 @@ Repeat sign-out and the now-verified loopback staging-owner rehearsal on an expl
 ### Evidence references
 
 [ADR-016](docs/decisions/ADR-016-self-hosted-authentication.md), [self-hosting and compatibility matrix](docs/guides/SELF_HOSTED_AUTH.md), and [migration plan](docs/architecture/AUTHENTICATION.md).
+
+## CODEX-0063 — Align repository documentation with Docker self-hosting
+
+Date: 2026-12-13
+Agent/tool: Codex
+Git branch: codex/self-hosted-auth-proof
+Starting commit: c7207f0
+Resulting commit: Uncommitted working tree
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+Read through the repository documentation and update the guides and other documents to reflect the new implementation.
+
+### User intent
+
+Make the repository explain how independent operators can run the Docker installation, publish a capability, and connect a client. Keep existing staging instructions and the outstanding live-client checks clear.
+
+### Initial repository state
+
+The Docker implementation and CI bundle were pushed at `c7207f0`. The existing evidence file had uncommitted follow-up notes. An unrelated untracked `index.html` was present.
+
+### Context consulted
+
+Reviewed all 39 tracked Markdown files for references to the changed implementation. Checked the Compose topology, image entry point, proof configuration, Studio authoring and authorization controls, CI workflow, and the official OpenAI plugin connection and authentication instructions. The long-form specification and historical entries retain their scope and history.
+
+### Implementation approach
+
+Make the Docker guide the primary operator path. Cross-reference the native development path and the existing external OIDC topology from the relevant guides, architecture, and release material.
+
+### Decisions
+
+Describe the image and the published ChatGPT metadata verification as observed behavior. Keep live ChatGPT against operator-hosted HTTPS and any deployed provider switch open. Keep existing setup procedures for staging and prior ADR decisions with their original scope.
+
+### Changes made
+
+Updated the README, agent and contributor guidance, security notes, operator and release guides, architecture, technology stack, product and requirements summaries, implementation status and tracker, and related authentication ADRs. Added the first-capability walkthrough, current ChatGPT connection steps, and a Docker equivalent for the scoped OAuth operator commands. Corrected the combined and standalone database names.
+
+### Verification
+
+Checked 251 repository-relative links and anchors outside the chronological evidence log with no broken targets. Formatting, evidence validation, workspace lint, workspace type checks, and `git diff --check` passed. The Docker behavior documented here uses the previously verified hosted CI run at `c7207f0`. No runtime checks were rerun for this documentation-only change.
+
+### Issues encountered
+
+Several entry points still led readers to the Auth0 staging procedure. The proof guide also reused the standalone database name in its introduction and lacked a distinct guide section for the current ChatGPT flow.
+
+### Corrections and iterations
+
+Separated the independent Docker install, native rehearsal, and external OIDC staging instructions. Preserved the earlier staging and client evidence, and fixed cross-links for the revised headings.
+
+### Outcome
+
+Repository documentation reflects the verified Docker implementation and the remaining release checks. No application code or deployments changed.
+
+### Next steps
+
+Record live client outcomes and any provider decision when the applicable acceptance checks run.
+
+### Evidence references
+
+[Docker guide](docs/guides/SELF_HOSTED_AUTH.md) · [MVP release walkthrough](docs/guides/MVP_RELEASE_WALKTHROUGH.md) · [Verified Docker CI](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104) · [OpenAI plugin setup](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+## CODEX-0064 — Assess a Git-to-Render test installation
+
+Date: 2026-12-13
+Agent/tool: Codex
+Git branch: codex/self-hosted-auth-proof
+Starting commit: c7207f0
+Resulting commit: Uncommitted working tree
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+Can Orchera be hosted directly from Git or a Docker image on Render without renting a VPS, obtaining a domain, or configuring DNS? The user identified this as a new goal.
+
+### User intent
+
+Find a simpler way to run Studio, publish a test capability, and make it reachable by ChatGPT.
+
+### Initial repository state
+
+The verified Docker image and Compose guide are on the proof branch. The previous repository-wide documentation update and evidence notes are uncommitted.
+
+### Context consulted
+
+Read the image stages, Docker entry point, database and listener validation, and the current Docker guide. Checked Render documentation for Git-based Docker builds, managed HTTPS, the public runtime URL, private PostgreSQL, Blueprint environment variables, and free-tier limitations.
+
+### Implementation approach
+
+Compare the current Compose assumptions with the requirements of a managed Render service. Identify the code and configuration that a supported Render path needs before presenting runnable deployment instructions.
+
+### Decisions
+
+A managed Render web service and one private PostgreSQL database can replace VPS provisioning, Caddy, and customer-managed DNS for this proof. The Render adapter should read the platform URL and database credentials, use a build target that runs the combined application, and keep administrator bootstrap under operator control.
+
+### Changes made
+
+Recorded the feasibility assessment and exact incompatibilities in the evidence log. No Render resources were created and no runtime code changed.
+
+### Verification
+
+Confirmed the current image entry point reads secrets from a Compose volume and constructs a database URL using the Compose hostname `postgres`. It cannot be pointed directly at Render Postgres. Confirmed from Render’s documentation that a Docker service can build from Git and gets a public `onrender.com` HTTPS URL. Verified blueprint support for private database references and generated secrets.
+
+### Issues encountered
+
+The goal tool rejected creation of a new goal because the earlier goal in this thread is still unfinished. The existing blocked goal was kept as recorded.
+
+### Corrections and iterations
+
+Framed the current guide as a VPS-specific installation method. The Git-to-Render route needs different startup and bootstrap wiring and has yet to be verified.
+
+### Outcome
+
+Render is feasible as a simpler managed test host. The current branch cannot be deployed to Render as-is using only its existing image and Compose instructions.
+
+### Next steps
+
+Add and verify a Render startup path and Blueprint when proceeding with the managed-host implementation. Confirm the chosen Render deployment before creating any service, billable resource, or publicly reachable test instance.
+
+### Evidence references
+
+[Render web services](https://render.com/docs/web-services) · [Docker on Render](https://render.com/docs/docker) · [Render Blueprints](https://render.com/docs/blueprint-spec) · [Render free services](https://render.com/docs/free)
+
+## CODEX-0065 — Push the documentation and integrate the proof branch
+
+Date: 2026-12-13
+Agent/tool: Codex
+Git branch: codex/self-hosted-auth-proof
+Starting commit: c7207f0
+Resulting commit: Integration commits recorded in Git history
+Status: In progress
+Prompt fidelity: Summarized
+
+### User prompt
+
+Push the code and merge every branch to `main`.
+
+### User intent
+
+Publish the documentation updates and make the current code available from the default checkout.
+
+### Initial repository state
+
+Origin advertised only `main` at `f482948` and `codex/self-hosted-auth-proof` at `c7207f0`. The local `main` was behind its remote. The proof branch had 23 tracked documentation changes and an unrelated untracked `index.html`.
+
+### Context consulted
+
+Inspected local and remote branch heads, the GitHub comparison, the documentation diff, and the repository CI workflow. The repository workflow runs verification and isolated Compose checks on push.
+
+### Implementation approach
+
+Commit the tracked documentation on the proof branch, push it, update local `main` from origin, and merge the single outstanding branch. Publish `main` using a non-force push.
+
+### Decisions
+
+Preserve existing Git history and the untracked scratch file. This is source integration. Existing Auth0 staging and the outstanding live-client acceptance gates remain documented.
+
+### Changes made
+
+Prepared the documentation commit and updated the Docker quick start so its source instructions apply to the default checkout after integration.
+
+### Verification
+
+Verified both remote heads with `git ls-remote --heads origin`. Checked Markdown formatting, evidence validation, and Git whitespace validation before integration.
+
+### Issues encountered
+
+Local `main` needed a fast-forward to the remote baseline before merging the later proof commits.
+
+### Corrections and iterations
+
+Used the authoritative remote branch inventory to confirm there was one outstanding feature branch.
+
+### Outcome
+
+Integration results will be recorded after the remote write and verification.
+
+### Next steps
+
+Verify the merge ancestry and hosted checks once the integrated commit is on `origin/main`.
+
+### Evidence references
+
+[Repository](https://github.com/mohd-Bilal-exe/OrcheraMCPs) · [Passing proof branch CI](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104)

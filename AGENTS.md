@@ -36,6 +36,6 @@ Use [local development](docs/guides/LOCAL_DEVELOPMENT.md) for setup and verifica
 
 ## What changed
 
-Keep the Better Auth compatibility proof isolated from production authentication. Use the proof database and synthetic identities described in [the self-hosting guide](docs/guides/SELF_HOSTED_AUTH.md). Resolve verified provider identities to Orchera user UUIDs before applying domain permissions. Require documented live-client acceptance and separate approval before changing the staging or production provider.
+Keep the Docker and native Better Auth rehearsal isolated from existing staging and production authentication. Use its dedicated database and synthetic identities. Treat browser-to-MCP CI results and live ChatGPT acceptance as separate evidence. Resolve verified provider identities to Orchera user UUIDs before applying domain permissions. Require documented live-client acceptance and separate approval before changing the staging or production provider. [Self-hosting guide](docs/guides/SELF_HOSTED_AUTH.md)
 
 Repository guidance now treats graph and direct execution as capability implementations and calls for typed primary ports, lightweight authoring metadata, and benchmark-backed claims. See the [master specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md).

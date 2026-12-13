@@ -11,6 +11,8 @@ assert.equal(origin.protocol, 'https:');
 const password = await readFile(join(process.env.RUNNER_TEMP, 'orchera-auth-password'), 'utf8');
 const certificateKey = process.env.ORCHERA_BROWSER_CERTIFICATE_KEY;
 assert.match(certificateKey ?? '', /^[A-Za-z0-9+/]{43}=$/);
+const publishedChatGptMetadata = process.argv.includes('--published-chatgpt-metadata');
+const projectName = publishedChatGptMetadata ? 'ChatGPT metadata proof' : 'Browser proof';
 const browser = await chromium.launch({
   channel: 'chrome',
   args: [`--ignore-certificate-errors-spki-list=${certificateKey}`],
@@ -25,9 +27,9 @@ try {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor();
 
-  await page.getByLabel('Project name', { exact: true }).fill('Browser proof');
+  await page.getByLabel('Project name', { exact: true }).fill(projectName);
   await page.getByRole('button', { name: 'Create project' }).click();
-  await page.getByRole('heading', { name: 'Browser proof', exact: true }).waitFor();
+  await page.getByRole('heading', { name: projectName, exact: true }).waitFor();
   const project = new URL(page.url());
   await page.getByLabel('Display name', { exact: true }).fill('Browser addition');
   await page.getByLabel(/^Tool name/).fill('browser_add');
@@ -59,9 +61,13 @@ try {
   await page.getByText('Permissions saved.', { exact: true }).waitFor();
   assert.equal(await executionGrant.isChecked(), true);
   const resource = new URL(project.pathname.replace(/^\/studio/, '/mcp'), origin);
-  const callback = new URL('/fixture-callback', origin);
+  const callback = publishedChatGptMetadata
+    ? new URL('https://chatgpt.com/connector_platform_oauth_redirect')
+    : new URL('/fixture-callback', origin);
   const issuer = new URL('/api/auth', origin).href;
-  const clientId = 'orchera-browser-ci';
+  const clientId = publishedChatGptMetadata
+    ? 'https://chatgpt.com/oauth/client.json'
+    : 'orchera-browser-ci';
   const verifier = randomBytes(32).toString('base64url');
   const state = randomUUID();
   const authorize = new URL(`${issuer}/oauth2/authorize`);
@@ -75,13 +81,34 @@ try {
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     code_challenge_method: 'S256',
   });
-  await page.route(`${callback.href}**`, route =>
-    route.fulfill({ body: 'Authorization received' })
-  );
-  await page.goto(authorize.href);
-  await page.getByRole('button', { name: 'Allow', exact: true }).click();
-  await page.waitForURL(url => url.origin + url.pathname === callback.href);
-  const result = new URL(page.url());
+  let result;
+  if (publishedChatGptMetadata) {
+    const request = page.context().request;
+    const begin = await request.get(authorize.href, { maxRedirects: 0 });
+    const consent = new URL(begin.headers().location ?? '/missing', origin);
+    assert.equal(consent.origin, origin.origin);
+    assert.equal(
+      consent.pathname,
+      '/consent',
+      `CIMD authorization did not reach consent (HTTP ${begin.status()})`
+    );
+    const approved = await request.post(`${issuer}/oauth2/consent`, {
+      data: { accept: true, oauth_query: consent.searchParams.toString() },
+      headers: { origin: origin.origin },
+      maxRedirects: 0,
+    });
+    assert.equal(approved.status(), 200);
+    result = new URL((await approved.json()).url);
+  } else {
+    await page.route(`${callback.href}**`, route =>
+      route.fulfill({ body: 'Authorization received' })
+    );
+    await page.goto(authorize.href);
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await page.waitForURL(url => url.origin + url.pathname === callback.href);
+    result = new URL(page.url());
+  }
+  assert.equal(result.origin + result.pathname, callback.href);
   assert.equal(result.searchParams.get('state'), state);
   assert.equal(result.searchParams.get('iss'), issuer);
   const code = result.searchParams.get('code');
@@ -149,7 +176,7 @@ try {
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('link', { name: 'Sign in to Studio' }).waitFor();
   console.log(
-    'Studio browser passed: node editing, activation, OAuth consent, MCP invocation, refresh, revocation, sign-out'
+    `Studio browser passed: node editing, activation, OAuth consent, MCP invocation, refresh, revocation, sign-out${publishedChatGptMetadata ? ' using the published ChatGPT CIMD document' : ''}`
   );
 } catch (error) {
   console.error(

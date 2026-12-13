@@ -155,15 +155,16 @@ jobs:
               openssl dgst -sha256 -binary | openssl base64 -A
           )"
           node "$browser_dir/check-studio-browser.mjs"
+          printf 'NODE_EXTRA_CA_CERTS=%s\nORCHERA_BROWSER_CERTIFICATE_KEY=%s\n' \
+            "$NODE_EXTRA_CA_CERTS" "$ORCHERA_BROWSER_CERTIFICATE_KEY" >> "$GITHUB_ENV"
           project=$(node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          import { readFile, unlink } from 'node:fs/promises';
+          import { readFile } from 'node:fs/promises';
           import { join } from 'node:path';
 
           const origin = process.env.AUTH_PROOF_ORIGIN;
           const passwordFile = join(process.env.RUNNER_TEMP, 'orchera-auth-password');
           const password = await readFile(passwordFile, 'utf8');
-          await unlink(passwordFile);
           const json = { origin, 'content-type': 'application/json' };
           const request = (path, options) => fetch(origin + path, {
             redirect: 'error', signal: AbortSignal.timeout(10_000), ...options,
@@ -192,6 +193,9 @@ jobs:
           JS
           )
           node scripts/check-mcp-oauth.mjs --self-hosted "$AUTH_PROOF_ORIGIN" "$project"
+      - name: Exercise the published ChatGPT metadata document
+        continue-on-error: true
+        run: node "$RUNNER_TEMP/orchera-browser/check-studio-browser.mjs" --published-chatgpt-metadata
       - name: Print Studio startup logs on failure
         if: failure()
         run: docker compose --profile https logs --no-color studio gateway

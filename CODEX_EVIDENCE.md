@@ -4408,6 +4408,10 @@ On goal continuation, extended the Docker browser test to grant execution to the
 
 The first extended run built and started the Docker stack and reached the Studio execution grant. Playwright’s `check()` expected the controlled checkbox to change immediately. Studio waits for the permission API before setting its state. The revised test clicks the control, waits for the save confirmation, and then verifies the checked state. The README now links directly to the Docker setup in its main navigation. [First combined browser and MCP run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084228209)
 
+All three jobs passed at `3cb8a91`. The Docker acceptance test activated the browser-edited capability, confirmed the execution grant, completed OAuth consent, called that exact capability through the MCP SDK, and received `{"sum":10}`. It repeated the invocation after refresh and received HTTP 401 for the revoked bearer. The separately hosted CIMD exercise also passed. No live ChatGPT session was used in the Docker job. [Passing browser-to-MCP job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49084511574/job/150986772455)
+
+On goal continuation, rechecked OpenAI’s official authentication documentation and the stable public metadata document. Added a separate non-blocking CI compatibility step against the built Docker image. The running issuer fetches the published document without a pre-registered row for that client. The harness sends requests only to the local issuer, checks the exact ChatGPT callback without following it, and attempts the public PKCE exchange and published MCP invocation. It uses synthetic credentials and has no OpenAI session. The existing deterministic job still verifies the full flow independently of the external metadata service. [OpenAI authentication](https://developers.openai.com/plugins/build/auth) · [ChatGPT client metadata](https://chatgpt.com/oauth/client.json)
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

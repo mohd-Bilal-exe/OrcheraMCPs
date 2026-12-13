@@ -51,6 +51,7 @@ jobs:
           python3 - <<'PY'
           import os
           import pty
+          import re
           import secrets
           import subprocess
 
@@ -75,6 +76,8 @@ jobs:
                       os.write(terminal, answer + b'\n')
               os.close(terminal)
               if setup.wait() or prompts:
+                  safe = re.sub(rb'postgres(?:ql)?://\S+', b'[database URL]', output.replace(password, b'[password]'))
+                  print(safe.decode(errors='replace'))
                   raise SystemExit('Managed Studio setup failed or did not bootstrap an administrator')
           PY
       - name: Repeat setup without a terminal and check Studio routes

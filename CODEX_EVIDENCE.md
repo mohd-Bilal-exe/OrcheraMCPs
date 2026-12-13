@@ -4378,6 +4378,8 @@ Pushed the staging default fix in `04dee2b`. GitHub Actions confirmed that both 
 
 On goal continuation, added a separate `self-hosted-auth` CI job for the installation flow documented in the proof guide. It starts the managed PostgreSQL service through the root setup command, uses an interactive terminal and generated synthetic credentials to bootstrap Studio, repeats setup without a terminal, and checks that the environment file is preserved. It then starts the configured Studio, checks the page and issuer discovery, and verifies that anonymous project API access is denied. Runner cleanup removes the disposable database. The Windows workspace has no Docker command, and WSL reports `Wsl/E_ACCESSDENIED`, so the full Compose check requires the hosted runner. Production authentication and the pending public-client gate are unchanged.
 
+The first hosted run passed the workspace verification job and failed during managed Studio setup. The bootstrap driver hid child output, which prevented confirming the exact error. A clean checkout revealed a missing prerequisite in the root setup command. The shared contracts workspace exports JavaScript from `dist`, and the proof loads it before starting Studio. Setup now builds the contracts before loading proof modules. The next hosted run will print sanitized command output on failure. The contracts build, Python driver syntax, formatting, and evidence validation passed locally. [First managed setup run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49081377958)
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

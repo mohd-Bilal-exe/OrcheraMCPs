@@ -4372,6 +4372,8 @@ Both disposable PostgreSQL runs measured the same nine reads per verification. T
 
 The user asked to continue the authentication work and push the code. Collected the completed validation run after resuming. Workspace lint, workspace and standalone proof type checks, all 61 unit tests, and the backend build passed. Prepared the changes for `codex/self-hosted-auth-proof` from the verified `origin/main` base. The unrelated root `index.html` stays outside the commit. The branch carries the isolated compatibility proof and additive migration work. The approved public HTTPS rehearsal and a separate provider-switch decision remain open.
 
+Pushed and verified commit `ec2b417` on `origin/codex/self-hosted-auth-proof`. Hosted CI passed the workspace checks, build, 61 unit tests, and integration suite. The staging-image job failed before the gateway checks because Compose populated the optional `EXECUTION_MCP_GRANTS` variable with an empty string. The verifier on `main` already required valid JSON when the variable was present. Confirmed the failure with the built config reader, then changed the Compose default to `[]`. A compiled execution service using this default passed its health check, returned HTTP 200 with the exact protected-resource metadata, and returned HTTP 401 to an anonymous MCP request. [Initial CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/48978289792)
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

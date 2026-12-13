@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const origin = new URL(process.env.AUTH_PROOF_ORIGIN);
-assert.equal(origin.hostname, '127.0.0.1');
+assert.equal(origin.hostname, 'localhost');
 assert.equal(origin.protocol, 'https:');
 const password = await readFile(join(process.env.RUNNER_TEMP, 'orchera-auth-password'), 'utf8');
 const certificateKey = process.env.ORCHERA_BROWSER_CERTIFICATE_KEY;

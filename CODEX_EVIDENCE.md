@@ -4400,6 +4400,8 @@ All three jobs passed at `61dc746`. The Chrome test edited the addition node, ra
 
 The user clarified that self-hosting means preparing the open-source repository for independent operators. Added an optional Caddy service to the same Compose file and instructions for running the readiness check from the image, so an operator can set up HTTPS and verify MCP without installing Node.js or Caddy on the host. The operator owns the hostname and infrastructure. CI exercises the bundled gateway on loopback with synthetic data. No public deployment was made.
 
+The bundled gateway and Studio both started in the first CI run. The TLS request failed when it used a bare IP through Docker port forwarding. The same Caddyfile had worked with that IP in host-network mode. The gateway fixture now uses `localhost` and sends explicit server-name negotiation in the certificate check, matching the hostname-based operator setup. [First bundled gateway run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49083538365)
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

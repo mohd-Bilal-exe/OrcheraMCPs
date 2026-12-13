@@ -134,8 +134,19 @@ jobs:
           test -s "$NODE_EXTRA_CA_CERTS"
           curl -fsS --cacert "$NODE_EXTRA_CA_CERTS" --retry 30 --retry-all-errors --retry-delay 1 \
             --retry-max-time 60 "$AUTH_PROOF_ORIGIN/studio" >/dev/null
+          docker compose exec -T postgres psql -X -U orchera -d orchera_studio_rehearsal \
+            -v ON_ERROR_STOP=1 -v callback="$AUTH_PROOF_ORIGIN/fixture-callback" <<'SQL'
+          INSERT INTO orchera_auth."oauthClient" (
+            "id", "clientId", "name", "tokenEndpointAuthMethod", "redirectUris",
+            "grantTypes", "responseTypes", "scopes", "requirePKCE"
+          ) VALUES (
+            gen_random_uuid()::text, 'orchera-browser-ci', 'Orchera browser CI', 'none', ARRAY[:'callback'],
+            ARRAY['authorization_code', 'refresh_token'], ARRAY['code'], ARRAY['mcp:tools', 'offline_access'], true
+          );
+          SQL
           browser_dir="$RUNNER_TEMP/orchera-browser"
-          npm install --prefix "$browser_dir" --no-audit --no-fund --no-package-lock playwright@1.58.2
+          npm install --prefix "$browser_dir" --no-audit --no-fund --no-package-lock \
+            playwright@1.58.2 @modelcontextprotocol/client@2.4.0
           cp scripts/check-studio-browser.mjs "$browser_dir/"
           export ORCHERA_BROWSER_CERTIFICATE_KEY="$(
             openssl s_client -connect 127.0.0.1:3443 -servername localhost -verify_return_error -verify_hostname localhost \

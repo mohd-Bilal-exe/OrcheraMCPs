@@ -4402,6 +4402,10 @@ The user clarified that self-hosting means preparing the open-source repository 
 
 The bundled gateway and Studio both started in the first CI run. The TLS request failed when it used a bare IP through Docker port forwarding. The same Caddyfile had worked with that IP in host-network mode. The gateway fixture now uses `localhost` and sends explicit server-name negotiation in the certificate check, matching the hostname-based operator setup. [First bundled gateway run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49083538365)
 
+All three jobs passed at `21a3f68`. The self-hosted job started the bundled Compose gateway, verified its TLS certificate, repeated the Studio browser walkthrough, and checked both MCP audiences and their issuer. The hosted verification used a disposable runner on loopback. Live ChatGPT against an independently hosted instance remains open. [Passing bundled gateway run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49083814709)
+
+On goal continuation, extended the Docker browser test to grant execution to the installer’s test account and invoke the same capability it edited, approved, and activated in Studio. The fixture inserts a single public OAuth test client directly into disposable CI PostgreSQL. It uses browser consent, PKCE S256, the production image’s public token endpoint, and the pinned MCP SDK over the bundled TLS gateway. It checks the edited sum of `10`, refresh, and bearer revocation. The normal CIMD exercise remains independent. No client was added to application setup or enabled on a deployed installation.
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

@@ -56,6 +56,26 @@ services:
       timeout: 3s
       retries: 20
 
+  gateway:
+    image: caddy:2.11.9-alpine
+    profiles: [https]
+    restart: unless-stopped
+    depends_on:
+      studio:
+        condition: service_healthy
+    environment:
+      ORCHERA_AUTH_PROOF_HOST: ${AUTH_PROOF_ORIGIN:-http://127.0.0.1:3010}
+      ORCHERA_AUTH_PROOF_UPSTREAM: studio:3010
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/Caddyfile.auth-proof:/etc/caddy/Caddyfile:ro
+      - gateway-data:/data
+      - gateway-config:/config
+
 volumes:
   auth-state:
   postgres-data:
+  gateway-data:
+  gateway-config:

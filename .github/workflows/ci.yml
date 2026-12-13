@@ -59,7 +59,6 @@ jobs:
     env:
       AUTH_PROOF_MODE: oauth
       AUTH_PROOF_ORIGIN: https://127.0.0.1:3443
-      ORCHERA_AUTH_PROOF_HOST: https://127.0.0.1:3443
       COMPOSE_FILE: compose.auth-proof.yaml
     steps:
       - uses: actions/checkout@v5
@@ -118,13 +117,16 @@ jobs:
       - name: Repeat setup and verify Studio through the HTTPS gateway
         run: |
           docker compose run -T --rm studio setup </dev/null
-          docker compose up -d --wait studio
-          docker run --detach --name orchera-auth-proof-gateway --network host \
-            -e ORCHERA_AUTH_PROOF_HOST \
-            -v "$PWD/deploy/Caddyfile.auth-proof:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine
+          override="$RUNNER_TEMP/orchera-auth-gateway.yaml"
+          cat > "$override" <<'YAML'
+          services:
+            gateway:
+              ports: !override ['127.0.0.1:3443:3443']
+          YAML
+          docker compose -f "$COMPOSE_FILE" -f "$override" up -d --wait gateway
           export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/orchera-caddy-root.pem"
           for attempt in {1..20}; do
-            if docker cp orchera-auth-proof-gateway:/data/caddy/pki/authorities/local/root.crt "$NODE_EXTRA_CA_CERTS" 2>/dev/null; then
+            if docker compose --profile https cp gateway:/data/caddy/pki/authorities/local/root.crt "$NODE_EXTRA_CA_CERTS" 2>/dev/null; then
               break
             fi
             sleep 1
@@ -181,13 +183,12 @@ jobs:
           node scripts/check-mcp-oauth.mjs --self-hosted "$AUTH_PROOF_ORIGIN" "$project"
       - name: Print Studio startup logs on failure
         if: failure()
-        run: docker compose logs --no-color studio
+        run: docker compose --profile https logs --no-color studio gateway
       - name: Remove disposable proof resources
         if: always()
         run: |
-          docker rm -fv orchera-auth-proof-gateway || true
           rm -f "$RUNNER_TEMP/orchera-auth-password" "$RUNNER_TEMP/orchera-caddy-root.pem"
-          docker compose down --volumes
+          docker compose --profile https down --volumes
 
   staging-image:
     runs-on: ubuntu-latest

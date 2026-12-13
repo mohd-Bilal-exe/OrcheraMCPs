@@ -4396,6 +4396,10 @@ GitHub Actions passed all three jobs at `ac0d9cb`. The image check built the Com
 
 On goal continuation, added a browser walkthrough to the Docker image CI job. It uses the built Studio UI to sign in, create a project and capability, change a node input to a literal, run the saved graph, approve and activate it, reload, and sign out. Playwright 1.58.2 is installed in a temporary runner directory and uses the runner’s Chrome only against the isolated HTTPS origin. The browser pins the test certificate’s key after the gateway certificate has been verified against its local CA. Tightened the Docker context allowlist to the proof source, schema, and migrations. No runtime dependency was added. [Playwright package manifest](https://registry.npmjs.org/playwright/1.58.2)
 
+All three jobs passed at `61dc746`. The Chrome test edited the addition node, ran the saved graph and received `10`, approved and activated the revision, verified it remained active after reload, and signed out. The Docker job also verified both MCP discovery URLs and the issuer. [Passing browser job](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49083244593/job/150982782662)
+
+The user clarified that self-hosting means preparing the open-source repository for independent operators. Added an optional Caddy service to the same Compose file and instructions for running the readiness check from the image, so an operator can set up HTTPS and verify MCP without installing Node.js or Caddy on the host. The operator owns the hostname and infrastructure. CI exercises the bundled gateway on loopback with synthetic data. No public deployment was made.
+
 ### Outcome
 
 The isolated proof and the local graph-backed Studio rehearsal passed. The provider cutover remains pending.

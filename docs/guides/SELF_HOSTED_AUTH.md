@@ -39,7 +39,13 @@ A teammate who already has an account can share **Your Orchera user ID** from th
 
 To test remote clients, set `AUTH_PROOF_MODE=oauth` and `AUTH_PROOF_ORIGIN` to the authorized HTTPS origin before the first setup. Forward it to the proof listener on loopback, preserve its public Host, and suppress gateway auth URLs, query strings, and headers from logs. For the combined rehearsal, this single upstream serves Studio, authentication, authoring, and both MCP audience paths. The Next.js process stays on loopback and serves its production build. Use a fresh proof database when changing the canonical issuer. `local` and `test` modes accept only loopback origins. All proof modes reject `NODE_ENV=production` for the proof process.
 
-For Caddy on the same host, use [the proof gateway configuration](../../deploy/Caddyfile.auth-proof). Point an approved DNS hostname at the gateway, make ports 80 and 443 reachable for automatic TLS, and set `ORCHERA_AUTH_PROOF_HOST` in Caddy’s service environment to that hostname, for example `orchera.example.com`. Set `AUTH_PROOF_ORIGIN` to `https://orchera.example.com` and leave the proof listener on port 3010. Validate the configuration with `caddy validate --config deploy/Caddyfile.auth-proof --adapter caddyfile` before starting or reloading Caddy. The example keeps inbound paths and Host intact and disables HTTP request logging and the HTTP error logger that can include request URLs. [Caddy reverse proxy defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) · [Caddy logging options](https://caddyserver.com/docs/caddyfile/options#log)
+For an owner-managed Docker install reachable from ChatGPT, point a DNS hostname you control at your Docker host and make ports 80 and 443 reachable for automatic TLS. Set `AUTH_PROOF_MODE=oauth` and `AUTH_PROOF_ORIGIN=https://orchera.example.com` in your shell before the first setup, replacing the example hostname with yours. Use the same settings for subsequent commands. After building the image and running `setup`, start the `gateway` service with the command below. It starts Studio too and uses the same origin for TLS and OAuth.
+
+```sh
+docker compose -f compose.auth-proof.yaml up -d --wait gateway
+```
+
+If you already run Caddy on the host, you can keep it as your gateway. Use [the proof gateway configuration](../../deploy/Caddyfile.auth-proof), set `ORCHERA_AUTH_PROOF_HOST` in Caddy’s service environment to your DNS hostname, and continue starting the `studio` service directly. The configuration preserves the request path and Host and suppresses HTTP request and error logs at the gateway. [Caddy reverse proxy defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) · [Caddy logging options](https://caddyserver.com/docs/caddyfile/options#log)
 
 Better Auth rate limiting runs in `local` and `oauth` modes and uses the socket peer address supplied by Fastify. Forwarded IP headers do not set the rate-limit key. Connections from the same reverse proxy share one upstream bucket. If the gateway needs per-client limits, configure them at that gateway. The loopback-only `test` mode leaves rate limiting off for protocol fixtures.
 
@@ -47,6 +53,13 @@ Before connecting ChatGPT or another client, run the credential-free readiness c
 
 ```sh
 node scripts/check-mcp-oauth.mjs --self-hosted https://orchera.example.com <project-uuid>
+```
+
+For a Docker-only installation, run the same check from the image.
+
+```sh
+docker compose -f compose.auth-proof.yaml run --rm --no-deps --entrypoint node studio \
+  scripts/check-mcp-oauth.mjs --self-hosted https://orchera.example.com <project-uuid>
 ```
 
 The command verifies that both project audiences advertise their own scopes and the same issuer, unauthenticated requests receive the expected challenge, the issuer advertises CIMD and PKCE S256 for public clients with DCR disabled, and the sign-in page responds with a no-store cache policy. A pass is ready for the live-client sign-in test.

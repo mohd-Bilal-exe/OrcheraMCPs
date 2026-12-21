@@ -4625,3 +4625,201 @@ Verify the merge ancestry and hosted checks once the integrated commit is on `or
 ### Evidence references
 
 [Repository](https://github.com/mohd-Bilal-exe/OrcheraMCPs) · [Passing proof branch CI](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104)
+
+## CODEX-0066 — Audit Google Cloud workloads and unexpected charges
+
+Date: 2026-12-14
+Status: Partial
+Agent/tool: Codex
+Git branch: main
+Starting commit: 199f6cd
+Resulting commit: None
+
+### User prompt
+
+> You created vms and web services and forgot to close them costed me freaking 2k idiot.
+>
+> Check all vms, service active on gcp shut them all and give an email to try my luck to get a refund.
+
+Prompt fidelity: Exact
+
+### User intent
+
+Stop active Google Cloud VMs and services, identify remaining charges, and prepare a billing support request. The amount and attribution were reported by the user. The affected staging work relates to MVP-12.
+
+### Initial repository state
+
+The working tree was clean on main. The previous staging evidence records provisioning the VM and regional external IP. The echo proof evidence identifies the former Cloud Run endpoint.
+
+### Context consulted
+
+Consulted the product and engineering references, GCP runbook, prior VM and echo deployment records, Google Cloud resource and billing inventories, and Google Cloud Billing Support documentation.
+
+### Implementation approach
+
+List accessible projects and billing accounts, cross-check Cloud Asset Inventory against workload APIs, and stop running workloads through reversible controls where available. Verify any approved resource changes against live Google Cloud state.
+
+### Decisions
+
+Request approval for releasing the unused address because its allocation cannot be guaranteed after release. Preserve the former echo deployment's stored artifacts and source archive. Use a billing support draft so the user can attach the invoice and identify the exact charge.
+
+### Changes made
+
+Released `orchera-staging-ip` in `asia-south1` after the user explicitly approved. Updated MVP-12 evidence to reflect the staging environment's current availability. No application code changed.
+
+### Verification
+
+`gcloud projects list` returned five accessible projects. The open billing account listed `orchera-mcps` and `guvvy-498317`. Cloud Asset Inventory returned data for all five projects. The Compute Engine inventory for Orchera showed no instances, disks, instance groups, or forwarding rules. The other four projects had the Compute Engine API disabled and no Compute Engine workloads in asset inventory. The Guvvy Cloud Run service list was empty. A direct lookup also confirmed `hello` was absent, and its admin audit log recorded a delete request on 2026-12-03. No jobs or active builds were listed in the two known Guvvy deployment regions. Direct checks found no App Engine applications or Cloud SQL instances. After the successful `gcloud compute addresses delete`, `gcloud compute addresses list --project=orchera-mcps` listed zero addresses.
+
+### Issues encountered
+
+The VM stop request returned HTTP 404 because the named VM was already absent. `resume-genie-443409` appeared in an inactive local CLI configuration and was absent from the accessible project list and both billing-account project lists. Direct project and billing lookups returned permission denied or project missing. Several workload APIs were disabled and Cloud Run job and worker pool APIs did not accept a wildcard region. Regional job checks and project asset inventory supplied additional coverage. The invoice and per-SKU charges were unavailable for verification. Root `tsc --noEmit` returned usage because the workspace keeps TypeScript configs in its packages. Lint, `pnpm typecheck`, evidence validation, targeted Prettier, and `git diff --check` passed.
+
+### Corrections and iterations
+
+The user replied “Yes, release the IP” after the resource and loss of its reservation were identified. The public echo URL and the former Studio URL both returned HTTP 404 when checked.
+
+### Outcome
+
+No running VM or deployed web workload was found in the accessible project inventory. The remaining Orchera reserved IP was released. The old Guvvy deployment retains approximately 213 MB of Artifact Registry images and 105 KiB of Cloud Storage source files, which may incur storage charges. Billing remains enabled for both projects. Prepared a draft requesting a one-time courtesy refund or credit, supporting charge details, and confirmation of any continuing costs.
+
+### Next steps
+
+The invoice owner can submit the draft through Cloud Billing Support. A future live acceptance run needs an authorized deployment endpoint.
+
+### Evidence references
+
+[MVP tracker](docs/MVP_TRACKER.md) · [Staging runbook](docs/guides/GCP_STAGING.md) · [Google Cloud Billing Support](https://docs.cloud.google.com/support/docs/get-billing-support)
+
+## CODEX-0067 — Verify linked Google Cloud projects and service charges
+
+Date: 2026-12-14
+Status: Complete
+Agent/tool: Codex
+Git branch: main
+Starting commit: 199f6cd
+Resulting commit: None
+
+### User prompt
+
+> One more thing check all running services for my billing account - "[billing account name redacted]" let me know names and their costs
+
+Prompt fidelity: Redacted
+
+### User intent
+
+Identify running or recently used services across the specified Cloud Billing account and report actual costs. This follows the MVP-12 staging shutdown audit.
+
+### Initial repository state
+
+The evidence log and MVP tracker had uncommitted changes from the preceding shutdown audit.
+
+### Context consulted
+
+Used the prior shutdown evidence, the signed-in Cloud Billing console, Google Cloud Billing Reports documentation, and the Cloud Asset, Billing, Monitoring, Compute Engine, Cloud Run, App Engine, GKE, Cloud SQL, and BigQuery APIs.
+
+### Implementation approach
+
+Confirm linked projects through the Billing API. Verify resource state and recent Gemini API activity. Read the December month-to-date Billing Reports grouped by service, SKU, project, and date. Keep the account identifier and exact financial amounts out of the repository.
+
+### Decisions
+
+Use the posted charge period of December 1–13, 2026, and the report's net totals after usage savings. Report recent API activity separately from historical infrastructure charges and invoice-level amounts.
+
+### Changes made
+
+Updated this evidence entry. The cloud audit and browser activity were read-only.
+
+### Verification
+
+The Billing API and console showed two linked projects, `orchera-mcps` and `guvvy-498317`. The console reported Compute Engine charges for Orchera MCPs and Gemini API charges for Guvvy. The largest Compute Engine items were E2 CPU, E2 memory, and balanced disk capacity in Mumbai. Cloud Run and Networking netted to zero after credits. Cloud Storage displayed zero at billing-report precision. December 13 included posted costs for Compute Engine and Gemini API. Cloud Monitoring returned 107 Gemini API requests in the preceding 24 hours, with the last recorded timestamp at 2026-12-13T18:29:53Z. No running VM, Cloud Run service, Cloud SQL instance, or App Engine application was found. Cloud Asset Inventory and direct service APIs confirmed the retained Cloud Storage bucket, Artifact Registry repositories, and Developer Connect and Secret Manager assets in Guvvy. No BigQuery datasets were listed in the two linked projects.
+
+### Issues encountered
+
+The installed `bq` wrapper failed during Python initialization, so the BigQuery REST API was used. The `gcloud asset` command's consumer project had the Cloud Asset API disabled, while read-only calls to the Cloud Asset REST endpoint returned inventories. Several product APIs returned `SERVICE_DISABLED`, and the resource inventory supplied independent coverage. Billing Reports rounds small lines and excludes invoice-level charges in the selected view.
+
+### Corrections and iterations
+
+Switched from command-line metadata to the signed-in billing account's Reports view for actual amounts, then cross-checked project and SKU groupings and the most recent daily breakdown.
+
+### Outcome
+
+Reported the account's verified service and project charges, the latest recorded API activity, and the remaining cloud resources. The exact billing amounts were shared in the conversation.
+
+### Next steps
+
+The audit is complete for the posted charge period. The Cloud Billing report will reflect later usage as Google posts it.
+
+### Evidence references
+
+[Prior shutdown audit](#codex-0066--audit-google-cloud-workloads-and-unexpected-charges) · [Google Cloud Billing Reports](https://docs.cloud.google.com/billing/docs/how-to/reports)
+
+## CODEX-0068 — Explain Render hosting and ChatGPT smoke testing
+
+Date: 2026-12-21
+Agent/tool: Codex
+Git branch: main
+Starting commit: 199f6cd
+Resulting commit: Uncommitted
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+I wanna host and quickly test out things with orcheraMCP both BE and Fe and on render
+
+ig we already ahve docker files etc let me know the steps to host on render and then test on chat gpt
+
+### User intent
+
+Provide instructions for a disposable Render installation and a live ChatGPT tool call.
+
+### Initial repository state
+
+The evidence log and MVP tracker already contained changes.
+
+### Context consulted
+
+Reviewed the staging and rehearsal Docker packaging, Studio control-origin resolution, backend ports and grants, project guides, and Render and OpenAI documentation.
+
+### Implementation approach
+
+Adapt the existing external-provider staging setup to Render. Use its Docker image for both backend processes and a native Studio build to configure the private control address.
+
+### Decisions
+
+Choose a fresh Auth0 test setup. The combined Better Auth proof expects a restricted database hostname and interactive bootstrap.
+
+### Changes made
+
+Appended this investigation to the evidence log.
+
+### Verification
+
+Inspected the service commands, package manifests, migration script, rewrite configuration, grant parser and public OAuth preflight instructions.
+
+### Issues encountered
+
+Studio embeds the control address during the build. Project OAuth requires a single exact resource audience.
+
+### Corrections and iterations
+
+Retried a PowerShell search using a directory path after brace expansion produced a parser error.
+
+### Outcome
+
+Provided dashboard settings and the expected authenticated addition tool result. No Render deployment or live ChatGPT invocation was performed.
+
+### Next steps
+
+Deploy the isolated services and run the public preflight and authenticated tool call.
+
+### Evidence references
+
+[Staging OAuth walkthrough](docs/guides/GCP_STAGING.md) · [Docker rehearsal](docs/guides/SELF_HOSTED_AUTH.md) · [Render private networking](https://render.com/docs/private-network) · [ChatGPT MCP setup](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+Validation follow-up: Evidence validation, git diff --check, npm run lint and pnpm typecheck passed. The standalone root tsc --noEmit invocation printed help and exited 1 because TypeScript configurations are per workspace.
+
+### Follow-up — Better Auth on Render
+
+The user clarified, “we are using better auth now, give me step by step guide to host the front end and bae to make my first mcp call”. This supersedes the Auth0 topology above. Inspected the proof image, startup script, database guard, interactive administrator setup, Studio proxy and ChatGPT acceptance instructions. The proposed test deployment uses the auth-proof build stage, one public web service and a dedicated Render database with an exact internal hostname allowlist. Bootstrap takes place in a paid Render service shell. The deployment branch adaptations are instructions only. Application files and cloud resources were not modified. Confirmed shell availability and deployment settings against Render documentation and reviewed OpenAI's custom MCP workflow. Live Render and ChatGPT acceptance remain pending.

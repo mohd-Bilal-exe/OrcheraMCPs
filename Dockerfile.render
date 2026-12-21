@@ -23,26 +23,12 @@ COPY frontend/app frontend/app
 COPY frontend/control-origin.ts frontend/next.config.ts frontend/postcss.config.mjs frontend/tsconfig.json frontend/
 COPY scripts/check-mcp-oauth.mjs scripts/
 
-FROM workspace AS auth-proof
+FROM workspace AS render-test
 COPY backend/proofs/auth backend/proofs/auth
-COPY deploy/start-auth-proof.sh deploy/start-auth-proof.sh
-ENV CONTROL_HOST=127.0.0.1 CONTROL_PORT=3010 NEXT_TELEMETRY_DISABLED=1 AUTH_PROOF_CONTAINER=1
+ENV CONTROL_HOST=127.0.0.1 CONTROL_PORT=3010 PORT=3010 NEXT_TELEMETRY_DISABLED=1 AUTH_PROOF_CONTAINER=1
 RUN node backend/node_modules/prisma/build/index.js generate --config backend/proofs/auth/prisma.config.ts \
     && pnpm --filter @orchera/contracts build \
     && pnpm --filter @orchera/frontend build \
-    && install -d -o node -g node /app/auth-state \
-    && touch /app/auth-state/.keep \
     && chown -R node:node /app/frontend/.next
 USER node
-ENTRYPOINT ["sh", "deploy/start-auth-proof.sh"]
-CMD ["serve"]
-
-FROM workspace AS staging
-ENV CONTROL_HOST=control NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build && chown -R node:node /app/frontend/.next
-USER node
-CMD ["node", "backend/dist/apps/control-plane/index.js"]
-FROM auth-proof AS render-test
-RUN mkdir -p /home/node/.ssh && chmod 0700 /home/node/.ssh
-ENTRYPOINT []
-CMD ["node", "backend/proofs/auth/run.ts", "serve"]
+CMD ["node", "backend/proofs/auth/run.ts", "render-start"]

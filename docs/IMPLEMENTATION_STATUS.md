@@ -4,6 +4,8 @@ The current workspace includes authenticated Studio, graph compilation and draft
 
 ## Verified Docker self-hosting
 
+The [free Render walkthrough](guides/RENDER_FIRST_CALL.md) uses the separate Render image to migrate a dedicated database and bootstrap Better Auth without an interactive shell. Its live Render and ChatGPT checks are pending.
+
 On 2026-12-13, all three CI jobs passed at `c7207f0` on `codex/self-hosted-auth-proof`. CI exported and reloaded the Linux `amd64` image before testing it, then uploaded the image and matching source. The published branch is the source of this verified Docker package. [CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104) · [Docker setup](guides/SELF_HOSTED_AUTH.md#setup)
 
 | Check                  | Observed result                                                                                                                                                                                                                                                                             |

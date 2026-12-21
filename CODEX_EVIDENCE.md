@@ -4823,3 +4823,69 @@ Validation follow-up: Evidence validation, git diff --check, npm run lint and pn
 ### Follow-up — Better Auth on Render
 
 The user clarified, “we are using better auth now, give me step by step guide to host the front end and bae to make my first mcp call”. This supersedes the Auth0 topology above. Inspected the proof image, startup script, database guard, interactive administrator setup, Studio proxy and ChatGPT acceptance instructions. The proposed test deployment uses the auth-proof build stage, one public web service and a dedicated Render database with an exact internal hostname allowlist. Bootstrap takes place in a paid Render service shell. The deployment branch adaptations are instructions only. Application files and cloud resources were not modified. Confirmed shell availability and deployment settings against Render documentation and reviewed OpenAI's custom MCP workflow. Live Render and ChatGPT acceptance remain pending.
+
+### Follow-up — Free Render and database persistence
+
+The user asked, “is there a way we deploy wihtout paid render. And use local db paths created while building and use on server?” Verified Render's free service filesystem, shell and database limits. The current checkout now includes Dockerfile.render, and its database guard accepts only the Compose hostname postgres in container mode. Explained local interactive bootstrap with the final issuer, transfer of both schemas by PostgreSQL dump/restore, matching runtime secrets and a dedicated Render database hostname. This is proposed guidance. No database was copied and no deployment was attempted.
+
+## CODEX-0069 — Implement free Render Better Auth startup
+
+Date: 2026-12-21
+Agent/tool: Codex
+Git branch: main
+Starting commit: 2daa6e9
+Resulting commit: Uncommitted
+Status: Complete
+Prompt fidelity: Redacted
+
+### User prompt
+
+Can you make the repo changes for free Render with Better Auth and walk me through what I need to do locally and in Render to make my first MCP call from ChatGPT? And what vars to add? ive both db urls internal and external. Screenshot database credential redacted.
+
+### User intent
+
+Deploy the isolated Studio and MCP rehearsal with a free web service and existing free database.
+
+### Initial repository state
+
+The Render Dockerfile already built the combined application but required a preinitialized database. The proof guard only accepted the Compose host. The evidence log contained an earlier uncommitted entry.
+
+### Context consulted
+
+Reviewed project scope, authentication setup, Prisma migrations, transactional bootstrap, Studio startup and Render defaults, free-tier behavior and ChatGPT connection instructions.
+
+### Implementation approach
+
+The Render image starts the combined launcher in Render mode. It derives both database connections and the issuer at runtime, validates configuration, applies both migrations and bootstraps the test administrator before serving Studio and MCP.
+
+### Decisions
+
+Use the dedicated rehearsal database name and internal Render hostname format. Keep test credentials in Render runtime settings and use the existing password hashing, singleton bootstrap transaction, issuer check and live grants. The external database URL is unnecessary. The build includes no database contents.
+
+### Changes made
+
+Updated the Render Dockerfile, proof database validation and launcher. Added database regression coverage and the Render first-call guide, linked from setup and implementation status. Recorded the disclosed credential without retaining its value.
+
+### Verification
+
+The repository build, lint, workspace type checks and unit suite passed (67 tests). A synthetic external URL was rejected by the real render-start command before migration without emitting credentials. Reviewed the diff and ran evidence validation and whitespace checks.
+
+### Issues encountered
+
+The standalone root tsc invocation printed usage because the workspace uses per-package TypeScript projects. Docker and PostgreSQL executables were unavailable for a fresh database exercise.
+
+### Corrections and iterations
+
+The implementation replaces the earlier proposed dump and restore with migration and first-admin setup directly on the Render service.
+
+### Outcome
+
+The local changes and walkthrough are ready for the user's deployment branch. No commit, push, live deployment, credential rotation or ChatGPT invocation was performed.
+
+### Next steps
+
+Rotate the disclosed test database credential, push the changes, deploy and verify a published addition tool through ChatGPT.
+
+### Evidence references
+
+[Render walkthrough](docs/guides/RENDER_FIRST_CALL.md) · [Render free limits](https://render.com/docs/free) · [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)

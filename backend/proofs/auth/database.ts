@@ -3,7 +3,15 @@ export const studioDatabaseName = 'orchera_studio_rehearsal';
 export const sharedAuthSchema = 'orchera_auth';
 
 function isDatabase(url: URL | null, env: NodeJS.ProcessEnv): url is URL {
-  return Boolean(env.AUTH_PROOF_CONTAINER === '1' && url?.hostname === 'postgres');
+  if (!url || env.AUTH_PROOF_CONTAINER !== '1') return false;
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || url.hash) return false;
+  if (env.RENDER !== 'true') return url.hostname === 'postgres';
+  return (
+    env.AUTH_PROOF_MODE === 'oauth' &&
+    /^dpg-[a-z0-9]+-[a-z]$/.test(url.hostname) &&
+    url.pathname === '/' + studioDatabaseName &&
+    Boolean(url.username && url.password)
+  );
 }
 
 export function readStudioDatabase(env: NodeJS.ProcessEnv) {

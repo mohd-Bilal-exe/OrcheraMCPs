@@ -6,6 +6,8 @@ The proof pins Better Auth, OAuth Provider, CIMD, the Prisma adapter, and the Be
 
 ## Setup
 
+For the combined web service backed by free Render Postgres, follow the [Render first-call walkthrough](RENDER_FIRST_CALL.md).
+
 For a Docker-only install, clone or download the repository and run these commands from the root with Docker Compose installed. If using a prebuilt image, use the matching source and Compose files that come with it.
 
 ```sh

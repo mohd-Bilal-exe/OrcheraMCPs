@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,6 +8,7 @@ import { readClientActivity, revokeClientAccess } from './activity.ts';
 import { buildProofApp } from './app.ts';
 import { introspectionClient, openProof, readConfig } from './config.ts';
 import { bootstrap, initialProject, resourceUrl, setResource } from './domain.ts';
+import { sharedAuthSchema } from './database.ts';
 import {
   buildStudioFrontend,
   registerStudioFrontend,
@@ -19,10 +21,23 @@ import {
   registerStudioRehearsal,
 } from './studio-rehearsal.ts';
 
+const [command, kind, rawId, rawProjectId] = process.argv.slice(2);
+const renderStart = command === 'render-start';
+if (renderStart) {
+  const env = process.env;
+  const origin = URL.parse(env.RENDER_EXTERNAL_URL ?? '');
+  if (env.RENDER !== 'true' || origin?.protocol !== 'https:' || origin.href !== origin.origin + '/')
+    throw new Error('Render startup requires the assigned public HTTPS service URL');
+  env.AUTH_PROOF_ORIGIN = origin.origin;
+  env.AUTH_PROOF_MODE = 'oauth';
+  env.AUTH_PROOF_PORT = env.PORT ?? '3010';
+  env.AUTH_STUDIO_REHEARSAL_DATABASE_URL = env.DATABASE_URL ?? '';
+  env.AUTH_PROOF_DATABASE_URL =
+    env.AUTH_STUDIO_REHEARSAL_DATABASE_URL + '?schema=' + sharedAuthSchema;
+}
 const config = readConfig(process.env);
 const container = process.env.AUTH_PROOF_CONTAINER === '1';
 const { auth, db } = openProof(config);
-const [command, kind, rawId, rawProjectId] = process.argv.slice(2);
 const studioOrigin = config.includeManagement
   ? studioFrontendOrigin(process.env, config)
   : undefined;
@@ -42,32 +57,44 @@ async function verifySetup() {
     throw new Error('Proof issuer or secrets differ from the initialized database');
 }
 
+async function promptForAdmin() {
+  if (!process.stdin.isTTY)
+    throw new Error('Administrator bootstrap requires an interactive terminal');
+  let hidden = false;
+  const output = new Writable({
+    write(chunk, _, done) {
+      if (!hidden) process.stdout.write(chunk);
+      done();
+    },
+  });
+  const prompt = createInterface({ input: process.stdin, output, terminal: true });
+  try {
+    const email = z
+      .email()
+      .parse((await prompt.question('Administrator email: ')).trim().toLowerCase());
+    process.stdout.write('Administrator password (12–128 characters): ');
+    hidden = true;
+    const password = await prompt.question('');
+    process.stdout.write('\nRepeat password: ');
+    if (password !== (await prompt.question(''))) throw new Error('Passwords differ');
+    await bootstrap(db, auth, config, email, password);
+  } finally {
+    prompt.close();
+    process.stdout.write('\n');
+  }
+}
+
 async function setup() {
   if (!(await db.bootstrap.findUnique({ where: { id: 1 } }))) {
-    if (!process.stdin.isTTY)
-      throw new Error('Administrator bootstrap requires an interactive terminal');
-    let hidden = false;
-    const output = new Writable({
-      write(chunk, _, done) {
-        if (!hidden) process.stdout.write(chunk);
-        done();
-      },
-    });
-    const prompt = createInterface({ input: process.stdin, output, terminal: true });
-    try {
-      const email = z
-        .email()
-        .parse((await prompt.question('Administrator email: ')).trim().toLowerCase());
-      process.stdout.write('Administrator password (12–128 characters): ');
-      hidden = true;
-      const password = await prompt.question('');
-      process.stdout.write('\nRepeat password: ');
-      if (password !== (await prompt.question(''))) throw new Error('Passwords differ');
+    if (renderStart) {
+      const email = process.env.AUTH_BOOTSTRAP_EMAIL?.trim().toLowerCase();
+      const password = process.env.AUTH_BOOTSTRAP_PASSWORD;
+      if (!z.email().safeParse(email).success || !email || !password)
+        throw new Error(
+          'Set AUTH_BOOTSTRAP_EMAIL and AUTH_BOOTSTRAP_PASSWORD for the first deploy'
+        );
       await bootstrap(db, auth, config, email, password);
-    } finally {
-      prompt.close();
-      process.stdout.write('\n');
-    }
+    } else await promptForAdmin();
   }
   await verifySetup();
   if (!studioOrigin && !(await db.resource.findUnique({ where: { id: initialProject } }))) {
@@ -76,8 +103,18 @@ async function setup() {
 }
 
 try {
-  if (command === 'start' || command === 'serve') {
-    if (command === 'start') await setup();
+  if (renderStart || command === 'start' || command === 'serve') {
+    if (renderStart) {
+      // Both URLs and the public issuer have passed readConfig before either migration.
+      for (const path of ['backend/prisma.config.ts', 'backend/proofs/auth/prisma.config.ts']) {
+        execFileSync(
+          process.execPath,
+          ['backend/node_modules/prisma/build/index.js', 'migrate', 'deploy', '--config', path],
+          { stdio: 'inherit' }
+        );
+      }
+    }
+    if (command === 'start' || renderStart) await setup();
     else if (!(await db.bootstrap.findUnique({ where: { id: 1 } })))
       throw new Error('Run proof setup first');
     else await verifySetup();

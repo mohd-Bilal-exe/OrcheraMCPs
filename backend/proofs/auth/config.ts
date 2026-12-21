@@ -11,22 +11,23 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const secret = env.AUTH_PROOF_SECRET;
   const clientSecret = env.AUTH_PROOF_INTROSPECTION_SECRET;
   const port = Number(env.AUTH_PROOF_PORT ?? 3010);
+  if (env.NODE_ENV === 'production')
+    throw new Error('Unset NODE_ENV=production for the isolated authentication rehearsal');
+  if (mode !== 'local' && mode !== 'oauth' && mode !== 'test')
+    throw new Error('AUTH_PROOF_MODE must be local, oauth or test');
   if (
-    env.NODE_ENV === 'production' ||
     !origin ||
-    (mode !== 'local' && mode !== 'oauth' && mode !== 'test') ||
     (mode !== 'oauth' && !loopback) ||
     origin.href !== `${origin.origin}/` ||
-    (origin.protocol !== 'https:' && !(loopback && origin.protocol === 'http:')) ||
-    !secret ||
-    secret.length < 43 ||
-    !clientSecret ||
-    clientSecret.length < 43 ||
-    !Number.isInteger(port) ||
-    port < 1024 ||
-    port > 65535
+    (origin.protocol !== 'https:' && !(loopback && origin.protocol === 'http:'))
   )
-    throw new Error('Invalid isolated authentication proof configuration');
+    throw new Error('AUTH_PROOF_ORIGIN must be a valid origin for the selected mode');
+  if (!secret || secret.length < 43)
+    throw new Error('AUTH_PROOF_SECRET must contain at least 43 characters');
+  if (!clientSecret || clientSecret.length < 43)
+    throw new Error('AUTH_PROOF_INTROSPECTION_SECRET must contain at least 43 characters');
+  if (!Number.isInteger(port) || port < 1024 || port > 65535)
+    throw new Error('AUTH_PROOF_PORT (PORT on Render) must be an integer from 1024 to 65535');
   const database = readProofDatabase(env);
   return {
     origin,

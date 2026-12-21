@@ -4889,3 +4889,7 @@ Rotate the disclosed test database credential, push the changes, deploy and veri
 ### Evidence references
 
 [Render walkthrough](docs/guides/RENDER_FIRST_CALL.md) · [Render free limits](https://render.com/docs/free) · [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+### Follow-up — Render startup validation
+
+The user supplied deployment logs for commit 27ef24f on main. Render reported a successful image export and a startup exception from readConfig before database access. Split the combined validation error into setting-specific diagnostics without printing submitted values. The logs do not identify which deployed value failed. The normal Render command derives its issuer and mode before this validation; check the two secret lengths, parent NODE_ENV and PORT, plus any Docker Command override. The fix is local and live redeployment is pending.

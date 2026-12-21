@@ -4967,3 +4967,65 @@ User reported MCP error -32603 and a directly calculated answer. No successful l
 ### Follow-up — Capability grant denied after OAuth consent
 
 The user reported four unsupported-media-type warnings and one capability_grant denial with distinct request IDs after granting OAuth consent. Verified that the combined execution endpoint checks live project run permissions and that the owner can select Run followed by the capability title in the project MCP permissions panel. The UI confirms successful persistence with “Permissions saved.” Advised checking active revision, exact member and execution URL before refreshing ChatGPT discovery. The media-type warnings did not identify their routes. No application change or successful live call was recorded.
+
+## CODEX-0071 — Surface capability publishing and MCP connection actions
+
+Date: 2026-12-21
+Agent/tool: Codex
+Git branch: main
+Starting commit: 9ea3aaa
+Resulting commit: This entry accompanies the implementation commit.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+Rearrange the capability UI to clearly name publishing and copying URLs, and make it clear how AI can create capabilities via MCP. The user could not see a publish button in the supplied screenshot.
+
+### User intent
+
+Recognize published revisions and find execution and AI authoring connections from Studio.
+
+### Initial repository state
+
+The screenshot showed matching saved and active revision 1. Activation controls were hidden for that state and deployment information appeared below the graph.
+
+### Context consulted
+
+Read both capability editors, project permissions, deployment state, existing management tools, browser checks and the installed Next.js client-component guide.
+
+### Implementation approach
+
+Move publishing above the graph, name approval and publishing actions, explicitly label the published revision and collapse history. Share the two connection buttons and link to member permissions in the combined Studio installation.
+
+### Decisions
+
+Keep revision approval and activation separate and retain owner checks. AI draft creation already exists through the project management MCP endpoint.
+
+### Changes made
+
+Updated Studio components, the shared auth exercise, browser walkthrough checks and self-hosting documentation.
+
+### Verification
+
+The production build, lint, workspace type checks and 67 unit tests passed during implementation. Updated browser assertions cover the published state and navigation to grants.
+
+### Issues encountered
+
+A local documentation rewrite encountered an encoding error and was rerun with UTF-8. The hosted browser and live ChatGPT steps remain unverified.
+
+### Corrections and iterations
+
+Restricted same-origin connection links in the capability editor to the combined Studio host.
+
+### Outcome
+
+Publishing state, tool execution and AI draft authoring are accessible from the capability workflow.
+
+### Next steps
+
+Deploy the updated Studio and confirm authoring and invocation with the desired account grants.
+
+### Evidence references
+
+[Render first-call guide](docs/guides/RENDER_FIRST_CALL.md)

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { ProjectMcpLinks } from './project-mcp-links';
 import { useRouter } from 'next/navigation';
 import type { Capability, ProjectMcpMember } from './data';
 
@@ -22,7 +23,6 @@ export function ProjectMcpGrants({
   canManageEditors: boolean;
 }) {
   const router = useRouter();
-  const [copyStatus, setCopyStatus] = useState('');
   const [editorRequest, setEditorRequest] = useState(false);
   const [editorStatus, setEditorStatus] = useState('');
 
@@ -60,36 +60,16 @@ export function ProjectMcpGrants({
     if (await changeEditor(userId, 'PUT')) form.reset();
   }
 
-  async function copy(path: string) {
-    try {
-      await navigator.clipboard.writeText(new URL(path + projectId, window.location.origin).href);
-      setCopyStatus('MCP URL copied.');
-    } catch {
-      setCopyStatus('Couldn’t copy the MCP URL.');
-    }
-  }
   return (
-    <section className="mt-6 border border-line bg-panel p-5" aria-labelledby="mcp-grants-title">
+    <section
+      className="mt-6 border border-line bg-panel p-5"
+      id="mcp-permissions"
+      aria-labelledby="mcp-grants-title"
+    >
       <h2 id="mcp-grants-title" className="text-lg font-semibold tracking-tight">
         MCP permissions
       </h2>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className="studio-button" onClick={() => void copy('/mcp/projects/')}>
-          Copy execution URL
-        </button>
-        <button
-          type="button"
-          className="studio-button"
-          onClick={() => void copy('/mcp/management/projects/')}
-        >
-          Copy management URL
-        </button>
-        {copyStatus && (
-          <span role="status" className="self-center text-sm text-muted">
-            {copyStatus}
-          </span>
-        )}
-      </div>
+      <ProjectMcpLinks projectId={projectId} />
       {canInvite && <EditorInvitation projectId={projectId} />}
       {canManageEditors && (
         <form onSubmit={addEditor} className="mt-5 border-t border-line pt-4">
@@ -260,7 +240,7 @@ function MemberGrants({
             checked={management}
             onChange={event => void update({ kind: 'management', enabled: event.target.checked })}
           />
-          Draft management
+          Create and edit drafts via MCP
         </label>
         {capabilities.map(capability => (
           <label key={capability.id} className="flex items-center gap-2 text-sm">

@@ -1147,7 +1147,7 @@ try {
         assert.match(projectPage, /Disable MCP access/);
         assert.match(projectPage, /Capability profiles/);
         assert.match(projectPage, /MCP permissions/);
-        assert.match(projectPage, /Copy execution URL/);
+        assert.match(projectPage, /Copy URL to run tools/);
         if (config.databaseSchema === sharedAuthSchema) {
           assert.match(projectList, /Your Orchera user ID/);
           assert.ok(projectList.includes(stagedOwnerId));

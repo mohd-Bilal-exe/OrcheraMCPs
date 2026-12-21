@@ -7,12 +7,14 @@ import { DeploymentPanel } from './deployment-panel';
 export function ExternalDraft({
   capability,
   projectId,
+  showMcpLinks,
   pinId,
   revision,
   deployment,
 }: {
   capability: Capability;
   projectId: string;
+  showMcpLinks: boolean;
   pinId: string;
   revision: number;
   deployment: DeploymentRead;
@@ -104,6 +106,7 @@ export function ExternalDraft({
         </div>
       </form>
       <DeploymentPanel
+        projectId={showMcpLinks ? projectId : undefined}
         key={`${capability.name}:${revision}`}
         draftName={capability.name}
         revision={revision}

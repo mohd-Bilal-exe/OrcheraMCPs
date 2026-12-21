@@ -48,6 +48,7 @@ export default async function CapabilityPage({
             <ExternalDraft
               key={`${capability.id}:${revision}`}
               projectId={projectId}
+              showMcpLinks={Boolean(process.env.ORCHERA_STUDIO_PUBLIC_ORIGIN)}
               capability={capability}
               pinId={draft.value.externalMcpPinId}
               revision={revision}
@@ -57,6 +58,7 @@ export default async function CapabilityPage({
             <DraftEditor
               key={`${capability.id}:${revision}`}
               projectId={projectId}
+              showMcpLinks={Boolean(process.env.ORCHERA_STUDIO_PUBLIC_ORIGIN)}
               capability={capability}
               initialGraph={draft?.value.graph ?? starterGraph(capability.id)}
               deployment={deployment}

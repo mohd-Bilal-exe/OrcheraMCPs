@@ -47,15 +47,18 @@ try {
   await page.getByLabel('Test arguments (JSON)').fill('{"left":4,"right":2}');
   await page.getByRole('button', { name: 'Run saved draft' }).click();
   await page.getByText(/"sum":\s*10/).waitFor();
-  await page.getByRole('button', { name: /^Approve revision \d+$/ }).click();
-  await page.getByRole('button', { name: 'Activate approved revision' }).click();
-  await page.getByText(/^Activated revision \d+\.$/).waitFor();
+  await page.getByRole('button', { name: /^Approve revision \d+ for publishing$/ }).click();
+  await page.getByRole('button', { name: 'Publish approved revision' }).click();
+  await page.getByText(/^Published revision \d+\.$/).waitFor();
 
   await page.reload();
-  const activeVersion = page.getByText('Active version', { exact: true }).locator('..');
+  const activeVersion = page.getByText('Published version', { exact: true }).locator('..');
   await activeVersion.getByText(/^browser_add · r\d+$/).waitFor();
+  await page.getByText(/^Revision \d+ is published\.$/).waitFor();
+  await page.getByRole('button', { name: 'Copy URL to run tools' }).waitFor();
+  await page.getByRole('button', { name: 'Copy URL to create drafts' }).waitFor();
 
-  await page.goto(project.href);
+  await page.getByRole('link', { name: 'Manage MCP permissions' }).click();
   const executionGrant = page.getByRole('checkbox', { name: 'Run Browser addition' });
   await executionGrant.click();
   await page.getByText('Permissions saved.', { exact: true }).waitFor();

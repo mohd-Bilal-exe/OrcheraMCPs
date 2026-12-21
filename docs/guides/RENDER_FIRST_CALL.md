@@ -30,7 +30,7 @@ Deploy the service. On startup it applies the Studio and Better Auth migrations 
 
 ## 3. Publish and grant the tool
 
-Create a project, then a capability named **Add numbers** with tool name `add_numbers`. Save the starter addition graph. Run the saved draft with `{"left":4,"right":2}` and check for `{"sum":6}`. Approve the revision and select **Activate approved revision**. In the project's **MCP permissions**, grant your account **Run Add numbers**. Select **Copy execution URL**.
+Create a project, then a capability named **Add numbers** with tool name `add_numbers`. Save the starter addition graph. Run the saved draft with `{"left":4,"right":2}` and check for `{"sum":6}`. Approve the revision and select **Publish approved revision**. In the project's **MCP permissions**, grant your account **Run Add numbers**. Select **Copy URL to run tools**.
 
 With Studio awake, run the public readiness check from your local checkout. Replace the origin and UUID with the values from the copied execution URL.
 
@@ -41,3 +41,7 @@ node scripts/check-mcp-oauth.mjs --self-hosted https://YOUR-SERVICE.onrender.com
 ## 4. Call it from ChatGPT
 
 Open **Plugins → + → Add custom MCP server** in a workspace that permits custom connections. Paste the execution URL, which ends in `/mcp/projects/<project-uuid>`. Choose **OAuth with CIMD**, create and enable the plugin, then sign in to Orchera as the account with the run grant and approve access. In a new chat select the plugin with `@` and ask **“Call add_numbers with left 4 and right 2.”** Inspect the tool activity for `add_numbers` and the result `{"sum":6}`. [OpenAI connection instructions](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+## Create a capability from ChatGPT
+
+In the project’s **MCP permissions**, grant your account **Create and edit drafts via MCP**. Select **Copy URL to create drafts** and add it to ChatGPT as a second OAuth with CIMD connection. Ask it to use `create_tool`, save the graph with `save_draft`, validate and test it, then request owner review with `request_approval`. Review the saved revision in Studio, approve it and select **Publish approved revision**. Grant run access to the new tool and refresh your execution connection.

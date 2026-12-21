@@ -51,8 +51,8 @@ To run the combined rehearsal against an existing disposable PostgreSQL server, 
 
 1. Sign in to Studio with the initial administrator. Create a project, then create a capability with display name `Add numbers` and tool name `add_numbers`.
 2. Open the capability’s graph and use the starter addition graph. Open a node’s configuration to inspect its inputs and edit the graph if needed. Save the draft. With the starter bindings in place, run the saved draft with `{"left":4,"right":2}` and confirm `{"sum":6}`.
-3. Approve the saved revision and select **Activate approved revision**. Back on the project page, use **MCP permissions** to grant your account **Run Add numbers**. **Draft management** is a separate grant.
-4. Select **Copy execution URL**. Use this URL in your MCP client. Compatible clients can connect through CIMD without registering an OAuth app in a separate dashboard. Clear a run grant in Studio to deny subsequent calls with that user’s existing access token.
+3. Approve the saved revision and select **Publish approved revision**. Back on the project page, use **MCP permissions** to grant your account **Run Add numbers**. **Create and edit drafts via MCP** is a separate grant.
+4. Select **Copy URL to run tools**. Use this URL in your MCP client. Compatible clients can connect through CIMD without registering an OAuth app in a separate dashboard. Clear a run grant in Studio to deny subsequent calls with that user’s existing access token.
 
 In the shared-database rehearsal, a project owner can use **New editor’s email** in **MCP permissions** to create a single-use link for a teammate who needs a new Orchera account. Send the link privately before it expires in one hour. The teammate sets their password on Orchera and signs in with the invited email. Refresh the project page to see them in the permission panel and grant access to individual tools.
 

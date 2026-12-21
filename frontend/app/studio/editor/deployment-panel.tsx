@@ -3,9 +3,12 @@
 import type { DeploymentOverview, ResendEmailConfig } from '@orchera/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import type { DeploymentRead } from '../data';
+import Link from 'next/link';
+import { ProjectMcpLinks } from '../project-mcp-links';
 import { ResendAccess } from './resend-access';
 
 export function DeploymentPanel({
+  projectId,
   endpoint,
   draftName,
   revision,
@@ -13,6 +16,7 @@ export function DeploymentPanel({
   draftBusy = false,
   resend,
 }: {
+  projectId: string | undefined;
   endpoint: string;
   draftName: string;
   revision: number;
@@ -145,7 +149,7 @@ export function DeploymentPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="deployment-heading" className="text-lg font-semibold tracking-tight">
-          Deployment
+          Publish capability
         </h2>
         <button
           className="studio-button"
@@ -166,11 +170,11 @@ export function DeploymentPanel({
               </dd>
             </div>
             <div>
-              <dt className="studio-meta text-muted">Active version</dt>
+              <dt className="studio-meta text-muted">Published version</dt>
               <dd className="mt-1 break-all font-mono">
                 {state.deploymentId
                   ? `${state.name} · r${state.activeRevision}`
-                  : 'No active deployment'}
+                  : 'Not yet published'}
               </dd>
             </div>
           </dl>
@@ -240,11 +244,11 @@ export function DeploymentPanel({
                             approvalId: approval.id,
                             expectedDeploymentId: state.deploymentId,
                           },
-                          `Activated revision ${revision}.`
+                          `Published revision ${revision}.`
                         )
                       }
                     >
-                      Activate approved revision
+                      Publish approved revision
                     </button>
                     <p className="text-xs text-muted">
                       Approval expires at{' '}
@@ -270,14 +274,29 @@ export function DeploymentPanel({
                       )
                     }
                   >
-                    Approve revision {revision}
+                    Approve revision {revision} for publishing
                   </button>
                 )}
               </div>
             )
           )}
+          {alreadyActive && !draftBusy && (
+            <p className="text-sm text-accent">Revision {revision} is published.</p>
+          )}
+          {projectId && (
+            <div>
+              <ProjectMcpLinks projectId={projectId} />
+              <Link
+                className="mt-2 inline-block text-sm underline"
+                href={`/studio/projects/${projectId}#mcp-permissions`}
+              >
+                Manage MCP permissions
+              </Link>
+            </div>
+          )}
           {state.versions.length > 0 && (
-            <div className="grid gap-2 border-t border-line pt-4">
+            <details className="border-t border-line pt-3">
+              <summary className="cursor-pointer text-sm">Publishing history and rollback</summary>
               <label className="grid gap-2 text-sm">
                 Previously published version
                 <select
@@ -335,7 +354,7 @@ export function DeploymentPanel({
                   </button>
                 )}
               </div>
-            </div>
+            </details>
           )}
         </>
       ) : (

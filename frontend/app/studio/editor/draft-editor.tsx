@@ -69,11 +69,13 @@ function initialArguments(graph: GraphDefinition) {
 
 export function DraftEditor({
   projectId,
+  showMcpLinks,
   capability,
   initialGraph,
   deployment,
 }: {
   projectId: string;
+  showMcpLinks: boolean;
   capability: Capability;
   initialGraph: GraphDefinition;
   deployment?: DeploymentRead | undefined;
@@ -312,6 +314,21 @@ export function DraftEditor({
           </button>
         </div>
       </header>
+      {revision === 0 && (
+        <p className="mb-4 text-sm text-muted">Save your first draft to review and publish it.</p>
+      )}
+      {revision > 0 && (
+        <DeploymentPanel
+          projectId={showMcpLinks ? projectId : undefined}
+          key={revision}
+          endpoint={endpoint.replace(/\/revisions$/, '/deployments')}
+          draftName={capability.name}
+          revision={revision}
+          initial={revision === capability.headRevision ? deployment : undefined}
+          draftBusy={dirty || saving || busy}
+          resend={resendNode?.config}
+        />
+      )}
       {saveMessage && (
         <div className="mb-3 space-y-3 border border-error/30 bg-panel p-3 text-sm">
           <p role={recovering ? 'status' : 'alert'} className="text-error">
@@ -594,17 +611,6 @@ export function DraftEditor({
             edit(current => (current === graph ? staged : current));
             closeConfiguration();
           }}
-        />
-      )}
-      {revision > 0 && (
-        <DeploymentPanel
-          key={revision}
-          endpoint={endpoint.replace(/\/revisions$/, '/deployments')}
-          draftName={capability.name}
-          revision={revision}
-          initial={revision === capability.headRevision ? deployment : undefined}
-          draftBusy={dirty || saving || busy}
-          resend={resendNode?.config}
         />
       )}
     </div>

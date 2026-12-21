@@ -18,6 +18,31 @@ const params = z.object({
 });
 const rehearsalOwnership = z.object({ rehearsalRole: z.literal('owner') });
 const metadataPrefix = '/.well-known/oauth-protected-resource';
+const formStyles = `
+  :root { color-scheme: dark; font: 100%/1.5 system-ui, sans-serif; color: #ededed; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 1rem;
+    background: radial-gradient(circle, #353535 1px, transparent 1px) 0 0 / 18px 18px #0a0a0a;
+  }
+  main {
+    width: min(100%, 26rem); padding: clamp(1.25rem, 6vw, 2.5rem);
+    background: #141414; border: 1px solid #353535; border-top: 3px solid #bfff00;
+    box-shadow: 6px 6px 0 #090909; overflow-wrap: anywhere;
+  }
+  h1 { margin: 0 0 1.5rem; font-size: clamp(1.6rem, 5vw, 2rem); line-height: 1.15; }
+  form, label { display: grid; gap: 1rem; }
+  label { gap: .4rem; font-size: .9rem; font-weight: 500; }
+  input, button { min-height: 2.8rem; font: inherit; padding: .6rem .8rem; }
+  input { width: 100%; min-width: 0; color: inherit; background: #0a0a0a; border: 1px solid #555; }
+  button { cursor: pointer; font-weight: 650; background: #bfff00; color: #111407; border: 1px solid transparent; }
+  button:hover { background: #d4ff4d; }
+  button[value="deny"] { background: transparent; border-color: #555; color: inherit; }
+  button:disabled { cursor: wait; opacity: .65; }
+  :focus-visible { outline: 2px solid #bfff00; outline-offset: 3px; }
+  p { margin: 0; }
+  [role="status"]:not(:empty) { color: #fda4af; margin-top: 1rem; }
+`;
 const publicAuthRoutes = new Set([
   'sign-in/email',
   'sign-out',
@@ -85,10 +110,10 @@ document.querySelector('form').addEventListener('submit',async(event)=>{
     .type('text/html; charset=utf-8')
     .header(
       'Content-Security-Policy',
-      `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
+      `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
     )
     .send(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><h1>${title}</h1><form>${fields}</form><p role="status"></p><script nonce="${nonce}">${script}</script></html>`
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style nonce="${nonce}">${formStyles}</style></head><body><main><h1>${title}</h1><form>${fields}</form><p role="status"></p></main><script nonce="${nonce}">${script}</script></body></html>`
     );
 }
 

@@ -4897,3 +4897,65 @@ The user supplied deployment logs for commit 27ef24f on main. Render reported a 
 ### Follow-up — Confirm first administrator setup
 
 The user supplied fresh Render deployment logs and asked whether to add AUTH_BOOTSTRAP_EMAIL and AUTH_BOOTSTRAP_PASSWORD or correct a bug, and authorized committing changes. The logs reached both migration commands and reported the first-deploy bootstrap message. Inspection of setup() confirms it only issues that message when the bootstrap record is absent and the email fails validation or the password is empty. Reported the required web-service variables and the post-login removal procedure. The previous diagnostic change was already committed at 5a47f19. No application change was needed. Live sign-in and the ChatGPT call are pending.
+
+## CODEX-0070 — Style sign-in and guide the first published tool call
+
+Date: 2026-12-21
+Agent/tool: Codex
+Git branch: main
+Starting commit: 21ff394
+Resulting commit: This entry accompanies the implementation commit.
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+ok once i sign in to studio, walk me through publishing add_numbers and making my first mcp call from ChatGPT, sigin in page is unstyled fix that as well
+
+### User intent
+
+Style the hosted authentication UI and explain publication, permissions and invocation.
+
+### Initial repository state
+
+Clean main branch. The shared auth form returned plain HTML.
+
+### Context consulted
+
+Inspected the auth renderer, Studio CSS, deployment buttons, grant controls and the Render first-call guide.
+
+### Implementation approach
+
+Applied responsive CSS directly in the server-rendered authentication document.
+
+### Decisions
+
+Reuse Studio colors, high-contrast actions and visible focus states. Bind the inline stylesheet to the per-response nonce.
+
+### Changes made
+
+Styled the shared authentication form and added a viewport declaration.
+
+### Verification
+
+The local sign-in route returned HTTP 200 and the expected form fields, viewport and matching CSP style nonce. The unit suite passed all 67 tests.
+
+### Issues encountered
+
+Live Render appearance and an actual ChatGPT invocation were not verified.
+
+### Corrections and iterations
+
+Located the standalone Fastify HTML renderer serving the sign-in page.
+
+### Outcome
+
+Prepared the sign-in styling and instructions for the starter addition graph and ChatGPT connection.
+
+### Next steps
+
+Push the commit, redeploy on Render, publish and grant the capability, then verify the tool activity.
+
+### Evidence references
+
+[Render first-call guide](docs/guides/RENDER_FIRST_CALL.md)

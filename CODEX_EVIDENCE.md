@@ -4893,3 +4893,7 @@ Rotate the disclosed test database credential, push the changes, deploy and veri
 ### Follow-up — Render startup validation
 
 The user supplied deployment logs for commit 27ef24f on main. Render reported a successful image export and a startup exception from readConfig before database access. Split the combined validation error into setting-specific diagnostics without printing submitted values. The logs do not identify which deployed value failed. The normal Render command derives its issuer and mode before this validation; check the two secret lengths, parent NODE_ENV and PORT, plus any Docker Command override. The fix is local and live redeployment is pending.
+
+### Follow-up — Confirm first administrator setup
+
+The user supplied fresh Render deployment logs and asked whether to add AUTH_BOOTSTRAP_EMAIL and AUTH_BOOTSTRAP_PASSWORD or correct a bug, and authorized committing changes. The logs reached both migration commands and reported the first-deploy bootstrap message. Inspection of setup() confirms it only issues that message when the bootstrap record is absent and the email fails validation or the password is empty. Reported the required web-service variables and the post-login removal procedure. The previous diagnostic change was already committed at 5a47f19. No application change was needed. Live sign-in and the ChatGPT call are pending.

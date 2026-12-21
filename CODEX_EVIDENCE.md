@@ -4963,3 +4963,7 @@ Push the commit, redeploy on Render, publish and grant the capability, then veri
 ### Follow-up — ChatGPT reported MCP internal error
 
 User reported MCP error -32603 and a directly calculated answer. No successful live invocation established. Inspected Better Auth execution routing, authorization denials and published invocation outcome logging. All five execution MCP unit tests passed. This session exposes a different tool name (staging_add); no call was made against that unrelated connection. Runtime logs and the attempt timestamp are needed to locate the failure before changing application code.
+
+### Follow-up — Capability grant denied after OAuth consent
+
+The user reported four unsupported-media-type warnings and one capability_grant denial with distinct request IDs after granting OAuth consent. Verified that the combined execution endpoint checks live project run permissions and that the owner can select Run followed by the capability title in the project MCP permissions panel. The UI confirms successful persistence with “Permissions saved.” Advised checking active revision, exact member and execution URL before refreshing ChatGPT discovery. The media-type warnings did not identify their routes. No application change or successful live call was recorded.

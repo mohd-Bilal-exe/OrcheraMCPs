@@ -4959,3 +4959,7 @@ Push the commit, redeploy on Render, publish and grant the capability, then veri
 ### Evidence references
 
 [Render first-call guide](docs/guides/RENDER_FIRST_CALL.md)
+
+### Follow-up — ChatGPT reported MCP internal error
+
+User reported MCP error -32603 and a directly calculated answer. No successful live invocation established. Inspected Better Auth execution routing, authorization denials and published invocation outcome logging. All five execution MCP unit tests passed. This session exposes a different tool name (staging_add); no call was made against that unrelated connection. Runtime logs and the attempt timestamp are needed to locate the failure before changing application code.

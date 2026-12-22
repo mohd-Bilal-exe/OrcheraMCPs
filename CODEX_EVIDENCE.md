@@ -5099,3 +5099,7 @@ Push and redeploy, refresh the management connection, and verify the target proj
 ### Follow-up — Push main and check the supplied execution endpoint
 
 User authorized pushing to main and asked whether add_numbers still returns -32603. Pushed 4517425..0ebcf85 to origin/main. GitHub reported no commit status entries for the revision. Ran the repository public OAuth check against the exact user-supplied Render project: both metadata documents and anonymous HTTP 401 challenges matched, and issuer/S256 discovery passed. No access token or tool result was obtained. The connected execution plugin only exposes staging_add, the directory search found no additional Orchera plugin, and Computer Use was not approved to use Google Chrome. An authenticated project connection is still required. The old staging tool was not called during this check.
+
+### Follow-up — Explain management MCP instructions and graph wiring
+
+User reported that the connection now works and asked how ChatGPT learns to invoke capabilities and build graphs. Verified the management initialization instructions, tools/list schemas, dynamic argument/result handle names and draft test and trace responses. The management test reports success and a trace ID; it does not expose the computed output for the agent to compare. The user-reported live success was not independently retested. No application changes.

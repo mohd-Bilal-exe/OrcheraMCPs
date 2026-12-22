@@ -15,3 +15,5 @@ Graph publication uses the same approval and activation records. An owner can ap
 ## What changed
 
 The existing approval and activation flow will govern Resend publication. Its exact approved artifact will also carry a fixed sender, recipient allowlist, and scoped credential reference. See [ADR-015](ADR-015-published-resend-capability.md).
+
+The same flow now supports operator-approved credential-free HTTPS GET with live destination checks. See [ADR-017](ADR-017-parameterized-public-https.md).

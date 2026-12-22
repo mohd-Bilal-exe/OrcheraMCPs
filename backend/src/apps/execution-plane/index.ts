@@ -5,6 +5,7 @@ import { listen } from '../../config/listen.ts';
 import { CredentialVault, readCredentialKeys } from '../../modules/credential-vault/index.ts';
 import { ArtifactCache, DirectToolDeployments } from '../../modules/deployments/index.ts';
 import { ExternalMcp, readExternalMcpTargets } from '../../modules/external-mcp/index.ts';
+import { readHttpsTargets } from '../../modules/https-request/index.ts';
 import { buildExecutionApp } from './app.ts';
 import { createExecutionVerifier, readExecutionConfig } from './auth.ts';
 
@@ -45,6 +46,7 @@ try {
               createRemoteJWKSet(config.jwks, { timeoutDuration: 2500 })
             ),
             deployments,
+            httpsTargets: readHttpsTargets(process.env.HTTPS_REQUEST_TARGETS),
             upstream: new ExternalMcp(targets, vault),
             ...(vault ? { vault, resendVault: vault } : {}),
           },

@@ -1,7 +1,12 @@
 'use client';
 
 import { StudioHelp } from '../studio-help';
-import { httpsMethods, isResendMailbox, nodeHandles, parseHttpsTarget } from '@orchera/contracts';
+import {
+  httpsMethods,
+  httpsRequestParameters,
+  isResendMailbox,
+  nodeHandles,
+} from '@orchera/contracts';
 import type {
   CanvasPort,
   GraphDefinition,
@@ -62,10 +67,6 @@ function HttpsRequestFields({
     event.preventDefault();
     const destination = url.trim();
     const credential = credentialId.trim();
-    if (!parseHttpsTarget(destination)) {
-      setError('Enter the approved HTTPS URL with a path and without a query or fragment.');
-      return;
-    }
     if (
       credential &&
       !/^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(credential)
@@ -73,15 +74,22 @@ function HttpsRequestFields({
       setError('Enter a valid project credential ID.');
       return;
     }
-    setError('');
-    setUrl(destination);
-    setCredentialId(credential);
-    apply({
+    const next: HttpsRequestConfig = {
       url: destination,
       method,
       retry: 'never',
       ...(credential ? { credentialId: credential } : {}),
-    });
+    };
+    if (!httpsRequestParameters(next)) {
+      setError(
+        'Enter a canonical HTTPS URL. Query strings and {parameter} inputs require a credential-free GET.'
+      );
+      return;
+    }
+    setError('');
+    setUrl(destination);
+    setCredentialId(credential);
+    apply(next);
   }
 
   return (
@@ -99,16 +107,23 @@ function HttpsRequestFields({
         </select>
       </label>
       <label className="grid gap-1 text-xs text-muted">
-        Approved HTTPS URL
+        Approved HTTPS URL or template
         <input
           className="studio-field font-mono"
-          type="url"
+          type="text"
+          inputMode="url"
           value={url}
           required
           maxLength={2048}
           onChange={event => setUrl(event.target.value)}
         />
       </label>
+      {method === 'GET' && !credentialId.trim() && (
+        <p className="text-xs text-muted">
+          Use {'{city}'} in a whole path segment or query value to create a required string input.
+          Connect that port to Tool Input. The exact template must be approved by the operator.
+        </p>
+      )}
       <label className="grid gap-1 text-xs text-muted">
         Project credential ID (optional)
         <input

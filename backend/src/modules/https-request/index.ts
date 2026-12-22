@@ -5,7 +5,7 @@ import {
   readHttpsBody,
   resolvePublicAddress,
 } from '../../shared/outbound-https.ts';
-import { httpsMethods, parseHttpsTarget } from '@orchera/contracts';
+import { httpsMethods, httpsRequestParameters, resolveHttpsRequestUrl } from '@orchera/contracts';
 import type { HttpsRequestConfig } from '@orchera/contracts';
 import { GraphExecutionError } from '../graph-runtime/index.ts';
 
@@ -16,8 +16,15 @@ export function readHttpsTargets(setting: string | undefined): ReadonlySet<strin
   for (const entry of setting?.trim() ? setting.split(',') : []) {
     const value = entry.trim();
     if (
-      !httpsMethods.some(method => value.startsWith(method + ' ')) ||
-      !parseHttpsTarget(value.slice(value.indexOf(' ') + 1))
+      !httpsMethods.some(
+        method =>
+          value.startsWith(method + ' ') &&
+          httpsRequestParameters({
+            method,
+            url: value.slice(method.length + 1),
+            retry: 'never',
+          }) !== undefined
+      )
     ) {
       throw new Error(
         'HTTPS_REQUEST_TARGETS must contain comma-separated METHOD HTTPS-URL entries'
@@ -26,6 +33,16 @@ export function readHttpsTargets(setting: string | undefined): ReadonlySet<strin
     targets.add(value);
   }
   return targets;
+}
+
+export function isPublishedHttpsApproved(config: HttpsRequestConfig, targets: ReadonlySet<string>) {
+  return (
+    config.method === 'GET' &&
+    !config.credentialId &&
+    config.retry === 'never' &&
+    httpsRequestParameters(config) !== undefined &&
+    targets.has(`GET ${config.url}`)
+  );
 }
 
 async function readResponse(response: IncomingMessage, credentialed: boolean) {
@@ -46,17 +63,18 @@ export async function executeHttpsRequest(
   input: unknown,
   signal: AbortSignal,
   approvedTargets: ReadonlySet<string>,
-  resolveBearer: (id: string, destination: URL) => Promise<string | undefined>
+  resolveBearer: (id: string, destination: URL) => Promise<string | undefined>,
+  parameters: Readonly<Record<string, unknown>> = {}
 ) {
-  const url = parseHttpsTarget(config.url);
+  const url = resolveHttpsRequestUrl(config, parameters);
   if (
-    !url ||
     !httpsMethods.includes(config.method) ||
     config.retry !== 'never' ||
     !approvedTargets.has(`${config.method} ${config.url}`)
   ) {
     throw new GraphExecutionError('HTTPS destination and method require operator approval');
   }
+  if (!url) throw new GraphExecutionError('Invalid HTTPS destination or parameter values');
   const body = config.method === 'POST' ? input : undefined;
   if (
     config.method === 'POST' &&

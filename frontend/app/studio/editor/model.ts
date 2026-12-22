@@ -52,7 +52,7 @@ export function isPrimaryPort(node: NodeInstance, direction: keyof NodeCanvasPor
 }
 
 export function portLabel(id: string) {
-  return id.replace(/^(argument|result):/, '');
+  return id.replace(/^(argument|result|parameter):/, '');
 }
 
 export function connectedPorts(graph: GraphDefinition) {

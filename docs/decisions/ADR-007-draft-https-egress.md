@@ -13,3 +13,5 @@ This egress path runs from saved drafts on the control plane. Published invocati
 ## What changed
 
 Draft HTTPS remains the current general-purpose egress path. The first planned published connector uses the bounded transport and adds fixed-destination, credential, and send-policy checks. See [ADR-015](ADR-015-published-resend-capability.md).
+
+Credential-free GET now has a bounded, parameterized URL and publication path under [ADR-017](ADR-017-parameterized-public-https.md).

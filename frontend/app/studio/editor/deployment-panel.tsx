@@ -1,7 +1,7 @@
 'use client';
 
 import { StudioHelp } from '../studio-help';
-import type { DeploymentOverview, ResendEmailConfig } from '@orchera/contracts';
+import type { DeploymentOverview, HttpsRequestConfig, ResendEmailConfig } from '@orchera/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import type { DeploymentRead } from '../data';
 import Link from 'next/link';
@@ -15,6 +15,7 @@ export function DeploymentPanel({
   initial,
   draftBusy = false,
   resend,
+  httpsRequests = [],
 }: {
   projectId: string | undefined;
   endpoint: string;
@@ -23,6 +24,7 @@ export function DeploymentPanel({
   initial?: DeploymentRead | undefined;
   draftBusy?: boolean;
   resend?: ResendEmailConfig | undefined;
+  httpsRequests?: readonly HttpsRequestConfig[];
 }) {
   const [read, setRead] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -184,6 +186,21 @@ export function DeploymentPanel({
           </dl>
           {state.reviewRequest && !stale && !alreadyActive && (
             <p className="text-sm text-muted">An agent requested review of this saved revision.</p>
+          )}
+          {httpsRequests.length > 0 && !stale && !draftBusy && (
+            <div className="grid gap-2 border-t border-line pt-4 text-sm">
+              <h3 className="font-semibold">HTTPS destinations in this revision</h3>
+              {httpsRequests.map((request, index) => (
+                <p key={index} className="break-all font-mono">
+                  {request.method} {request.url}
+                </p>
+              ))}
+              <p className="text-muted">
+                Run the saved draft with representative inputs before approval. Publication supports
+                only operator-approved credential-free GET requests; each invocation checks the
+                approved targets.
+              </p>
+            </div>
           )}
           {(resend || state.activeResend) && (
             <ResendAccess endpoint={endpoint.replace(/\/deployments$/, '/resend-grants')} />

@@ -2,6 +2,8 @@
 
 The current workspace includes authenticated Studio, graph compilation and draft execution, immutable deployment activation and rollback, and local protected MCP execution for deterministic graphs and direct re-exports.
 
+Management MCP includes node catalog and revision discovery, graph readback, wiring instructions, unused-input and publication diagnostics, and deterministic output assertions. Approved public HTTPS GET templates expose typed URL parameters in Studio; the execution plane checks destinations for discovery and invocation of published graphs. [Render weather walkthrough](guides/RENDER_FIRST_CALL.md#create-a-weather-capability) · [ADR-017](decisions/ADR-017-parameterized-public-https.md)
+
 ## Verified Docker self-hosting
 
 The [free Render walkthrough](guides/RENDER_FIRST_CALL.md) uses the separate Render image to migrate a dedicated database and bootstrap Better Auth without an interactive shell. Its live Render and ChatGPT checks are pending.

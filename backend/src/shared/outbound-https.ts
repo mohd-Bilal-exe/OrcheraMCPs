@@ -81,7 +81,7 @@ export function pinnedHttpsRequest<T>(
         hostname: address,
         servername: url.hostname,
         port: 443,
-        path: url.pathname,
+        path: url.pathname + url.search,
         method,
         agent: false,
         rejectUnauthorized: true,

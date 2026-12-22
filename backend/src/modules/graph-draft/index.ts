@@ -33,7 +33,8 @@ export async function inspectGraphDraft(
           inputs.body,
           context.signal,
           https.approvedTargets,
-          https.resolveBearer
+          https.resolveBearer,
+          inputs
         );
       }
       if (node.type === 'external-mcp' && callExternal) {

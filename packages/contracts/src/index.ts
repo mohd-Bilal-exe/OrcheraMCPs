@@ -12,9 +12,12 @@ export {
   builtInNodeSpecs,
   handleConnectionIssue,
   httpsMethods,
+  httpsRequestParameters,
   isResendMailbox,
   nodeHandles,
   parseHttpsTarget,
+  parseHttpsTemplate,
+  resolveHttpsRequestUrl,
 } from './graph.js';
 export type {
   BindingSource,

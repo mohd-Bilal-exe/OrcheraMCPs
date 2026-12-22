@@ -2,9 +2,9 @@ import {
   builtInNodeSpecs,
   handleConnectionIssue,
   httpsMethods,
+  httpsRequestParameters,
   isResendMailbox,
   nodeHandles,
-  parseHttpsTarget,
 } from '@orchera/contracts';
 import type {
   BindingSource,
@@ -54,14 +54,18 @@ function nodeSchema<T extends string, O extends string, C extends z.ZodType>(
 }
 
 const toolConfig = z.strictObject({ schema: objectSchema });
-const httpsConfig = z.strictObject({
-  method: z.enum(httpsMethods),
-  url: z.string().refine(value => value === '' || parseHttpsTarget(value) !== undefined, {
-    message: 'Use a canonical HTTPS URL on port 443 with no query, fragment or user info',
-  }),
-  retry: z.literal('never'),
-  credentialId: z.uuid().optional(),
-});
+const httpsConfig = z
+  .strictObject({
+    method: z.enum(httpsMethods),
+    url: z.string().max(2048),
+    retry: z.literal('never'),
+    credentialId: z.uuid().optional(),
+  })
+  .refine(config => !config.url || httpsRequestParameters(config) !== undefined, {
+    path: ['url'],
+    message:
+      'Use a canonical HTTPS URL; URL parameters and query strings require a credential-free GET',
+  });
 const mailbox = z.string().refine(isResendMailbox, 'Use a valid email address');
 const resendConfig = z.strictObject({
   sender: z.union([z.literal(''), mailbox]),

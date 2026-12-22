@@ -6,6 +6,7 @@ import { AuthoringRepository } from '../../src/modules/authoring/index.ts';
 import { CapabilityProfiles } from '../../src/modules/capability-profiles/index.ts';
 import { DirectToolDeployments } from '../../src/modules/deployments/index.ts';
 import { ExternalMcp } from '../../src/modules/external-mcp/index.ts';
+import { readHttpsTargets } from '../../src/modules/https-request/index.ts';
 import { ManagementTools } from '../../src/modules/management/index.ts';
 import { McpGrants } from '../../src/modules/mcp-grants/index.ts';
 import { managementScope } from '../../src/shared/mcp-authorization.ts';
@@ -52,7 +53,8 @@ export function registerStudioRehearsal(
   inspect = inspectToken(auth, config)
 ) {
   const repository = new AuthoringRepository(pool);
-  const deployments = new DirectToolDeployments(pool);
+  const httpsTargets = readHttpsTargets(process.env.HTTPS_REQUEST_TARGETS);
+  const deployments = new DirectToolDeployments(pool, undefined, httpsTargets);
   const grants = new McpGrants(pool);
   const profiles = new CapabilityProfiles(pool);
   async function provisionProjectResource(id: string) {
@@ -197,6 +199,7 @@ export function registerStudioRehearsal(
   registerAuthoringRoutes(app, {
     repository,
     deployments,
+    httpsTargets,
     provisionProjectResource,
     projectMcpAccess: repository,
     mcpGrants: grants,
@@ -247,6 +250,7 @@ export function registerStudioRehearsal(
     grants: new Map(),
     deployments,
     upstream: new ExternalMcp(new Map()),
+    httpsTargets,
     resolveCapabilityGrants: grants.listExecution.bind(grants),
     hasIdentity: deployments.hasIdentity.bind(deployments),
     scopes: [executionScope, 'offline_access'],
@@ -271,7 +275,7 @@ export function registerStudioRehearsal(
       origin: config.origin,
       issuer: config.issuer,
       allowed: new Set(),
-      tools: new ManagementTools(repository, deployments),
+      tools: new ManagementTools(repository, deployments, httpsTargets),
       resolveMember: deployments.resolveProjectMember.bind(deployments),
       hasIdentity: deployments.hasIdentity.bind(deployments),
       hasManagementGrant: grants.hasManagement.bind(grants),

@@ -41,6 +41,7 @@ services:
     environment:
       AUTH_PROOF_MODE: ${AUTH_PROOF_MODE:-local}
       AUTH_PROOF_ORIGIN: ${AUTH_PROOF_ORIGIN:-http://127.0.0.1:3010}
+      HTTPS_REQUEST_TARGETS: ${HTTPS_REQUEST_TARGETS:-}
     volumes:
       - auth-state:/app/auth-state:ro
     ports:

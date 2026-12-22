@@ -5,6 +5,7 @@ import { pinnedTestInput } from '../external-mcp/index.ts';
 import type { ExternalMcp } from '../external-mcp/index.ts';
 import { executeGraphArtifact, executeNode, executionLimits } from '../graph-runtime/index.ts';
 import type { ExecutionOptions } from '../graph-runtime/index.ts';
+import { executeHttpsRequest, isPublishedHttpsApproved } from '../https-request/index.ts';
 import { resendEventId, sendResendEmail } from '../resend/index.ts';
 
 export interface PublishedInvocationDependencies {
@@ -16,6 +17,7 @@ export interface PublishedInvocationDependencies {
     'listResendGrants' | 'hasPublishedResendCredential' | 'resolvePublishedResendBearer'
   >;
   sendResend?: typeof sendResendEmail;
+  httpsTargets?: ReadonlySet<string>;
 }
 
 type ProjectMember = NonNullable<
@@ -35,6 +37,7 @@ export function publishedInvocations(
     vault,
     resendVault,
     sendResend = sendResendEmail,
+    httpsTargets = new Set(),
   }: PublishedInvocationDependencies,
   projectId: string,
   member: ProjectMember,
@@ -57,6 +60,14 @@ export function publishedInvocations(
         ): Promise<{ tool: PublishedTool; resend?: PublishedResendScope } | undefined> => {
           const { artifact, capabilityId } = tool;
           if (artifact.type === 'graph') {
+            if (
+              artifact.graph.nodes.some(
+                node =>
+                  node.type === 'https-request' &&
+                  !isPublishedHttpsApproved(node.config, httpsTargets)
+              )
+            )
+              return;
             const resend = artifact.graph.nodes.find(node => node.type === 'resend-email');
             if (resend) {
               const scope = { projectId, memberId: member.id, capabilityId, deploymentId: tool.id };
@@ -129,7 +140,19 @@ export function publishedInvocations(
       }
 
       let graphArgs = args;
-      let dispatch: ExecutionOptions['dispatch'];
+      let dispatch: NonNullable<ExecutionOptions['dispatch']> = (node, values, context) => {
+        if (node.type === 'https-request' && isPublishedHttpsApproved(node.config, httpsTargets)) {
+          return executeHttpsRequest(
+            node.config,
+            undefined,
+            context.signal,
+            httpsTargets,
+            async () => undefined,
+            values
+          );
+        }
+        return executeNode(node, values, context);
+      };
       if (resend) {
         if (!resendVault) return toolUnavailable();
         const { eventId, ...inputs } = args;
@@ -150,7 +173,7 @@ export function publishedInvocations(
       }
       const result = await executeGraphArtifact(tool.artifact.graph, graphArgs, {
         signal,
-        ...(dispatch ? { dispatch } : {}),
+        dispatch,
       });
       if (!result.success || signal.aborted) {
         if (resend)

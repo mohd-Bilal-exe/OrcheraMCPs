@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { ExternalToolSnapshot } from '../external-mcp/index.ts';
 import { compileGraph, GraphValidationError } from '../graph-compiler/index.ts';
 import { executionLimits } from '../graph-runtime/index.ts';
+import { isPublishedHttpsApproved } from '../https-request/index.ts';
 import { ArtifactCache } from './artifact-cache.ts';
 export { ArtifactCache } from './artifact-cache.ts';
 
@@ -36,16 +37,30 @@ interface PublishedTool {
 
 type GrantedTool = PublishedTool & { capabilityId: string };
 
-function compilePublishedGraph(source: unknown): PublishedGraphArtifact {
+export function compilePublishedGraph(
+  source: unknown,
+  httpsTargets: ReadonlySet<string> = new Set()
+): PublishedGraphArtifact {
   const graph = compileGraph(source);
   if (graph.nodes.length > executionLimits.maxNodes) {
     throw new GraphValidationError(
       `A published graph may have at most ${executionLimits.maxNodes} nodes.`
     );
   }
-  if (graph.nodes.some(node => node.type === 'https-request' || node.type === 'external-mcp')) {
+  if (graph.nodes.some(node => node.type === 'external-mcp')) {
     throw new GraphValidationError(
-      'Graph publication currently supports built-in operations without outbound calls.'
+      'External MCP nodes cannot be published inside graphs; use a direct re-export.'
+    );
+  }
+  const requests = graph.nodes.filter(node => node.type === 'https-request');
+  if (requests.some(node => !isPublishedHttpsApproved(node.config, httpsTargets))) {
+    throw new GraphValidationError(
+      'Published HTTPS requests require an operator-approved, credential-free GET URL or template.'
+    );
+  }
+  if (requests.length && graph.nodes.some(node => node.type === 'resend-email')) {
+    throw new GraphValidationError(
+      'Publishing a graph combining general HTTPS requests and Resend is unsupported.'
     );
   }
   const input = graph.nodes[graph.topology.entryIndex];
@@ -99,10 +114,16 @@ type Activation =
 export class DirectToolDeployments {
   private readonly pool: Pool;
   private readonly cache: ArtifactCache<PublishedTool['artifact']> | undefined;
+  private readonly httpsTargets: ReadonlySet<string>;
 
-  constructor(pool: Pool, cache?: ArtifactCache<PublishedTool['artifact']>) {
+  constructor(
+    pool: Pool,
+    cache?: ArtifactCache<PublishedTool['artifact']>,
+    httpsTargets: ReadonlySet<string> = new Set()
+  ) {
     this.pool = pool;
     this.cache = cache;
+    this.httpsTargets = httpsTargets;
   }
 
   /** The caller derives actorId from the authenticated approval actor. */
@@ -123,7 +144,7 @@ export class DirectToolDeployments {
     );
     if (!draft.rows[0]) return;
     if (draft.rows[0].graph !== null) {
-      const artifact = compilePublishedGraph(draft.rows[0].graph);
+      const artifact = compilePublishedGraph(draft.rows[0].graph, this.httpsTargets);
       if (artifact.graph.nodes.some(node => node.type === 'resend-email') && !confirmResend) {
         throw new GraphValidationError(
           'Review and confirm the Resend policy for this exact revision.'
@@ -191,7 +212,7 @@ export class DirectToolDeployments {
               pin: approved.pin,
             }
           : approved.graph !== null
-            ? compilePublishedGraph(approved.graph)
+            ? compilePublishedGraph(approved.graph, this.httpsTargets)
             : undefined;
         if (!artifact || artifact.revision !== approved.revision) return;
         const published = await client.query<{ id: string; name: string }>(
@@ -325,7 +346,7 @@ export class DirectToolDeployments {
       args
     );
     if (!rows[0]) return false;
-    compilePublishedGraph(rows[0].graph);
+    compilePublishedGraph(rows[0].graph, this.httpsTargets);
     const changed = await this.pool.query(
       `INSERT INTO "DeploymentReviewRequest" ("projectId", "capabilityId", "revision", "name", "requestedBy")
        SELECT $2, $3, $4, $5, $1 ${currentGraph} FOR SHARE OF c, m

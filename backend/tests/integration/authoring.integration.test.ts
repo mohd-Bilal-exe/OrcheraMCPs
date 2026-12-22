@@ -389,7 +389,7 @@ it('publishes the approved compiled graph and invokes the active or rolled-back 
       const blocked = await approve(2);
       expect(blocked.statusCode).toBe(422);
       expect(blocked.json()).toMatchObject({
-        message: expect.stringContaining('without outbound calls'),
+        message: expect.stringContaining('External MCP nodes cannot be published inside graphs'),
       });
       expect((await repo.saveRevision(owner, ...scope, 2, withRight(2))).status).toBe('saved');
       const approved = await approve(3);
@@ -433,6 +433,116 @@ it('publishes the approved compiled graph and invokes the active or rolled-back 
     } finally {
       await Promise.all([control.close(), execution.close()]);
     }
+  });
+});
+
+it('approves and activates only a configured public GET revision and preserves its template in the artifact', async () => {
+  await withAuthoringSchema(async pool => {
+    const repo = new AuthoringRepository(pool);
+    const owner = await repo.ensureUser('https://weather-issuer.example.test/', 'owner');
+    const { id: projectId } = await repo.createProject(owner, 'Weather');
+    const { id: capabilityId } = (await repo.createCapability(
+      owner,
+      projectId,
+      'get_weather',
+      'Weather'
+    ))!;
+    const url = 'https://example.test/{city}?format=3';
+    const graph: GraphDefinition = {
+      schemaVersion: 1,
+      id: capabilityId,
+      revision: 1,
+      nodes: [
+        {
+          id: 'input',
+          type: 'tool-input',
+          operation: 'arguments',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { city: { type: 'string' } },
+              required: ['city'],
+              additionalProperties: false,
+            },
+          },
+        },
+        {
+          id: 'request',
+          type: 'https-request',
+          operation: 'request',
+          specVersion: 1,
+          config: { method: 'GET', url, retry: 'never' },
+        },
+        {
+          id: 'output',
+          type: 'tool-output',
+          operation: 'result',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { weather: { type: 'string' } },
+              required: ['weather'],
+              additionalProperties: false,
+            },
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'city',
+          sourceNodeId: 'input',
+          sourceHandleId: 'argument:city',
+          targetNodeId: 'request',
+          targetHandleId: 'parameter:city',
+        },
+        {
+          id: 'response',
+          sourceNodeId: 'request',
+          sourceHandleId: 'body',
+          targetNodeId: 'output',
+          targetHandleId: 'result:weather',
+        },
+      ],
+    };
+    expect(await repo.saveRevision(owner, projectId, capabilityId, 0, graph)).toMatchObject({
+      status: 'saved',
+    });
+    const scope = [projectId, capabilityId] as const;
+    const targets = new Set(['GET ' + url]);
+    const deployments = new DirectToolDeployments(pool, undefined, targets);
+    targets.clear();
+    await expect(deployments.approve(owner, ...scope, 1, 'get_weather')).rejects.toThrow(
+      'operator-approved'
+    );
+    targets.add('GET ' + url);
+    const approval = await deployments.approve(owner, ...scope, 1, 'get_weather');
+    expect(approval).toBeDefined();
+    targets.clear();
+    await expect(deployments.publish(owner, ...scope, approval!.id, null)).rejects.toThrow(
+      'operator-approved'
+    );
+    expect(await deployments.getActive(projectId, 'get_weather')).toBeUndefined();
+    targets.add('GET ' + url);
+    expect(await deployments.publish(owner, ...scope, approval!.id, null)).toMatchObject({
+      status: 'activated',
+    });
+    const active = await deployments.getActive(projectId, 'get_weather');
+    expect(active).toMatchObject({
+      artifact: {
+        type: 'graph',
+        revision: 1,
+        graph: {
+          nodes: expect.arrayContaining([
+            expect.objectContaining({
+              type: 'https-request',
+              config: { method: 'GET', url, retry: 'never' },
+            }),
+          ]),
+        },
+      },
+    });
   });
 });
 
@@ -1826,6 +1936,9 @@ it('lets a scoped management agent test a draft and request review without any p
       const list = await rpc('tools/list');
       expect(list.tools.map((tool: { name: string }) => tool.name)).toEqual([
         'create_tool',
+        'list_capabilities',
+        'get_node_catalog',
+        'get_draft',
         'save_draft',
         'validate_tool',
         'test_tool',

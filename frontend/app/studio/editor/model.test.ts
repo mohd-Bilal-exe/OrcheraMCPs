@@ -1,5 +1,16 @@
 import { expect, it } from 'vitest';
-import { copyNode, pasteNode, replaceNodes, starterGraph } from './model';
+import { nodeHandles } from '@orchera/contracts';
+import type { GraphDefinition } from '@orchera/contracts';
+import {
+  canConnect,
+  copyNode,
+  graphEdges,
+  isPrimaryPort,
+  pasteNode,
+  portLabel,
+  replaceNodes,
+  starterGraph,
+} from './model';
 
 it('copies incoming edges and constants with fresh IDs and leaves downstream wiring in place', () => {
   const starter = starterGraph('draft');
@@ -43,4 +54,87 @@ it('drops incoming connections whose sources no longer exist when a node is past
 
   expect(pasted.nodes.at(-1)).toEqual({ ...node, id: 'copy' });
   expect(pasted.edges).toEqual(withoutInput.edges);
+});
+
+it('keeps a management-authored city wire visible and removes it when its template parameter is changed', () => {
+  const graph: GraphDefinition = {
+    id: 'weather',
+    revision: 1,
+    schemaVersion: 1,
+    nodes: [
+      {
+        id: 'input',
+        type: 'tool-input',
+        operation: 'arguments',
+        specVersion: 1,
+        config: {
+          schema: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+            required: ['city'],
+            additionalProperties: false,
+          },
+        },
+      },
+      {
+        id: 'request',
+        type: 'https-request',
+        operation: 'request',
+        specVersion: 1,
+        config: { method: 'GET', url: 'https://example.test/{city}?format=3', retry: 'never' },
+      },
+      {
+        id: 'output',
+        type: 'tool-output',
+        operation: 'result',
+        specVersion: 1,
+        config: {
+          schema: {
+            type: 'object',
+            properties: { weather: { type: 'string' } },
+            required: ['weather'],
+            additionalProperties: false,
+          },
+        },
+      },
+    ],
+    edges: [
+      {
+        id: 'city',
+        sourceNodeId: 'input',
+        sourceHandleId: 'argument:city',
+        targetNodeId: 'request',
+        targetHandleId: 'parameter:city',
+      },
+      {
+        id: 'weather',
+        sourceNodeId: 'request',
+        sourceHandleId: 'body',
+        targetNodeId: 'output',
+        targetHandleId: 'result:weather',
+      },
+    ],
+  };
+  const request = graph.nodes[1]!;
+  expect(nodeHandles(request).inputs).toEqual([
+    { id: 'parameter:city', type: 'string', required: true },
+  ]);
+  expect(isPrimaryPort(request, 'inputs', 'parameter:city')).toBe(true);
+  expect(portLabel('parameter:city')).toBe('city');
+  expect(graphEdges(graph)).toEqual(graph.edges);
+  expect(canConnect(graph, graph.edges[0]!)).toBe(true);
+  const edited = replaceNodes(
+    graph,
+    graph.nodes.map(node =>
+      node.type === 'https-request'
+        ? {
+            ...node,
+            config: { ...node.config, url: 'https://example.test/Delhi' },
+          }
+        : node
+    )
+  );
+  expect(nodeHandles(edited.nodes[1]!).inputs).toEqual([]);
+  expect(graphEdges(edited)).toEqual([graph.edges[1]]);
+  expect(canConnect(edited, graph.edges[0]!)).toBe(false);
 });

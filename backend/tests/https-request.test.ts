@@ -3,6 +3,12 @@ import type { RequestOptions } from 'node:https';
 import { Readable } from 'node:stream';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { executeHttpsRequest, readHttpsTargets } from '../src/modules/https-request/index.ts';
+import { nodeHandles, parseHttpsTemplate } from '@orchera/contracts';
+import type { GraphDefinition } from '@orchera/contracts';
+import { compilePublishedGraph } from '../src/modules/deployments/index.ts';
+import { inspectGraphDraft } from '../src/modules/graph-draft/index.ts';
+import { buildExecutionApp } from '../src/apps/execution-plane/app.ts';
+import { grantKey } from '../src/apps/execution-plane/auth.ts';
 
 const { lookup, request } = vi.hoisted(() => ({
   lookup: vi.fn(),
@@ -152,4 +158,237 @@ it('stops waiting for DNS and aborts the active socket at the deadline', async (
     executeHttpsRequest(get, undefined, AbortSignal.timeout(25), approved, resolveBearer)
   ).rejects.toThrow('socket aborted');
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+const template = 'https://example.test/weather/{city}?format=3';
+const cityConfig = { url: template, method: 'GET', retry: 'never' } as const;
+const weather: GraphDefinition = {
+  schemaVersion: 1,
+  id: 'weather',
+  revision: 1,
+  nodes: [
+    {
+      id: 'input',
+      type: 'tool-input',
+      specVersion: 1,
+      operation: 'arguments',
+      config: {
+        schema: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+          required: ['city'],
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      id: 'request',
+      type: 'https-request',
+      specVersion: 1,
+      operation: 'request',
+      config: cityConfig,
+    },
+    {
+      id: 'output',
+      type: 'tool-output',
+      specVersion: 1,
+      operation: 'result',
+      config: {
+        schema: {
+          type: 'object',
+          properties: { weather: { type: 'string' } },
+          required: ['weather'],
+          additionalProperties: false,
+        },
+      },
+    },
+  ],
+  edges: [
+    {
+      id: 'city',
+      sourceNodeId: 'input',
+      sourceHandleId: 'argument:city',
+      targetNodeId: 'request',
+      targetHandleId: 'parameter:city',
+    },
+    {
+      id: 'response',
+      sourceNodeId: 'request',
+      sourceHandleId: 'body',
+      targetNodeId: 'output',
+      targetHandleId: 'result:weather',
+    },
+  ],
+};
+
+it('requires typed parameter wiring and exact operator approval before graph publication', () => {
+  const targets = readHttpsTargets(`GET ${template}`);
+  expect(nodeHandles(weather.nodes[1]!).inputs).toEqual([
+    { id: 'parameter:city', type: 'string', required: true },
+  ]);
+  expect(() => compilePublishedGraph(weather)).toThrow('operator-approved');
+  expect(() =>
+    compilePublishedGraph({ ...weather, edges: weather.edges.slice(1) }, targets)
+  ).toThrow('missing required input parameter:city');
+  expect(compilePublishedGraph(weather, targets).inputSchema.properties).toEqual({
+    city: { type: 'string' },
+  });
+  expect(() => readHttpsTargets(`POST ${template}`)).toThrow();
+  const credentialed = {
+    ...weather,
+    nodes: weather.nodes.map(node =>
+      node.type === 'https-request'
+        ? {
+            ...node,
+            config: { ...node.config, credentialId: 'c1e1e65f-67b8-4db0-a52d-2a9c9dc6f4e2' },
+          }
+        : node
+    ),
+  };
+  expect(() => compilePublishedGraph(credentialed, targets)).toThrow();
+});
+
+it('resolves only approved parameter values and preserves the fixed query and destination', async () => {
+  const targets = readHttpsTargets(`GET ${template}`);
+  reply(200, [Buffer.from('fixture weather')]);
+  const signal = new AbortController().signal;
+  await expect(
+    executeHttpsRequest(cityConfig, undefined, signal, targets, resolveBearer, {
+      'parameter:city': 'São Paulo',
+    })
+  ).resolves.toEqual({ status: 200, body: 'fixture weather' });
+  expect(request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: '/weather/S%C3%A3o%20Paulo?format=3',
+      servername: 'example.test',
+      method: 'GET',
+    }),
+    expect.any(Function)
+  );
+  expect(resolveBearer).not.toHaveBeenCalled();
+  request.mockClear();
+  lookup.mockClear();
+  for (const city of [
+    '..',
+    '../admin',
+    '%2e%2e',
+    'x/y',
+    'x\\y',
+    'https://elsewhere.test',
+    'x?token=1',
+    '',
+  ]) {
+    await expect(
+      executeHttpsRequest(cityConfig, undefined, signal, targets, resolveBearer, {
+        'parameter:city': city,
+      })
+    ).rejects.toThrow();
+  }
+  await expect(
+    executeHttpsRequest(cityConfig, undefined, signal, new Set(), resolveBearer, {
+      'parameter:city': 'Delhi',
+    })
+  ).rejects.toThrow('operator approval');
+  expect(lookup).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+  for (const invalid of [
+    'https://{host}/weather',
+    'https://example.test/{city}suffix',
+    'https://example.test/weather?{key}=test',
+    'https://example.test/weather?city=x{city}',
+    'https://example.test/weather/{city}#fragment',
+    'https://127.0.0.1/{city}',
+  ])
+    expect(parseHttpsTemplate(invalid)).toBeUndefined();
+});
+
+it('passes query arguments as encoded values without adding query keys', async () => {
+  const url = 'https://example.test/weather?city={city}&format=3';
+  reply(200, [Buffer.from('fixture')]);
+  await executeHttpsRequest(
+    { ...cityConfig, url },
+    undefined,
+    new AbortController().signal,
+    readHttpsTargets('GET ' + url),
+    resolveBearer,
+    {
+      'parameter:city': 'Delhi&format=other',
+    }
+  );
+  expect(request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: '/weather?city=Delhi%26format%3Dother&format=3',
+    }),
+    expect.any(Function)
+  );
+});
+
+it('runs different city inputs through the draft and published MCP routes and applies live target and grant checks', async () => {
+  const targets = new Set(readHttpsTargets('GET ' + template));
+  const origin = new URL('https://execution.example.test');
+  const projectId = '0d5669d5-74c4-4e9e-9420-3a4472624315';
+  const capabilityId = 'cd7300d1-cc8e-4d3f-bc30-c900901ae231';
+  const published = {
+    id: 'deployment',
+    capabilityId,
+    name: 'get_weather_by_city',
+    artifact: compilePublishedGraph(weather, targets),
+  };
+  const grants = new Map([[grantKey(projectId, 'member'), [capabilityId]]]);
+  const app = buildExecutionApp({
+    origin,
+    issuer: 'https://issuer.example.test',
+    grants,
+    verify: async () => ({ subject: 'member', hasScope: true }),
+    deployments: {
+      resolveProjectMember: async () => ({ id: 'member', role: 'owner' }),
+      listGranted: async () => [published],
+    },
+    upstream: { isTargetApproved: () => false, testPinned: vi.fn() },
+    httpsTargets: targets,
+  });
+  const rpc = (method: string, params?: object) =>
+    app.inject({
+      method: 'POST',
+      url: '/mcp/projects/' + projectId,
+      headers: {
+        host: origin.host,
+        authorization: 'Bearer fixture',
+        accept: 'application/json, text/event-stream',
+      },
+      payload: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) },
+    });
+  try {
+    reply(200, [Buffer.from('Delhi: sunny')]);
+    expect(
+      await inspectGraphDraft(weather, { city: 'Delhi' }, undefined, {
+        https: { approvedTargets: targets, resolveBearer },
+      })
+    ).toMatchObject({
+      success: true,
+      output: { weather: 'Delhi: sunny' },
+    });
+    expect((await rpc('tools/list')).body).toContain('get_weather_by_city');
+    reply(200, [Buffer.from('Mumbai: rain')]);
+    expect(
+      (await rpc('tools/call', { name: published.name, arguments: { city: 'Mumbai' } })).body
+    ).toContain('"structuredContent":{"weather":"Mumbai: rain"}');
+    expect(request.mock.calls.map(([options]) => options.path)).toEqual([
+      '/weather/Delhi?format=3',
+      '/weather/Mumbai?format=3',
+    ]);
+    targets.clear();
+    expect((await rpc('tools/list')).body).toContain('"tools":[]');
+    expect(
+      (await rpc('tools/call', { name: published.name, arguments: { city: 'Delhi' } })).body
+    ).toContain('"isError":true');
+    targets.add('GET ' + template);
+    grants.clear();
+    expect(
+      (await rpc('tools/call', { name: published.name, arguments: { city: 'Delhi' } })).statusCode
+    ).toBe(403);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    await app.close();
+  }
 });

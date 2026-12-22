@@ -23,4 +23,4 @@ See the [security boundaries](../SECURITY.md), [architecture](../architecture.md
 
 ## What changed
 
-Requirements now cover capability implementation kinds, compact typed Studio nodes, and the first approved outbound graph connector. See the [master specification](specifications/GREENFIELD_MASTER_PROMPT.md).
+Requirements now cover capability implementation kinds, compact typed Studio nodes, agent graph authoring with expected-output assertions, and approved outbound graph connectors. The owner-approved [public HTTPS GET decision](decisions/ADR-017-parameterized-public-https.md) defines the bounded template and publication behavior. See the [master specification](specifications/GREENFIELD_MASTER_PROMPT.md).

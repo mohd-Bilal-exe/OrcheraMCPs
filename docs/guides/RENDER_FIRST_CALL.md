@@ -47,3 +47,17 @@ Open **Plugins → + → Add custom MCP server** in a workspace that permits cus
 In the project’s **MCP permissions**, grant your account **Create and edit drafts via MCP**. Select **Copy URL to create drafts** and add it to ChatGPT as a second OAuth with CIMD connection. Ask it to use `create_tool`, save the graph with `save_draft`, validate and test it, then request owner review with `request_approval`. Review the saved revision in Studio, approve it and select **Publish approved revision**. Grant run access to the new tool and refresh your execution connection.
 
 The project has two default connections under **MCP permissions**. Use the execution URL for every published capability your account can run. Use the authoring URL for agent draft work. Optional profile URLs under **Advanced connections** narrow discovery to a chosen subset of those run grants. Management initialization includes graph-authoring instructions; the built-in arithmetic operation currently supports addition.
+
+### Create a weather capability
+
+On the isolated Render service, add the following environment variable, preserving any other approved destinations in the comma-separated list. Redeploy after saving it.
+
+```dotenv
+HTTPS_REQUEST_TARGETS=GET https://wttr.in/{city}?format=3
+```
+
+Refresh the Management MCP connection and ask it to create `get_weather_by_city` using a required string `city` input and string `weather` output. Ask the agent to discover the node catalog, use the approved GET template, connect `argument:city` to `parameter:city`, then connect the HTTPS `body` to `result:weather`. It should read back and validate the saved graph. Live outbound tests require the owner in Studio.
+
+Open that revision in Studio and check both wires. The request configuration should show the exact template with no credential. Run the saved draft with `{"city":"Delhi"}` and `{"city":"Mumbai"}`, and examine the actual results. The service can be unavailable or exceed Orchera’s existing execution deadlines. Approve and publish the revision after reviewing the results. Grant **Run** access to the capability and refresh the execution MCP connection. Ask ChatGPT to call the tool with a city.
+
+The operator allowlist is checked on each published invocation. Removing the target hides dependent tools after the new configuration takes effect. Do not place API keys or bearer tokens in template URLs.

@@ -93,7 +93,7 @@ export async function discoverDashboardProvider(settings: DashboardConfig) {
 export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Configuration) {
   const pool = new Pool({ connectionString: settings.databaseUrl, connectionTimeoutMillis: 5000 });
   const repository = new AuthoringRepository(pool);
-  const deployments = new DirectToolDeployments(pool);
+  const deployments = new DirectToolDeployments(pool, undefined, settings.httpsTargets);
   const vault = settings.credentialKeys
     ? new CredentialVault(pool, settings.credentialKeys)
     : undefined;
@@ -124,7 +124,7 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
   if (settings.management) {
     registerManagement(app, {
       ...settings.management,
-      tools: new ManagementTools(repository, deployments),
+      tools: new ManagementTools(repository, deployments, settings.httpsTargets),
       resolveMember: deployments.resolveProjectMember.bind(deployments),
       hasIdentity: deployments.hasIdentity.bind(deployments),
     });

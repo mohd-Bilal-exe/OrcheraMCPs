@@ -5103,3 +5103,81 @@ User authorized pushing to main and asked whether add_numbers still returns -326
 ### Follow-up — Explain management MCP instructions and graph wiring
 
 User reported that the connection now works and asked how ChatGPT learns to invoke capabilities and build graphs. Verified the management initialization instructions, tools/list schemas, dynamic argument/result handle names and draft test and trace responses. The management test reports success and a trace ID; it does not expose the computed output for the agent to compare. The user-reported live success was not independently retested. No application changes.
+
+## CODEX-0073 — Plan management graph guidance, test assertions and city-based weather
+
+Date: 2026-12-22
+Agent/tool: Codex
+Git branch: main
+Starting commit: 0c0e464
+Resulting commit: This entry accompanies the implementation commit.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+Add exact node wiring examples and expectedOutput to test_tool, test and commit the work. Improve management instructions for creating nodes and connections. User supplied a weather capability example and screenshots showing a hardcoded city, disconnected Tool Input, operator approval error and outbound publication restriction. The user invoked the Plan skill and asked to continue.
+
+### User intent
+
+Enable agents to build correctly wired and meaningful capabilities, catch wrong deterministic behavior, and use a city input for a real HTTPS weather capability.
+
+### Initial repository state
+
+Main was clean and two commits ahead of origin/main. Existing arithmetic supports add only. The weather example is user-reported hosted draft data and was not retrieved or changed.
+
+### Context consulted
+
+Reviewed management tool definitions, shared graph contracts and dynamic ports, graph compiler, draft dispatcher, HTTPS target parser and bounded outbound transport, publication restriction, Studio node configuration, ADR-007, ADR-010 and the Render setup.
+
+### Implementation approach
+
+Proposed precise management instructions and optional deterministic test assertions. Proposed a bounded, operator-approved, credential-free HTTPS GET template with graph input parameters through Studio and immutable published execution.
+
+### Decisions
+
+The two management changes are requested. Approval for the proposed read-only outbound publication design is pending under the explicitly invoked planning workflow.
+
+### Changes made
+
+Created the plan brief and appended this evidence record. No application files or hosted capability data were changed.
+
+### Verification
+
+Inspected local source and the documented weather output format. No implementation tests run in planning.
+
+### Issues encountered
+
+Current HTTPS request nodes accept static approved URLs, have no city input for GET, and generic HTTP graph publication is prohibited. Combined Better Auth Studio does not receive HTTPS target configuration. Automatic review denied editing the newly created plan Space's landing page; the actual planning brief was created separately.
+
+### Corrections and iterations
+
+Distinguished deterministic graph execution from checking expected behavior and a structurally valid draft from a publishable outbound capability.
+
+### Outcome
+
+A proposal for the requested implementation and explicit security boundary is ready for review.
+
+### Next steps
+
+After plan acceptance, implement both management improvements and the agreed weather scope, test and commit.
+
+### Evidence references
+
+[Plan brief](https://chatgpt.com/space/page_582b58e7bb5c8191b18e9c84c48e1aea) · [Draft HTTPS ADR](docs/decisions/ADR-007-draft-https-egress.md) · [Publication ADR](docs/decisions/ADR-010-direct-tool-deployment-storage.md)
+
+### Follow-up — Specify end-to-end AI graph authoring
+
+The user asked to add explicit requirements before proceeding: the management agent must configure nodes, wire compatible ports, create a proper Studio graph and enable graph execution. Verified that the existing graph representation supports node configurations, explicit edges, bindings and optional canvas positions. Updated the brief with the proposed runtime node catalog and project-scoped draft readback, revision-safe editing, actionable readiness diagnostics, input usage checks and a smoke test of the normal management-to-Studio-to-execution workflow. The outbound publication decision remains pending. No implementation changes were made.
+
+### Follow-up — Approved implementation and verification
+
+The user approved the full updated plan, including the read-only outbound publication boundary. Implemented MVP-07, MVP-09, MVP-10 and MVP-11 extensions recorded in ADR-017. Management MCP now advertises the node configuration and typed handle catalog, an exact addition graph example, approved public GET configurations with derived ports, project capability listing and saved graph readback. Validation reports unused public inputs, publication eligibility and owner-test requirements. Deterministic tests compare optional expectedOutput exactly, record redacted matched/mismatched assertion and trace status, and check the optional testTraceId on review requests. Old test and review arguments remain accepted.
+
+The browser-safe shared HTTPS contract derives named required string ports from whole path-segment and query-value placeholders. Only credential-free GET supports query/template URLs. It preserves the fixed approved origin, encodes values, rejects path escapes and invalid origins, and reuses bounded DNS/TLS, body, cancellation, deadline and redirect controls. Approval and activation compile against the configured target list. Discovery and invocation check current targets and project run grants, including cached artifacts. POST, arbitrary host substitution, credential-backed general HTTPS and external MCP graph publication stay outside this slice. Studio displays the template port and reviewed destination, and the Render/Compose launchers receive the operator setting. No live service or existing user drafts were changed.
+
+Verification: pnpm test passed 73 tests across 15 files. The focused post-catalog-change suite passed 14 tests. Production pnpm build, pnpm typecheck, npm run lint and backend build passed. Node strip-only import of the combined Studio and ManagementTools passed. New MCP tests cover authenticated catalog/configuration/wire readback, correct and incorrect expected results, trace-scoped review, hardcoded-city diagnostics, and separate owner-run outbound testing. Other regressions cover dynamic target safety, draft and published execution for different cities, revoked targets/grants and Studio canvas port/edge behavior.
+
+The initial targeted PostgreSQL run had two passes and one outdated expected error string for the intentionally narrower external-MCP publication restriction. Updated that assertion and reran the PostgreSQL suite on a fresh authenticated loopback PostgreSQL 17.9 database: 11 passed, one Redis integration test skipped because no Redis service was present. Both temporary database servers were stopped and the verified temporary package/data directory removed. A real read-only bounded GET via the new template returned HTTP 200 and a Delhi weather result. Live Render and ChatGPT weather invocation, and interactive Studio browser rendering, were not tested. The earlier unverified live connection success remains user-reported. No push or redeploy was performed.
+
+Full Render instructions in docs/guides/RENDER_FIRST_CALL.md, including the exact HTTPS_REQUEST_TARGETS value, refresh of management/execution clients and owner test/publish steps.

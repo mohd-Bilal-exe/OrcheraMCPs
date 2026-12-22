@@ -332,6 +332,9 @@ export function DraftEditor({
           initial={revision === capability.headRevision ? deployment : undefined}
           draftBusy={dirty || saving || busy}
           resend={resendNode?.config}
+          httpsRequests={graph.nodes
+            .filter(node => node.type === 'https-request')
+            .map(node => node.config)}
         />
       )}
       {saveMessage && (

@@ -62,6 +62,102 @@ export function parseHttpsTarget(value: string) {
   }
 }
 
+const httpsParameter = /^\{([A-Za-z][A-Za-z0-9_-]{0,63})\}$/;
+
+/** Only entire path segments and query values may be supplied by a graph. */
+export function parseHttpsTemplate(value: string) {
+  if (value.length > 2048) return;
+  const parts = /^(https:\/\/[^/?#{}]+)(\/[^?#]*)(?:\?([^?#]+))?$/.exec(value);
+  if (!parts) return;
+  const [, origin, path, query] = parts;
+  const parameters = new Map<string, { path: boolean }>();
+  function check(component: string, isPath: boolean) {
+    const match = httpsParameter.exec(component);
+    if (match) {
+      const name = match[1]!;
+      parameters.set(name, { path: isPath || parameters.get(name)?.path === true });
+      return true;
+    }
+    return !/[{}]/.test(component);
+  }
+  if (!path!.split('/').every(part => check(part, true))) return;
+  if (
+    query !== undefined &&
+    !query.split('&').every(part => {
+      const separator = part.indexOf('=');
+      return (
+        separator > 0 &&
+        !/[{}]/.test(part.slice(0, separator)) &&
+        check(part.slice(separator + 1), false)
+      );
+    })
+  )
+    return;
+  const sample = value.replaceAll(/\{[A-Za-z][A-Za-z0-9_-]{0,63}\}/g, 'orchera-parameter');
+  const url = URL.parse(sample);
+  if (
+    !url ||
+    url.href !== sample ||
+    url.origin !== origin ||
+    !parseHttpsTarget(url.origin + url.pathname)
+  )
+    return;
+  return {
+    origin: url.origin,
+    parameters: [...parameters].map(([name, options]) => ({ name, ...options })),
+  };
+}
+
+export function httpsRequestParameters(config: HttpsRequestConfig) {
+  if (parseHttpsTarget(config.url)) return [];
+  if (config.method !== 'GET' || config.credentialId) return;
+  return parseHttpsTemplate(config.url)?.parameters;
+}
+
+export function resolveHttpsRequestUrl(
+  config: HttpsRequestConfig,
+  inputs: Readonly<Record<string, unknown>>
+) {
+  const staticUrl = parseHttpsTarget(config.url);
+  if (staticUrl) return staticUrl;
+  const template = parseHttpsTemplate(config.url);
+  if (config.method !== 'GET' || config.credentialId || !template) return;
+  const encoded = new Map<string, string>();
+  for (const { name, path } of template.parameters) {
+    const value = inputs[`parameter:${name}`];
+    if (
+      typeof value !== 'string' ||
+      !value.trim() ||
+      value.length > 512 ||
+      Array.from(value).some(
+        character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127
+      )
+    )
+      return;
+    // Prevent path separators, dot segments and double-encoded traversal, including after an upstream decode.
+    if (path && (!/^[\p{L}\p{M}\p{N} .,'_-]+$/u.test(value) || ['.', '..'].includes(value.trim())))
+      return;
+    try {
+      encoded.set(
+        name,
+        encodeURIComponent(value).replace(
+          /[!'()*]/g,
+          character => '%' + character.charCodeAt(0).toString(16).toUpperCase()
+        )
+      );
+    } catch {
+      return;
+    }
+  }
+  const resolved = config.url.replaceAll(
+    /\{([A-Za-z][A-Za-z0-9_-]{0,63})\}/g,
+    (_, name: string) => encoded.get(name)!
+  );
+  const url = URL.parse(resolved);
+  if (url && url.href === resolved && url.origin === template.origin && resolved.length <= 2048)
+    return url;
+}
+
 export const builtInNodeSpecs = {
   'tool-input': {
     version: 1,
@@ -168,7 +264,14 @@ export function nodeHandles(node: NodeInstance): {
   if (node.type === 'https-request') {
     const request = builtInNodeSpecs['https-request'];
     return {
-      inputs: node.config.method === 'POST' ? request.inputs : [],
+      inputs: [
+        ...(node.config.method === 'POST' ? request.inputs : []),
+        ...(httpsRequestParameters(node.config) ?? []).map(({ name }) => ({
+          id: `parameter:${name}`,
+          type: 'string' as const,
+          required: true,
+        })),
+      ],
       outputs: node.config.credentialId
         ? request.outputs.filter(handle => handle.id === 'status')
         : request.outputs,

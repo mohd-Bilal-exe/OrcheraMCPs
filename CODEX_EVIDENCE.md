@@ -5311,3 +5311,67 @@ Check the Render deployment shows the pushed commit live. Follow the Studio and 
 ### Evidence references
 
 [Project connection policy](docs/decisions/ADR-018-project-connections-and-agent-publication.md) · [Render walkthrough](docs/guides/RENDER_FIRST_CALL.md) · [OpenAI plugin connection instructions](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+## CODEX-0076 — Diagnose missing hosted capability and stale Render instance
+
+Date: 2026-12-22
+Agent/tool: Codex
+Git branch: main
+Starting commit: 1be1a94
+Resulting commit: Evidence commit containing this entry; deployed implementation remains 7a6cf71.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+The user reported that the recreated Orchera Execution plugin exposed only add_numbers and could not invoke get_public_post. Asked to investigate after the prior deployment and test instructions. The user stopped Computer Use during the recovery deployment and then explicitly requested: "Continue, check if Render is running the latest version now and test creating and calling get_public_post using the management and execution MCP."
+
+### User intent
+
+Make the hosted management and execution MCP flow operational so a new capability can be authored and discovered without environmental changes.
+
+### Initial repository state
+
+Local main at 1be1a94 (evidence-only commit ahead of origin/main); implementation 7a6cf71 was pushed previously. The user reported recreating the execution plugin. Available management connector metadata reflected the older management tool catalog.
+
+### Context consulted
+
+Read product goals, requirements, technology stack, architecture, tracker, implementation plan and status, ADR-018, Render Docker startup and migration code, management and execution routes, Studio project settings and connection/grant controls. Checked the signed-in live Studio and Render dashboard, including deployment and application logs.
+
+### Implementation approach
+
+Confirm actual persisted project state, the service version and the connection API before attributing failure to ChatGPT metadata. Recover the stale Render instance by manually deploying the already authorized main commit.
+
+### Decisions
+
+The user had authorized deployment of 7a6cf71. The recovery redeploy uses that commit without changing environments or database configuration.
+
+### Changes made
+
+Started manual deployment of 7a6cf71 on the existing free Render web service, deployment dep-dclbmqgn74is739vj2fg. After the user resumed, created capability get_public_post in FirstTest through Management MCP, saved revision 1 with Tool Input, HTTPS Request and Tool Output and three explicit connections, tested and requested review through Management MCP. Approved and published that tested revision in Studio, granted Run to the existing owner, refreshed both existing ChatGPT plugins, and invoked it twice via a fresh ChatGPT conversation. No environment changes or new API-specific deployment configuration.
+
+### Verification
+
+The owner project displayed only three preexisting capabilities (add_numbers, get_weather_by_city, multiply_numbers); get_public_post was absent. The Connections and execution policy panel was absent after reload. Authenticated GET /api/projects/<project>/connections returned Fastify route-not-found HTTP 404. Render showed 7a6cf71 as live; its deployment log recorded application of migration 20261222000100_project_connections. The live application log showed a concurrently started older 12-migration instance xztq2 responding to later requests, while the latest deployment instance xl4jt saw 13 migrations. The manual recovery deploy subsequently showed Deploy succeeded and Live at 7a6cf71, 13 migrations, and the new Studio policy panel with both switches enabled.
+
+Management MCP returned capability ID d05a32fe-7d27-4931-852f-34b947a413da, saved revision 1, valid=true, publishable=true, requiresOwnerTest=false and unusedInputs=[]. It successfully tested the dynamic GET template with post_id "1" and "2". Both trace IDs reported success. The owner-approved published revision and Run grant were confirmed in Studio. Both custom plugin refresh operations reported Tools refreshed. The fresh ChatGPT conversation invoked get_public_post with "1" and "2" and displayed HTTP 200 with corresponding parsed post IDs. Render application logs independently confirmed two succeeded invocations of capability d05a32fe-7d27-4931-852f-34b947a413da, deployment d884bd98-4a0a-4c39-ace4-777dd6c91cf7, revision 1, durations 231ms and 198ms. These are individual live samples, not a benchmark.
+
+### Issues encountered
+
+The Render free-service instance was serving an older runtime despite the latest successful deployment status. Redeploying the same implementation recovered the live routes. The current Codex conversation retained the older Management and Execution connector definitions even after plugin refresh; owner approval/publication used Studio and the execution test used a fresh ChatGPT conversation. The live test did not exercise publish_safe or privileged APIs.
+
+### Corrections and iterations
+
+Refreshing or recreating an execution connection cannot expose an absent capability. Confirm host version and project state first.
+
+### Outcome
+
+Recovery deployment verified live. The requested public API capability is published, visible in the refreshed execution connection, and both requested MCP calls succeeded with distinct correctly bound inputs. No environment variables were added.
+
+### Next steps
+
+Future acceptance checks can exercise the refreshed management catalog and delegated publication, plus approved privileged integrations. The user can reuse the same two MCP connections for other supported public-read capabilities.
+
+### Evidence references
+
+[Original deployed change](https://github.com/mohd-Bilal-exe/OrcheraMCPs/commit/7a6cf7118321c771647bfe0bb328cba5bf0e171d) · [Recovery deployment](https://dashboard.render.com/web/srv-dckl58d9el5s73d3m6lg/deploys/dep-dclbmqgn74is739vj2fg) · [Live capability](https://orcheramcps.onrender.com/studio/projects/0d5669d5-74c4-4e9e-9420-3a4472624315/capabilities/d05a32fe-7d27-4931-852f-34b947a413da) · [Verified ChatGPT calls](https://chatgpt.com/c/6b2abe70-e444-83ec-b730-5cbdbae6f190) · [ADR-018](docs/decisions/ADR-018-project-connections-and-agent-publication.md)

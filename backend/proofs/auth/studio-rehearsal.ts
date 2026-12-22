@@ -5,7 +5,17 @@ import { registerExecutionRoutes } from '../../src/apps/execution-plane/app.ts';
 import { AuthoringRepository } from '../../src/modules/authoring/index.ts';
 import { CapabilityProfiles } from '../../src/modules/capability-profiles/index.ts';
 import { DirectToolDeployments } from '../../src/modules/deployments/index.ts';
-import { ExternalMcp } from '../../src/modules/external-mcp/index.ts';
+import {
+  ExternalMcp,
+  ExternalMcpPins,
+  readExternalMcpTargets,
+} from '../../src/modules/external-mcp/index.ts';
+import {
+  CredentialVault,
+  deriveRehearsalCredentialKeys,
+  readCredentialKeys,
+} from '../../src/modules/credential-vault/index.ts';
+import { ProjectConnections } from '../../src/modules/project-connections/index.ts';
 import { readHttpsTargets } from '../../src/modules/https-request/index.ts';
 import { ManagementTools } from '../../src/modules/management/index.ts';
 import { McpGrants } from '../../src/modules/mcp-grants/index.ts';
@@ -54,7 +64,18 @@ export function registerStudioRehearsal(
 ) {
   const repository = new AuthoringRepository(pool);
   const httpsTargets = readHttpsTargets(process.env.HTTPS_REQUEST_TARGETS);
-  const deployments = new DirectToolDeployments(pool, undefined, httpsTargets);
+  const connections = new ProjectConnections(pool);
+  const vault = new CredentialVault(
+    pool,
+    readCredentialKeys(process.env) ?? deriveRehearsalCredentialKeys(config.secret)
+  );
+  const externalMcp = new ExternalMcp(
+    readExternalMcpTargets(process.env.EXTERNAL_MCP_TARGETS),
+    vault,
+    connections
+  );
+  const pins = new ExternalMcpPins(pool);
+  const deployments = new DirectToolDeployments(pool, undefined, httpsTargets, true);
   const grants = new McpGrants(pool);
   const profiles = new CapabilityProfiles(pool);
   async function provisionProjectResource(id: string) {
@@ -200,6 +221,10 @@ export function registerStudioRehearsal(
     repository,
     deployments,
     httpsTargets,
+    projectConnections: connections,
+    credentialVault: vault,
+    externalMcp,
+    externalMcpPins: pins,
     provisionProjectResource,
     projectMcpAccess: repository,
     mcpGrants: grants,
@@ -249,7 +274,11 @@ export function registerStudioRehearsal(
     issuer: config.issuer,
     grants: new Map(),
     deployments,
-    upstream: new ExternalMcp(new Map()),
+    upstream: externalMcp,
+    connections,
+    vault,
+    resendVault: vault,
+    connectionVault: vault,
     httpsTargets,
     resolveCapabilityGrants: grants.listExecution.bind(grants),
     hasIdentity: deployments.hasIdentity.bind(deployments),
@@ -275,7 +304,12 @@ export function registerStudioRehearsal(
       origin: config.origin,
       issuer: config.issuer,
       allowed: new Set(),
-      tools: new ManagementTools(repository, deployments, httpsTargets),
+      tools: new ManagementTools(repository, deployments, httpsTargets, {
+        connections,
+        externalMcp,
+        pins,
+        studioOrigin: config.origin.origin,
+      }),
       resolveMember: deployments.resolveProjectMember.bind(deployments),
       hasIdentity: deployments.hasIdentity.bind(deployments),
       hasManagementGrant: grants.hasManagement.bind(grants),

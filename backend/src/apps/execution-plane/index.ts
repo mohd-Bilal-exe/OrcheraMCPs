@@ -6,6 +6,8 @@ import { CredentialVault, readCredentialKeys } from '../../modules/credential-va
 import { ArtifactCache, DirectToolDeployments } from '../../modules/deployments/index.ts';
 import { ExternalMcp, readExternalMcpTargets } from '../../modules/external-mcp/index.ts';
 import { readHttpsTargets } from '../../modules/https-request/index.ts';
+import { ProjectConnections } from '../../modules/project-connections/index.ts';
+import { McpGrants } from '../../modules/mcp-grants/index.ts';
 import { buildExecutionApp } from './app.ts';
 import { createExecutionVerifier, readExecutionConfig } from './auth.ts';
 
@@ -32,7 +34,11 @@ try {
           retryStrategy: attempt => Math.min(attempt * 500, 5000),
         })
       : undefined;
-  const deployments = pool ? new DirectToolDeployments(pool, new ArtifactCache(redis)) : undefined;
+  const deployments = pool
+    ? new DirectToolDeployments(pool, new ArtifactCache(redis), undefined, true)
+    : undefined;
+  const connections = pool ? new ProjectConnections(pool) : undefined;
+  const grants = pool ? new McpGrants(pool) : undefined;
   const app =
     config && pool && targets && deployments
       ? buildExecutionApp(
@@ -47,8 +53,10 @@ try {
             ),
             deployments,
             httpsTargets: readHttpsTargets(process.env.HTTPS_REQUEST_TARGETS),
-            upstream: new ExternalMcp(targets, vault),
-            ...(vault ? { vault, resendVault: vault } : {}),
+            upstream: new ExternalMcp(targets, vault, connections),
+            ...(connections ? { connections } : {}),
+            ...(grants ? { resolveCapabilityGrants: grants.listExecution.bind(grants) } : {}),
+            ...(vault ? { vault, resendVault: vault, connectionVault: vault } : {}),
           },
           true
         )

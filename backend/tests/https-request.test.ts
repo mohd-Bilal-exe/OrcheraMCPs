@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { executeHttpsRequest, readHttpsTargets } from '../src/modules/https-request/index.ts';
 import { nodeHandles, parseHttpsTemplate } from '@orchera/contracts';
 import type { GraphDefinition } from '@orchera/contracts';
-import { compilePublishedGraph } from '../src/modules/deployments/index.ts';
+import { compileProjectGraph, compilePublishedGraph } from '../src/modules/deployments/index.ts';
 import { inspectGraphDraft } from '../src/modules/graph-draft/index.ts';
 import { buildExecutionApp } from '../src/apps/execution-plane/app.ts';
 import { grantKey } from '../src/apps/execution-plane/auth.ts';
@@ -323,72 +323,86 @@ it('passes query arguments as encoded values without adding query keys', async (
   );
 });
 
-it('runs different city inputs through the draft and published MCP routes and applies live target and grant checks', async () => {
-  const targets = new Set(readHttpsTargets('GET ' + template));
-  const origin = new URL('https://execution.example.test');
-  const projectId = '0d5669d5-74c4-4e9e-9420-3a4472624315';
-  const capabilityId = 'cd7300d1-cc8e-4d3f-bc30-c900901ae231';
-  const published = {
-    id: 'deployment',
-    capabilityId,
-    name: 'get_weather_by_city',
-    artifact: compilePublishedGraph(weather, targets),
-  };
-  const grants = new Map([[grantKey(projectId, 'member'), [capabilityId]]]);
-  const app = buildExecutionApp({
-    origin,
-    issuer: 'https://issuer.example.test',
-    grants,
-    verify: async () => ({ subject: 'member', hasScope: true }),
-    deployments: {
-      resolveProjectMember: async () => ({ id: 'member', role: 'owner' }),
-      listGranted: async () => [published],
-    },
-    upstream: { isTargetApproved: () => false, testPinned: vi.fn() },
-    httpsTargets: targets,
-  });
-  const rpc = (method: string, params?: object) =>
-    app.inject({
-      method: 'POST',
-      url: '/mcp/projects/' + projectId,
-      headers: {
-        host: origin.host,
-        authorization: 'Bearer fixture',
-        accept: 'application/json, text/event-stream',
+it.each(['legacy', 'project'] as const)(
+  'runs different city inputs through draft and published MCP routes with %s policy and live grant checks',
+  async policy => {
+    const targets = new Set(readHttpsTargets('GET ' + template));
+    const origin = new URL('https://execution.example.test');
+    const projectId = '0d5669d5-74c4-4e9e-9420-3a4472624315';
+    const capabilityId = 'cd7300d1-cc8e-4d3f-bc30-c900901ae231';
+    const grants = new Map([[grantKey(projectId, 'member'), [capabilityId]]]);
+    const connections = {
+      authorizeHttps: async () => targets.size > 0,
+      liveRun: async () => grants.size > 0,
+      externalTarget: async () => undefined,
+    };
+    const published = {
+      id: 'deployment',
+      capabilityId,
+      name: 'get_weather_by_city',
+      artifact:
+        policy === 'project'
+          ? await compileProjectGraph(weather, projectId, connections, { findPins: async () => [] })
+          : compilePublishedGraph(weather, targets),
+    };
+    const app = buildExecutionApp({
+      origin,
+      issuer: 'https://issuer.example.test',
+      grants,
+      verify: async () => ({ subject: 'member', hasScope: true }),
+      deployments: {
+        resolveProjectMember: async () => ({ id: 'member', role: 'owner' }),
+        listGranted: async () => [published],
       },
-      payload: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) },
+      upstream: { isTargetApproved: () => false, testPinned: vi.fn() },
+      ...(policy === 'project' ? { connections } : { httpsTargets: targets }),
     });
-  try {
-    reply(200, [Buffer.from('Delhi: sunny')]);
-    expect(
-      await inspectGraphDraft(weather, { city: 'Delhi' }, undefined, {
-        https: { approvedTargets: targets, resolveBearer },
-      })
-    ).toMatchObject({
-      success: true,
-      output: { weather: 'Delhi: sunny' },
-    });
-    expect((await rpc('tools/list')).body).toContain('get_weather_by_city');
-    reply(200, [Buffer.from('Mumbai: rain')]);
-    expect(
-      (await rpc('tools/call', { name: published.name, arguments: { city: 'Mumbai' } })).body
-    ).toContain('"structuredContent":{"weather":"Mumbai: rain"}');
-    expect(request.mock.calls.map(([options]) => options.path)).toEqual([
-      '/weather/Delhi?format=3',
-      '/weather/Mumbai?format=3',
-    ]);
-    targets.clear();
-    expect((await rpc('tools/list')).body).toContain('"tools":[]');
-    expect(
-      (await rpc('tools/call', { name: published.name, arguments: { city: 'Delhi' } })).body
-    ).toContain('"isError":true');
-    targets.add('GET ' + template);
-    grants.clear();
-    expect(
-      (await rpc('tools/call', { name: published.name, arguments: { city: 'Delhi' } })).statusCode
-    ).toBe(403);
-    expect(request).toHaveBeenCalledTimes(2);
-  } finally {
-    await app.close();
+    const rpc = (method: string, params?: object) =>
+      app.inject({
+        method: 'POST',
+        url: '/mcp/projects/' + projectId,
+        headers: {
+          host: origin.host,
+          authorization: 'Bearer fixture',
+          accept: 'application/json, text/event-stream',
+        },
+        payload: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) },
+      });
+    try {
+      reply(200, [Buffer.from('Delhi: sunny')]);
+      expect(
+        await inspectGraphDraft(weather, { city: 'Delhi' }, undefined, {
+          https: {
+            approvedTargets: policy === 'project' ? connections.authorizeHttps : targets,
+            resolveBearer,
+          },
+        })
+      ).toMatchObject({
+        success: true,
+        output: { weather: 'Delhi: sunny' },
+      });
+      expect((await rpc('tools/list')).body).toContain('get_weather_by_city');
+      reply(200, [Buffer.from('Mumbai: rain')]);
+      expect(
+        (await rpc('tools/call', { name: published.name, arguments: { city: 'Mumbai' } })).body
+      ).toContain('"structuredContent":{"weather":"Mumbai: rain"}');
+      expect(request.mock.calls.map(([options]) => options.path)).toEqual([
+        '/weather/Delhi?format=3',
+        '/weather/Mumbai?format=3',
+      ]);
+      targets.clear();
+      expect((await rpc('tools/list')).body).toContain('"tools":[]');
+      expect(
+        (await rpc('tools/call', { name: published.name, arguments: { city: 'Delhi' } })).body
+      ).toContain('"isError":true');
+      targets.add('GET ' + template);
+      grants.clear();
+      expect(
+        (await rpc('tools/call', { name: published.name, arguments: { city: 'Delhi' } })).statusCode
+      ).toBe(403);
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      await app.close();
+    }
   }
-});
+);

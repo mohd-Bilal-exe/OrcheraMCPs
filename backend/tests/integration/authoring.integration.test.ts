@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import type { GraphDefinition } from '@orchera/contracts';
+import type { GraphDefinition, ProjectConnection } from '@orchera/contracts';
 import { Redis } from 'ioredis';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import * as oidc from 'openid-client';
@@ -19,12 +19,17 @@ import {
   importLegacyGrants,
   reconcileLegacyGrants,
 } from '../../src/modules/auth-migration/index.ts';
-import { CredentialVault, readCredentialKeys } from '../../src/modules/credential-vault/index.ts';
+import {
+  CredentialVault,
+  deriveRehearsalCredentialKeys,
+  readCredentialKeys,
+} from '../../src/modules/credential-vault/index.ts';
 import { ArtifactCache, DirectToolDeployments } from '../../src/modules/deployments/index.ts';
-import { ExternalMcpPins } from '../../src/modules/external-mcp/index.ts';
+import { ExternalMcp, ExternalMcpPins } from '../../src/modules/external-mcp/index.ts';
 import { GraphExecutionError } from '../../src/modules/graph-runtime/index.ts';
 import { ManagementTools } from '../../src/modules/management/index.ts';
 import { McpGrants } from '../../src/modules/mcp-grants/index.ts';
+import { ProjectConnections } from '../../src/modules/project-connections/index.ts';
 
 async function measureLatency(run: () => Promise<unknown>) {
   for (let sample = 0; sample < 10; sample++) await run();
@@ -66,6 +71,7 @@ async function withAuthoringSchema(
       '20261207000200_mcp_grants',
       '20261207000300_project_mcp_enabled',
       '20261207000400_capability_profiles',
+      '20261222000100_project_connections',
     ]) {
       if (migration === '20261207000100_user_identities') await beforeIdentityBackfill?.(pool);
       await pool.query(
@@ -1938,12 +1944,22 @@ it('lets a scoped management agent test a draft and request review without any p
         'create_tool',
         'list_capabilities',
         'get_node_catalog',
+        'get_node_spec',
+        'resolve_node_handles',
+        'list_connections',
+        'propose_connection',
+        'list_tool_pins',
+        'discover_mcp_tools',
+        'pin_mcp_tool',
         'get_draft',
         'save_draft',
+        'apply_graph_patch',
         'validate_tool',
         'test_tool',
         'get_execution_trace',
         'request_approval',
+        'get_deployment_status',
+        'publish_safe',
       ]);
       const created = await call('create_tool', { name: 'managed_tool', title: 'Managed tool' });
       const { capabilityId } = created.structuredContent;
@@ -2074,5 +2090,377 @@ it('lets a scoped management agent test a draft and request review without any p
     } finally {
       await app.close();
     }
+  });
+});
+
+it('persists runtime connections and publishes a tested graph only with delegated owner authority', async () => {
+  await withAuthoringSchema(async pool => {
+    const repository = new AuthoringRepository(pool);
+    const deployments = new DirectToolDeployments(pool, undefined, new Set(), true);
+    const connections = new ProjectConnections(pool);
+    const pins = new ExternalMcpPins(pool);
+    const vault = new CredentialVault(
+      pool,
+      deriveRehearsalCredentialKeys('synthetic-fixture-secret-for-policy-tests')
+    );
+    const issuer = 'https://policy.example.test';
+    const owner = await repository.ensureUser(issuer, 'owner');
+    const editor = await repository.ensureUser(issuer, 'editor');
+    const { id: projectId } = await repository.createProject(owner, 'Runtime connections');
+    await repository.addEditor(owner, projectId, editor);
+    const runtime = {
+      connections,
+      pins,
+      externalMcp: new ExternalMcp(new Map(), vault, connections),
+      studioOrigin: issuer,
+    };
+    const management = new ManagementTools(repository, deployments, new Set(), runtime);
+    const call = (name: string, args: object, userId = owner) =>
+      management.invoke(name, args, { projectId, userId }, new AbortController().signal);
+    const publicRead = {
+      method: 'GET',
+      url: 'https://example.test/resources/{id}?format=text',
+      retry: 'never',
+    } as const;
+    expect(await connections.authorizeHttps(projectId, publicRead)).toBe(true);
+    expect(
+      await connections.updatePolicy(projectId, editor, {
+        publicReadsEnabled: false,
+        agentPublishEnabled: true,
+      })
+    ).toBe(false);
+    expect(
+      await connections.updatePolicy(projectId, owner, {
+        publicReadsEnabled: false,
+        agentPublishEnabled: false,
+      })
+    ).toBe(true);
+    expect(await connections.authorizeHttps(projectId, publicRead)).toBe(false);
+    expect(
+      await connections.updatePolicy(projectId, owner, {
+        publicReadsEnabled: true,
+        agentPublishEnabled: false,
+      })
+    ).toBe(true);
+
+    const proposed = await call(
+      'propose_connection',
+      {
+        name: 'Write API',
+        kind: 'https',
+        url: publicRead.url,
+        operations: ['PATCH'],
+        requiresCredential: true,
+      },
+      editor
+    );
+    const { connection: proposal, approvalUrl } = proposed.structuredContent as {
+      connection: ProjectConnection;
+      approvalUrl: string;
+    };
+    expect(approvalUrl).toBe(`${issuer}/studio/projects/${projectId}#connection-${proposal.id}`);
+    expect(proposal?.status).toBe('pending');
+    const wrongCredential = await vault.create(owner, projectId, {
+      kind: 'https-bearer',
+      name: 'Wrong origin',
+      origin: 'https://other.example.test',
+      token: 'synthetic-secret',
+    });
+    const credential = await vault.create(owner, projectId, {
+      kind: 'https-bearer',
+      name: 'Correct origin',
+      origin: 'https://example.test',
+      token: 'synthetic-secret',
+    });
+    const write = {
+      ...publicRead,
+      method: 'PATCH' as const,
+      connectionId: proposal!.id,
+      credentialId: credential!.id,
+    };
+    expect(await connections.authorizeHttps(projectId, write)).toBe(false);
+    expect(
+      await connections.approve(projectId, editor, proposal!.id, credential!.id)
+    ).toBeUndefined();
+    expect(
+      await connections.approve(projectId, owner, proposal!.id, wrongCredential!.id)
+    ).toBeUndefined();
+    const control = buildControlApp({
+      repository,
+      deployments,
+      projectConnections: connections,
+      credentialVault: vault,
+      dashboardOrigin: issuer,
+      resolveSession: async cookie => (cookie === 'owner-session' ? { userId: owner } : null),
+    });
+    const connectionPath = `/api/projects/${projectId}/connections`;
+    try {
+      const approvalPath = `${connectionPath}/${proposal.id}/approve`;
+      const payload = { credentialId: credential!.id };
+      expect(
+        (
+          await control.inject({
+            method: 'POST',
+            url: approvalPath,
+            headers: { cookie: 'owner-session', origin: 'https://untrusted.example.test' },
+            payload,
+          })
+        ).statusCode
+      ).toBe(403);
+      const response = await control.inject({
+        method: 'POST',
+        url: approvalPath,
+        headers: { cookie: 'owner-session', origin: issuer },
+        payload,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ status: 'approved' });
+      expect(
+        (await control.inject({ url: connectionPath, headers: { cookie: 'owner-session' } })).json()
+      ).toMatchObject({
+        connections: [expect.objectContaining({ id: proposal.id, status: 'approved' })],
+      });
+    } finally {
+      await control.close();
+    }
+    expect(
+      (
+        await call('resolve_node_handles', {
+          node: {
+            id: 'request',
+            type: 'https-request',
+            operation: 'request',
+            specVersion: 1,
+            config: write,
+          },
+        })
+      ).structuredContent
+    ).toMatchObject({
+      inputs: expect.arrayContaining([
+        expect.objectContaining({ id: 'parameter:id' }),
+        expect.objectContaining({ id: 'body' }),
+      ]),
+    });
+    expect(await connections.authorizeHttps(projectId, write)).toBe(true);
+    expect(await connections.authorizeHttps(projectId, { ...write, method: 'POST' })).toBe(false);
+    expect(JSON.stringify(await connections.settings(projectId, editor))).not.toContain(
+      'synthetic-secret'
+    );
+    expect(await connections.revoke(projectId, editor, proposal!.id)).toBe(false);
+    const protectedCapability = await repository.createCapability(
+      owner,
+      projectId,
+      'protected_write',
+      'Protected write'
+    );
+    const protectedId = protectedCapability!.id;
+    const protectedGraph: GraphDefinition = {
+      id: protectedId,
+      revision: 1,
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'input',
+          type: 'tool-input',
+          operation: 'arguments',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { id: { type: 'string' }, body: { type: 'string' } },
+              required: ['id', 'body'],
+              additionalProperties: false,
+            },
+          },
+        },
+        {
+          id: 'request',
+          type: 'https-request',
+          operation: 'request',
+          specVersion: 1,
+          config: write,
+        },
+        {
+          id: 'output',
+          type: 'tool-output',
+          operation: 'result',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { status: { type: 'integer' } },
+              required: ['status'],
+              additionalProperties: false,
+            },
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'id',
+          sourceNodeId: 'input',
+          sourceHandleId: 'argument:id',
+          targetNodeId: 'request',
+          targetHandleId: 'parameter:id',
+        },
+        {
+          id: 'body',
+          sourceNodeId: 'input',
+          sourceHandleId: 'argument:body',
+          targetNodeId: 'request',
+          targetHandleId: 'body',
+        },
+        {
+          id: 'status',
+          sourceNodeId: 'request',
+          sourceHandleId: 'status',
+          targetNodeId: 'output',
+          targetHandleId: 'result:status',
+        },
+      ],
+    };
+    expect(
+      (await repository.saveRevision(owner, projectId, protectedId, 0, protectedGraph)).status
+    ).toBe('saved');
+    const approval = await deployments.approve(owner, projectId, protectedId, 1, 'protected_write');
+    const deployment = await deployments.publish(owner, projectId, protectedId, approval!.id, null);
+    expect(deployment.status).toBe('activated');
+    if (deployment.status !== 'activated') throw new Error('Protected deployment unavailable');
+    const protectedScope = {
+      projectId,
+      memberId: editor,
+      capabilityId: protectedId,
+      deploymentId: deployment.deploymentId,
+    };
+    const destination = new URL('https://example.test/resources/one?format=text');
+    const grants = new McpGrants(pool);
+    expect(
+      await vault.resolvePublishedConnectionBearer(
+        protectedScope,
+        proposal!.id,
+        credential!.id,
+        destination
+      )
+    ).toBeUndefined();
+    await grants.setGrant(projectId, owner, editor, true, protectedId);
+    expect(
+      await vault.resolvePublishedConnectionBearer(
+        protectedScope,
+        proposal!.id,
+        credential!.id,
+        destination
+      )
+    ).toBe('synthetic-secret');
+    expect(
+      await vault.resolvePublishedConnectionBearer(
+        protectedScope,
+        proposal!.id,
+        credential!.id,
+        new URL('https://other.example.test/')
+      )
+    ).toBeUndefined();
+    expect(await connections.revoke(projectId, owner, proposal!.id)).toBe(true);
+    expect(await connections.authorizeHttps(projectId, write)).toBe(false);
+    expect(
+      await vault.resolvePublishedConnectionBearer(
+        protectedScope,
+        proposal!.id,
+        credential!.id,
+        destination
+      )
+    ).toBeUndefined();
+
+    const catalog = await call('get_node_catalog', {});
+    const example = (catalog.structuredContent as { example: GraphDefinition }).example;
+    const created = await repository.createCapability(
+      owner,
+      projectId,
+      'managed_add',
+      'Managed addition'
+    );
+    const capabilityId = created!.id;
+    const patch = await call('apply_graph_patch', {
+      capabilityId,
+      expectedRevision: 0,
+      operations: [
+        ...example.nodes.map(node => ({ op: 'upsert_node', node })),
+        ...example.edges.map(edge => ({ op: 'upsert_edge', edge })),
+        { op: 'set_position', nodeId: 'add', x: 280, y: 0 },
+        { op: 'set_description', description: 'Calculate the sum of two numbers.' },
+      ],
+    });
+    expect(patch.structuredContent).toMatchObject({ revision: 1 });
+    const saved = await repository.getRevision(owner, projectId, capabilityId, 1);
+    expect(saved?.graph).toMatchObject({
+      edges: example.edges,
+      description: 'Calculate the sum of two numbers.',
+    });
+    expect(
+      (
+        await call('apply_graph_patch', {
+          capabilityId,
+          expectedRevision: 0,
+          operations: [{ op: 'set_description', description: 'Stale edit' }],
+        })
+      ).isError
+    ).toBe(true);
+    const mismatch = await call('test_tool', {
+      capabilityId,
+      revision: 1,
+      arguments: { left: 3, right: 4 },
+      expectedOutput: { sum: 12 },
+    });
+    expect(mismatch.structuredContent).toMatchObject({ success: false, assertion: 'mismatch' });
+    const passing = await call('test_tool', {
+      capabilityId,
+      revision: 1,
+      arguments: { left: 3, right: 4 },
+      expectedOutput: { sum: 7 },
+    });
+    expect(passing.structuredContent).toMatchObject({ success: true, assertion: 'matched' });
+    const publish = {
+      capabilityId,
+      revision: 1,
+      name: 'managed_add',
+      expectedDeploymentId: null,
+      testTraceId: (passing.structuredContent as { traceId: string }).traceId,
+    };
+    expect((await call('publish_safe', publish)).isError).toBe(true);
+    await grants.setGrant(projectId, owner, owner, true);
+    await connections.updatePolicy(projectId, owner, {
+      publicReadsEnabled: true,
+      agentPublishEnabled: true,
+    });
+    expect(
+      (
+        await call('publish_safe', {
+          ...publish,
+          testTraceId: (mismatch.structuredContent as { traceId: string }).traceId,
+        })
+      ).isError
+    ).toBe(true);
+    const activated = await call('publish_safe', publish);
+    expect(activated.structuredContent).toMatchObject({
+      status: 'published',
+      executionGranted: true,
+    });
+    expect(await grants.listExecution(projectId, owner)).toEqual([capabilityId]);
+    expect(
+      await connections.liveRun({
+        projectId,
+        memberId: owner,
+        capabilityId,
+        deploymentId: (activated.structuredContent as { deploymentId: string }).deploymentId,
+      })
+    ).toBe(true);
+    await grants.setGrant(projectId, owner, owner, false, capabilityId);
+    expect(
+      await connections.liveRun({
+        projectId,
+        memberId: owner,
+        capabilityId,
+        deploymentId: (activated.structuredContent as { deploymentId: string }).deploymentId,
+      })
+    ).toBe(false);
   });
 });

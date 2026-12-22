@@ -44,20 +44,20 @@ Open **Plugins → + → Add custom MCP server** in a workspace that permits cus
 
 ## Create a capability from ChatGPT
 
-In the project’s **MCP permissions**, grant your account **Create and edit drafts via MCP**. Select **Copy URL to create drafts** and add it to ChatGPT as a second OAuth with CIMD connection. Ask it to use `create_tool`, save the graph with `save_draft`, validate and test it, then request owner review with `request_approval`. Review the saved revision in Studio, approve it and select **Publish approved revision**. Grant run access to the new tool and refresh your execution connection.
+In the project’s **MCP permissions**, grant your account **Create and edit drafts via MCP**. Select **Copy URL to create drafts** and add it to ChatGPT as a second OAuth with CIMD connection. The agent can discover the node catalog, configure nodes, wire their typed ports, arrange the canvas, validate and test exact revisions. To delegate safe publication, enable **Allow owner’s management agent to publish tested safe capabilities** under **Connections and execution policy**. Otherwise ask the agent to request review, approve and publish the revision in Studio and grant run access. Refresh your execution connection to discover the new capability.
 
 The project has two default connections under **MCP permissions**. Use the execution URL for every published capability your account can run. Use the authoring URL for agent draft work. Optional profile URLs under **Advanced connections** narrow discovery to a chosen subset of those run grants. Management initialization includes graph-authoring instructions; the built-in arithmetic operation currently supports addition.
 
 ### Create a weather capability
 
-On the isolated Render service, add the following environment variable, preserving any other approved destinations in the comma-separated list. Redeploy after saving it.
+Make sure **Allow credential-free public HTTPS reads** is enabled in Studio. No API-specific Render environment variable is needed.
 
-```dotenv
-HTTPS_REQUEST_TARGETS=GET https://wttr.in/{city}?format=3
-```
+Refresh the Management MCP connection and ask it to create a weather capability accepting a city name, using a public weather API, discovering the node catalog, connecting the configured request parameter and response ports, and testing two different cities. For example, `https://wttr.in/{city}?format=3` exposes the string input `parameter:city`. The agent should connect `argument:city` to `parameter:city` and the HTTPS `body` to the Tool Output field. It should read back and validate the saved graph, then run the public-read test through Management MCP.
 
-Refresh the Management MCP connection and ask it to create `get_weather_by_city` using a required string `city` input and string `weather` output. Ask the agent to discover the node catalog, use the approved GET template, connect `argument:city` to `parameter:city`, then connect the HTTPS `body` to `result:weather`. It should read back and validate the saved graph. Live outbound tests require the owner in Studio.
+Open the saved revision in Studio to inspect both wires. The request configuration should show the template. The service can be unavailable or exceed Orchera’s execution deadlines. If automatic safe publication is enabled, the agent can publish the exact passing revision and grant the owner run access. Otherwise review and publish it in Studio and grant **Run** access. Refresh the execution MCP connection and ask ChatGPT to call the newly published tool with a city.
 
-Open that revision in Studio and check both wires. The request configuration should show the exact template with no credential. Run the saved draft with `{"city":"Delhi"}` and `{"city":"Mumbai"}`, and examine the actual results. The service can be unavailable or exceed Orchera’s existing execution deadlines. Approve and publish the revision after reviewing the results. Grant **Run** access to the capability and refresh the execution MCP connection. Ask ChatGPT to call the tool with a city.
+### Connect authenticated or write APIs
 
-The operator allowlist is checked on each published invocation. Removing the target hides dependent tools after the new configuration takes effect. Do not place API keys or bearer tokens in template URLs.
+Ask the management agent to propose the API connection with the exact URL or template, permitted methods and credential requirement. Open the returned Studio link, select an existing origin-bound credential or securely enter a new bearer token, and approve. The agent can reuse the approved connection on any capability in the project. Test privileged operations in Studio before publishing. Revocation disables dependent connector calls immediately. Keep API keys and bearer tokens in the credential vault.
+
+The same workflow applies to external MCP connections. Approve the endpoint and its permitted tool names, discover and pin the upstream tool, then compose the pin in a graph. Existing execution URLs and capability profiles continue to apply.

@@ -15,22 +15,28 @@ export interface NodeHandle {
   readonly required: boolean;
 }
 
-export interface NodeSpec {
+export interface NodeSpec<T extends NodeInstance = NodeInstance> {
   readonly version: 1;
-  readonly type: string;
-  readonly operation: string;
+  readonly type: T['type'];
+  readonly operation: T['operation'];
   readonly name: string;
   readonly inputs: readonly NodeHandle[];
   readonly outputs: readonly NodeHandle[];
   readonly dynamicHandles?: 'input-schema-outputs' | 'output-schema-inputs';
+  readonly configuration: string;
+  readonly effect: 'deterministic' | 'https' | 'external-mcp' | 'write';
+  readonly category: string;
+  readonly defaultConfig: T['config'];
 }
 
-export const httpsMethods = ['GET', 'POST'] as const;
+export const httpsMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export const httpsBodyMethods: readonly HttpsRequestConfig['method'][] = ['POST', 'PUT', 'PATCH'];
 export interface HttpsRequestConfig {
   readonly method: (typeof httpsMethods)[number];
   readonly url: string;
   readonly retry: 'never';
   readonly credentialId?: string | undefined;
+  readonly connectionId?: string | undefined;
 }
 
 export interface ResendEmailConfig {
@@ -110,8 +116,16 @@ export function parseHttpsTemplate(value: string) {
 
 export function httpsRequestParameters(config: HttpsRequestConfig) {
   if (parseHttpsTarget(config.url)) return [];
-  if (config.method !== 'GET' || config.credentialId) return;
   return parseHttpsTemplate(config.url)?.parameters;
+}
+
+export function isPublicHttpsRead(config: HttpsRequestConfig) {
+  return (
+    (config.method === 'GET' || config.method === 'HEAD') &&
+    !config.credentialId &&
+    config.retry === 'never' &&
+    httpsRequestParameters(config) !== undefined
+  );
 }
 
 export function resolveHttpsRequestUrl(
@@ -121,7 +135,7 @@ export function resolveHttpsRequestUrl(
   const staticUrl = parseHttpsTarget(config.url);
   if (staticUrl) return staticUrl;
   const template = parseHttpsTemplate(config.url);
-  if (config.method !== 'GET' || config.credentialId || !template) return;
+  if (!template) return;
   const encoded = new Map<string, string>();
   for (const { name, path } of template.parameters) {
     const value = inputs[`parameter:${name}`];
@@ -164,24 +178,53 @@ export const builtInNodeSpecs = {
     type: 'tool-input',
     operation: 'arguments',
     name: 'Tool Input',
+    category: 'Tool interface',
+    defaultConfig: {
+      schema: {
+        type: 'object',
+        properties: { value: { type: 'number' } },
+        required: ['value'],
+        additionalProperties: false,
+      },
+    },
     inputs: [],
     outputs: [{ id: 'arguments', type: 'object', required: true }],
     dynamicHandles: 'input-schema-outputs',
+    configuration:
+      'Declare config.schema as the public argument object schema. The arguments object and argument:<field> ports expose declared properties.',
+    effect: 'deterministic',
   },
   'tool-output': {
     version: 1,
     type: 'tool-output',
     operation: 'result',
     name: 'Tool Output',
+    category: 'Tool interface',
+    defaultConfig: {
+      schema: {
+        type: 'object',
+        properties: { result: { type: 'number' } },
+        required: ['result'],
+        additionalProperties: false,
+      },
+    },
     inputs: [],
     outputs: [],
     dynamicHandles: 'output-schema-inputs',
+    configuration:
+      'Declare config.schema as the public result object schema. Bind every required result:<field> port.',
+    effect: 'deterministic',
   },
   arithmetic: {
     version: 1,
     type: 'arithmetic',
     operation: 'add',
-    name: 'Arithmetic',
+    name: 'Add numbers',
+    category: 'Computation',
+    defaultConfig: {},
+    configuration:
+      'Add two numeric inputs left and right with config: {}. The result is sum. Other arithmetic operations are unsupported.',
+    effect: 'deterministic',
     inputs: [
       { id: 'left', type: 'number', required: true },
       { id: 'right', type: 'number', required: true },
@@ -193,6 +236,11 @@ export const builtInNodeSpecs = {
     type: 'https-request',
     operation: 'request',
     name: 'HTTPS Request',
+    category: 'Connectivity',
+    defaultConfig: { method: 'GET', url: '', retry: 'never' },
+    configuration:
+      'Set method, canonical URL or template, and retry: never. Path and query placeholders create parameter:<name> string inputs. POST/PUT/PATCH accept a text body. Use connectionId and the approved credentialId for privileged requests. Credentials hide the response body; public reads are policy-controlled.',
+    effect: 'https',
     inputs: [{ id: 'body', type: 'string', required: true }],
     outputs: [
       { id: 'status', type: 'integer', required: true },
@@ -204,6 +252,11 @@ export const builtInNodeSpecs = {
     type: 'external-mcp',
     operation: 'call',
     name: 'External MCP Tool',
+    category: 'Connectivity',
+    defaultConfig: { pinId: '' },
+    configuration:
+      'Use the pinId of an approved project tool. The arguments object must match its pinned schema; result is JSON text. Discover and pin upstream tools through the project connection.',
+    effect: 'external-mcp',
     inputs: [{ id: 'arguments', type: 'object', required: true }],
     outputs: [{ id: 'result', type: 'string', required: true }],
   },
@@ -212,6 +265,11 @@ export const builtInNodeSpecs = {
     type: 'resend-email',
     operation: 'send',
     name: 'Resend Email',
+    category: 'Connectivity',
+    defaultConfig: { sender: '', recipients: [], credentialId: '', format: 'text' },
+    configuration:
+      'Set sender, recipients, credentialId and format. Bind recipient, subject and content strings. Requires exact owner-reviewed send policy and invocation grant.',
+    effect: 'write',
     inputs: [
       { id: 'recipient', type: 'string', required: true },
       { id: 'subject', type: 'string', required: true },
@@ -219,7 +277,19 @@ export const builtInNodeSpecs = {
     ],
     outputs: [{ id: 'emailId', type: 'string', required: true }],
   },
-} as const satisfies Record<string, NodeSpec>;
+} as const satisfies { [K in NodeInstance['type']]: NodeSpec<Extract<NodeInstance, { type: K }>> };
+
+export function createGraphNode(type: NodeInstance['type'], id: string): NodeInstance {
+  const spec = builtInNodeSpecs[type];
+  // Each registry entry is checked against its corresponding discriminated NodeInstance above.
+  return {
+    id,
+    type: spec.type,
+    operation: spec.operation,
+    specVersion: spec.version,
+    config: structuredClone(spec.defaultConfig),
+  } as NodeInstance;
+}
 
 export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
   | {
@@ -265,7 +335,7 @@ export function nodeHandles(node: NodeInstance): {
     const request = builtInNodeSpecs['https-request'];
     return {
       inputs: [
-        ...(node.config.method === 'POST' ? request.inputs : []),
+        ...(httpsBodyMethods.includes(node.config.method) ? request.inputs : []),
         ...(httpsRequestParameters(node.config) ?? []).map(({ name }) => ({
           id: `parameter:${name}`,
           type: 'string' as const,
@@ -330,6 +400,7 @@ export interface NodeCanvasPorts {
 }
 
 export interface GraphDefinition {
+  readonly description?: string | undefined;
   readonly bindings?: readonly GraphBinding[];
   readonly positions?: Readonly<Record<string, Readonly<{ x: number; y: number }>>> | undefined;
   readonly canvasPorts?: Readonly<Record<string, NodeCanvasPorts>> | undefined;
@@ -352,6 +423,7 @@ export type CapabilityRevisionSource =
 
 export interface GraphArtifact {
   readonly schemaVersion: 1;
+  readonly description?: string | undefined;
   readonly graphId: string;
   readonly revision: number;
   readonly topology: CompiledTopology;

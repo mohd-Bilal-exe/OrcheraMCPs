@@ -6,11 +6,11 @@ import { Plus } from '@phosphor-icons/react';
 import { useId, useState } from 'react';
 import { canAddNode, nodeLabels } from './model';
 
-const categories = [
-  { name: 'Tool interface', types: ['tool-input', 'tool-output'] },
-  { name: 'Computation', types: ['arithmetic'] },
-  { name: 'Connectivity', types: ['https-request', 'external-mcp', 'resend-email'] },
-] as const;
+const specs = Object.values(builtInNodeSpecs);
+const categories = [...new Set(specs.map(spec => spec.category))].map(name => ({
+  name,
+  types: specs.filter(spec => spec.category === name).map(spec => spec.type),
+}));
 
 export function NodePalette({
   graph,

@@ -1,4 +1,5 @@
 export type Plane = 'control' | 'execution';
+export type { ProjectConnection, ProjectConnectionSettings } from './connections.js';
 
 export type { CompiledTopology, GraphTopology } from './graph-topology.js';
 export type { DeploymentOverview, DeploymentVersion, ResendGrantMember } from './deployment.js';
@@ -10,8 +11,11 @@ export interface HealthResponse {
 
 export {
   builtInNodeSpecs,
+  createGraphNode,
   handleConnectionIssue,
   httpsMethods,
+  httpsBodyMethods,
+  isPublicHttpsRead,
   httpsRequestParameters,
   isResendMailbox,
   nodeHandles,

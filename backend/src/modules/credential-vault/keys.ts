@@ -1,4 +1,10 @@
-import { createCipheriv, createDecipheriv, createSecretKey, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createSecretKey,
+  hkdfSync,
+  randomBytes,
+} from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { z } from 'zod';
 
@@ -107,4 +113,17 @@ export function readCredentialKeys(env: NodeJS.ProcessEnv) {
     })
   );
   return new CredentialKeys(activeVersion, keys);
+}
+
+/** A distinct vault key for the isolated combined installation's stable secret. */
+export function deriveRehearsalCredentialKeys(installationSecret: string) {
+  const version = 'rehearsal-v1';
+  const key = Buffer.from(
+    hkdfSync('sha256', installationSecret, '', 'orchera-project-vault-v1', 32)
+  );
+  try {
+    return new CredentialKeys(version, new Map([[version, createSecretKey(key)]]));
+  } finally {
+    key.fill(0);
+  }
 }

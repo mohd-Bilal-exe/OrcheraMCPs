@@ -3,6 +3,7 @@ import type { LookupAddress } from 'node:dns';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import { request } from 'node:https';
 import { BlockList, isIPv4 } from 'node:net';
+import type { HttpsRequestConfig } from '@orchera/contracts';
 
 const blocked = new BlockList();
 // IANA special-purpose ranges and multicast. Connect only over IPv4 in this slice.
@@ -68,7 +69,7 @@ export async function readHttpsBody(response: IncomingMessage, maxBytes: number)
 export function pinnedHttpsRequest<T>(
   url: URL,
   address: string,
-  method: 'GET' | 'POST',
+  method: HttpsRequestConfig['method'],
   signal: AbortSignal,
   headers: OutgoingHttpHeaders,
   body: string | undefined,

@@ -1,5 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { isPublicHttpsRead } from '@orchera/contracts';
+import { connectionProposal, projectPolicyInput } from '../../modules/project-connections/index.ts';
+import type { ProjectConnections } from '../../modules/project-connections/index.ts';
 import type { AuthoringRepository } from '../../modules/authoring/index.ts';
 import type { CapabilityProfiles } from '../../modules/capability-profiles/index.ts';
 import type { McpGrants } from '../../modules/mcp-grants/index.ts';
@@ -41,8 +44,10 @@ interface AuthoringOptions {
   readonly dashboardOrigin: string;
   readonly credentialVault?: CredentialVault;
   readonly httpsTargets?: ReadonlySet<string>;
+  readonly projectConnections?: ProjectConnections;
   readonly externalMcp?: ExternalMcp;
-  readonly externalMcpPins?: Pick<ExternalMcpPins, 'save' | 'get' | 'getMany'>;
+  readonly externalMcpPins?: Pick<ExternalMcpPins, 'save' | 'get' | 'getMany'> &
+    Partial<Pick<ExternalMcpPins, 'listForMember'>>;
   readonly deployments?: DirectToolDeployments;
   readonly provisionProjectResource?: (projectId: string) => Promise<unknown>;
   readonly capabilityProfiles?: {
@@ -328,6 +333,50 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
 
   const externalMcp = options.externalMcp;
   const pins = options.externalMcpPins;
+  const connections = options.projectConnections;
+  if (connections) {
+    const path = '/projects/:projectId/connections';
+    route('GET', path, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      return (await connections.settings(projectId, actor)) ?? notFound(reply);
+    });
+    route('POST', path, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      const proposal = await connections.propose(
+        projectId,
+        actor,
+        connectionProposal.parse(request.body)
+      );
+      return proposal ? reply.code(201).send(proposal) : notFound(reply);
+    });
+    route('PATCH', path + '/policy', async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      return (await connections.updatePolicy(
+        projectId,
+        actor,
+        projectPolicyInput.parse(request.body)
+      ))
+        ? reply.code(204).send()
+        : notFound(reply);
+    });
+    const connectionParams = projectParams.extend({ connectionId: z.uuid() });
+    route('POST', path + '/:connectionId/approve', async (actor, request, reply) => {
+      const { projectId, connectionId } = connectionParams.parse(request.params);
+      const { credentialId } = z
+        .strictObject({ credentialId: z.uuid().nullable() })
+        .parse(request.body);
+      const approved = await connections.approve(projectId, actor, connectionId, credentialId);
+      if (!approved) return reply.code(409).send({ error: 'CONNECTION_APPROVAL_UNAVAILABLE' });
+      request.log.info({ actor, projectId, connectionId }, 'Project connection approved');
+      return approved;
+    });
+    route('POST', path + '/:connectionId/revoke', async (actor, request, reply) => {
+      const { projectId, connectionId } = connectionParams.parse(request.params);
+      if (!(await connections.revoke(projectId, actor, connectionId))) return notFound(reply);
+      request.log.info({ actor, projectId, connectionId }, 'Project connection revoked');
+      return reply.code(204).send();
+    });
+  }
   if (externalMcp) {
     const path = '/projects/:projectId/external-mcp';
     function forOwner(
@@ -362,10 +411,15 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
       )
     );
     if (pins) {
+      if (pins.listForMember)
+        route('GET', path + '/pins', async (actor, request) => {
+          const { projectId } = projectParams.parse(request.params);
+          return { pins: await pins.listForMember!(actor, projectId) };
+        });
       route(
         'GET',
         path + '/targets',
-        forOwner(async (_actor, projectId) => ({ urls: externalMcp.listTargets(projectId) }))
+        forOwner(async (_actor, projectId) => ({ urls: await externalMcp.listTargets(projectId) }))
       );
       route(
         'POST',
@@ -629,7 +683,11 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
       const toolNodes = draft.graph.nodes?.filter(node => node.type === 'external-mcp') ?? [];
       const hasResend = draft.graph.nodes?.some(node => node.type === 'resend-email');
       const approvedTargets = options.httpsTargets;
-      if (requests.length || toolNodes.length || hasResend) {
+      const requiresOwner =
+        toolNodes.length ||
+        hasResend ||
+        requests.some(node => !connections || !isPublicHttpsRead(node.config));
+      if (requiresOwner) {
         const role = await repo.getProjectRole(actor, projectId);
         if (!role) return notFound(reply);
         if (role !== 'owner') {
@@ -649,18 +707,29 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
         });
       }
       if (requests.length) {
-        if (requests.some(node => node.config.method === 'POST') && !body.allowPost) {
+        if (
+          requests.some(node => node.config.method !== 'GET' && node.config.method !== 'HEAD') &&
+          !body.allowPost
+        ) {
           return reply.code(422).send({
             error: 'POST_CONFIRMATION_REQUIRED',
-            message: 'Confirm the outbound POST requests before running this revision.',
+            message: 'Confirm the outbound write requests before running this revision.',
           });
         }
         if (
-          requests.some(node => !approvedTargets?.has(`${node.config.method} ${node.config.url}`))
+          !(
+            await Promise.all(
+              requests.map(node =>
+                connections
+                  ? connections.authorizeHttps(projectId, node.config)
+                  : Boolean(approvedTargets?.has(`${node.config.method} ${node.config.url}`))
+              )
+            )
+          ).every(Boolean)
         ) {
           return reply.code(422).send({
             error: 'HTTPS_TARGET_NOT_APPROVED',
-            message: 'Each HTTPS request needs an operator-approved method and URL.',
+            message: 'Enable public reads or approve a project connection for each HTTPS request.',
           });
         }
       }
@@ -692,10 +761,12 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
       }
       const eventId = body.resendEventId;
       return await inspectGraphDraft(draft.graph, body.arguments, request.signal, {
-        ...(approvedTargets
+        ...(approvedTargets || connections
           ? {
               https: {
-                approvedTargets,
+                approvedTargets: connections
+                  ? config => connections.authorizeHttps(projectId, config)
+                  : approvedTargets!,
                 resolveBearer: async (id, destination) =>
                   vault?.resolveBearer(actor, projectId, id, destination),
               },

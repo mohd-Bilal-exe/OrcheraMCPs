@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { CredentialIdentity, CredentialKeys, EncryptedCredential } from './keys.ts';
 
-export { readCredentialKeys } from './keys.ts';
+export { readCredentialKeys, deriveRehearsalCredentialKeys } from './keys.ts';
 export type { CredentialKeys } from './keys.ts';
 
 export const credentialInputSchema = z.strictObject({
@@ -190,6 +190,61 @@ export class CredentialVault {
 
   async hasPublishedResendCredential(scope: PublishedResendScope, id: string) {
     return Boolean(await this.readPublishedResendCredential(scope, id));
+  }
+
+  async resolvePublishedConnectionBearer(
+    scope: PublishedResendScope,
+    connectionId: string,
+    id: string,
+    destination: URL
+  ) {
+    if (destination.protocol !== 'https:' || destination.username || destination.password) return;
+    const { rows } = await this.pool.query<CredentialRow>(
+      `SELECT k.* FROM "ProjectCredential" k
+       JOIN "ProjectConnection" connection ON connection."projectId" = k."projectId"
+         AND connection."credentialId" = k.id AND connection.origin = k.origin
+       JOIN "Project" p ON p.id = k."projectId"
+       JOIN "McpExecutionGrant" g ON g."projectId" = p.id
+       JOIN "ProjectMembership" m ON m."projectId" = g."projectId" AND m."userId" = g."userId"
+       JOIN "Capability" c ON c."projectId" = g."projectId" AND c.id = g."capabilityId"
+       JOIN "ActiveDeployment" a ON a."projectId" = c."projectId" AND a."capabilityId" = c.id
+       JOIN "PublishedDeployment" d ON d."projectId" = a."projectId"
+         AND d."capabilityId" = a."capabilityId" AND d.id = a."deploymentId"
+       WHERE k."projectId" = $1 AND g."userId" = $2 AND g."capabilityId" = $3
+         AND a."deploymentId" = $4 AND k.id = $5 AND connection.id = $6
+         AND k.origin = $7 AND connection.status = 'approved'
+         AND p."mcpEnabled" AND c."archivedAt" IS NULL
+         AND (
+           (connection.kind = 'https' AND EXISTS (
+             SELECT 1 FROM jsonb_array_elements(d.artifact -> 'graph' -> 'nodes') node
+             WHERE node ->> 'type' = 'https-request'
+               AND lower(node -> 'config' ->> 'connectionId') = connection.id::text
+               AND lower(node -> 'config' ->> 'credentialId') = k.id::text
+               AND node -> 'config' ->> 'url' = connection.url
+               AND node -> 'config' ->> 'method' = ANY(connection.operations)
+           )) OR (connection.kind = 'external-mcp' AND (
+             (d.artifact ->> 'type' = 'external-mcp'
+               AND d.artifact -> 'pin' ->> 'url' = connection.url
+               AND d.artifact -> 'pin' ->> 'credentialId' = k.id::text
+               AND d.artifact -> 'pin' -> 'snapshot' ->> 'name' = ANY(connection.operations))
+             OR EXISTS (
+               SELECT 1 FROM jsonb_array_elements(d.artifact -> 'externalPins') pin
+               WHERE pin ->> 'url' = connection.url AND pin ->> 'credentialId' = k.id::text
+                 AND pin -> 'snapshot' ->> 'name' = ANY(connection.operations)
+             )
+           ))
+         )`,
+      [
+        scope.projectId,
+        scope.memberId,
+        scope.capabilityId,
+        scope.deploymentId,
+        id,
+        connectionId,
+        destination.origin,
+      ]
+    );
+    return rows[0] && this.decryptBearer(rows[0]);
   }
 
   private async readPublishedResendCredential(scope: PublishedResendScope, id: string) {

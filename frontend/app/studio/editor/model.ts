@@ -1,4 +1,4 @@
-import { handleConnectionIssue, nodeHandles } from '@orchera/contracts';
+import { builtInNodeSpecs, handleConnectionIssue, nodeHandles } from '@orchera/contracts';
 import type {
   GraphBinding,
   GraphDefinition,
@@ -8,14 +8,9 @@ import type {
   ObjectSchema,
 } from '@orchera/contracts';
 
-export const nodeLabels = {
-  'tool-input': 'Tool Input',
-  arithmetic: 'Add numbers',
-  'https-request': 'HTTPS Request',
-  'external-mcp': 'External MCP Tool',
-  'resend-email': 'Resend Email',
-  'tool-output': 'Tool Output',
-};
+export const nodeLabels = Object.fromEntries(
+  Object.values(builtInNodeSpecs).map(spec => [spec.type, spec.name])
+) as Record<NodeInstance['type'], string>;
 export type DraftEdge = GraphDefinition['edges'][number];
 export type NodeCopy = {
   node: Extract<NodeInstance, { type: 'arithmetic' }>;

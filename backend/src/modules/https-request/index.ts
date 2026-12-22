@@ -5,7 +5,13 @@ import {
   readHttpsBody,
   resolvePublicAddress,
 } from '../../shared/outbound-https.ts';
-import { httpsMethods, httpsRequestParameters, resolveHttpsRequestUrl } from '@orchera/contracts';
+import {
+  httpsBodyMethods,
+  httpsMethods,
+  httpsRequestParameters,
+  parseHttpsTarget,
+  resolveHttpsRequestUrl,
+} from '@orchera/contracts';
 import type { HttpsRequestConfig } from '@orchera/contracts';
 import { GraphExecutionError } from '../graph-runtime/index.ts';
 
@@ -19,11 +25,13 @@ export function readHttpsTargets(setting: string | undefined): ReadonlySet<strin
       !httpsMethods.some(
         method =>
           value.startsWith(method + ' ') &&
-          httpsRequestParameters({
-            method,
-            url: value.slice(method.length + 1),
-            retry: 'never',
-          }) !== undefined
+          (method === 'GET'
+            ? httpsRequestParameters({
+                method,
+                url: value.slice(method.length + 1),
+                retry: 'never',
+              }) !== undefined
+            : Boolean(parseHttpsTarget(value.slice(method.length + 1))))
       )
     ) {
       throw new Error(
@@ -62,7 +70,7 @@ export async function executeHttpsRequest(
   config: HttpsRequestConfig,
   input: unknown,
   signal: AbortSignal,
-  approvedTargets: ReadonlySet<string>,
+  approvedTargets: ReadonlySet<string> | ((config: HttpsRequestConfig) => Promise<boolean>),
   resolveBearer: (id: string, destination: URL) => Promise<string | undefined>,
   parameters: Readonly<Record<string, unknown>> = {}
 ) {
@@ -70,17 +78,19 @@ export async function executeHttpsRequest(
   if (
     !httpsMethods.includes(config.method) ||
     config.retry !== 'never' ||
-    !approvedTargets.has(`${config.method} ${config.url}`)
+    !(typeof approvedTargets === 'function'
+      ? await approvedTargets(config)
+      : approvedTargets.has(`${config.method} ${config.url}`))
   ) {
     throw new GraphExecutionError('HTTPS destination and method require operator approval');
   }
   if (!url) throw new GraphExecutionError('Invalid HTTPS destination or parameter values');
-  const body = config.method === 'POST' ? input : undefined;
+  const body = httpsBodyMethods.includes(config.method) ? input : undefined;
   if (
-    config.method === 'POST' &&
+    httpsBodyMethods.includes(config.method) &&
     (typeof body !== 'string' || Buffer.byteLength(body) > maxBodyBytes)
   ) {
-    throw new GraphExecutionError('HTTPS POST requires a text body within the byte limit');
+    throw new GraphExecutionError('HTTPS request requires a text body within the byte limit');
   }
   // Bridge DNS and socket I/O to the node's deadline and invocation cancellation.
   try {
@@ -91,6 +101,8 @@ export async function executeHttpsRequest(
       throw new GraphExecutionError('HTTPS credential is unavailable for this destination');
     }
     signal.throwIfAborted();
+    if (typeof approvedTargets === 'function' && !(await approvedTargets(config)))
+      throw new GraphExecutionError('HTTPS connection is no longer approved');
     return await pinnedHttpsRequest(
       url,
       address,

@@ -1,4 +1,8 @@
-import type { CapabilityRevisionSource, DeploymentOverview } from '@orchera/contracts';
+import type {
+  CapabilityRevisionSource,
+  DeploymentOverview,
+  ProjectConnectionSettings,
+} from '@orchera/contracts';
 import { request } from 'node:http';
 import { headers } from 'next/headers';
 import { controlOrigin } from '../../control-origin';
@@ -29,6 +33,16 @@ export interface ProjectMcpMember {
   isSelf: boolean;
   execution: string[];
   management: boolean;
+}
+export interface ProjectCredentialMetadata {
+  id: string;
+  name: string;
+  origin: string;
+}
+export interface ProjectPinMetadata {
+  id: string;
+  url: string;
+  snapshot: { name: string; description: string };
 }
 
 type Result<T> =
@@ -118,6 +132,24 @@ export function listCapabilityProfiles(projectId: string) {
 
 export function listProjectMcpGrants(projectId: string) {
   return read<ProjectMcpMember[]>(`/api/projects/${encodeURIComponent(projectId)}/mcp-grants`);
+}
+
+export function readProjectConnections(projectId: string) {
+  return read<ProjectConnectionSettings>(
+    `/api/projects/${encodeURIComponent(projectId)}/connections`
+  );
+}
+
+export function listProjectCredentials(projectId: string) {
+  return read<ProjectCredentialMetadata[]>(
+    `/api/projects/${encodeURIComponent(projectId)}/credentials`
+  );
+}
+
+export function listProjectPins(projectId: string) {
+  return read<{ pins: ProjectPinMetadata[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/external-mcp/pins`
+  );
 }
 export function readDraft(projectId: string, capabilityId: string, revision: number) {
   return read<CapabilityRevisionSource & { revision: number }>(

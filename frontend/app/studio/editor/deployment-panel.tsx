@@ -196,9 +196,9 @@ export function DeploymentPanel({
                 </p>
               ))}
               <p className="text-muted">
-                Run the saved draft with representative inputs before approval. Publication supports
-                only operator-approved credential-free GET requests; each invocation checks the
-                approved targets.
+                Run the saved draft with representative inputs before approval. Public reads follow
+                project policy. Protected requests require a reusable approved connection, checked
+                during every invocation.
               </p>
             </div>
           )}

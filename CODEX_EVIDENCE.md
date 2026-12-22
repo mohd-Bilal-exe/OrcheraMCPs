@@ -5185,3 +5185,67 @@ Full Render instructions in docs/guides/RENDER_FIRST_CALL.md, including the exac
 ### Follow-up — Push the weather implementation
 
 User authorized pushing main for Render redeployment. Pushed 0ebcf85..96197de to origin/main successfully. The public project preflight initially could not reach metadata twice and Studio returned HTTP 503. After startup, Studio returned HTTP 200 and the exact project public OAuth readiness check passed, including both resource metadata documents, HTTP 401 challenges and S256 issuer discovery. This does not identify the deployed commit, grant access to the account or prove weather invocation. Render's operator HTTPS_REQUEST_TARGETS must include the intended public template. No service settings or cloud database were changed.
+
+## CODEX-0074 — Plan universal node authoring and runtime integration policy
+
+Date: 2026-12-22
+Agent/tool: Codex
+Git branch: main
+Starting commit: 1877b2f
+Resulting commit: Implementation commit containing this entry.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+User clarified that the weather example was illustrative; Orchera should handle universal capability creation, node configuration, graph wiring and execution without adding environment entries or redeploying for each API. Selected the hybrid public read/owner-approved credentials and writes policy. Asked for proper planning and clarification before implementation, with Studio and Management MCP as the configuration interfaces and the existing execution MCP preserved.
+
+### User intent
+
+Make all supported Studio node operations authorable and executable through a reusable capability platform, with future node types discoverable by agents.
+
+### Initial repository state
+
+Clean main ahead of remote by one evidence-only commit. The existing management tools support full graph revision save, readback, validation, test assertions and owner review. HTTPS approval remains environment-configured; external MCP and Resend have specialized controls.
+
+### Context consulted
+
+Reviewed the requirements index, technology stack, architecture, tracker, master specification §§ 20 and 33, shared node contracts, management operations and instructions, HTTPS transport, vault and published connector decisions.
+
+### Implementation approach
+
+Proposed a shared versioned node registry, atomic revision-checked graph patches, persistent project integration policies, secure credential references, common effect-aware dispatch for draft and published graphs, and reuse of the current execution endpoint.
+
+### Decisions
+
+User explicitly selected automatic guarded public read access with owner approval for credentials and side effects. No per-API environment edit or redeploy. In the follow-up the user selected safe automatic publication when the project owner enables the permission, reusable connection approvals with permitted operations, and both Studio and agent-initiated secure credential setup. The user instructed Codex to continue implementation. The chosen implementation delegates safe publication to the owner’s management identity with a current management grant, and retains human publication review for privileged graphs.
+
+### Changes made
+
+Created the universal capability planning brief and implemented the agreed runtime policy (ADR-018). Added a PostgreSQL migration for project policies and connection proposals, approval and revocation. Shared the node registry and default configurations with Studio, and exposed node schemas and dynamic handle discovery in Management MCP. Added atomic expected-revision graph patches for node configuration, edges, bindings, canvas positions and descriptions. Added connection proposal and credential-setup links, upstream MCP discovery and pinning, safe public draft tests, and exact-revision safe publication including automatic owner run grants.
+
+Studio now contains project connection settings, reusable connection proposals, owner approval/revocation, encrypted credential creation/revocation and connection selection in the HTTPS inspector. The combined Better Auth Render service derives a separate vault key from its stable installation secret when a vault keyring is absent. Both control and execution paths use project policy and common graph dispatch. Published HTTPS graphs support public reads and approved writes/credential references. Published external MCP graph nodes embed immutable pins. Runtime dispatch rechecks capability grants, active deployment and live connection approval. Existing execution resource URLs and profiles are retained. Updated the specification, architecture, requirements, tracker, local development and Render walkthroughs.
+
+### Verification
+
+Passed `pnpm --filter @orchera/contracts build`, `pnpm typecheck`, `npm run lint`, `pnpm test` (74 tests), `pnpm build`, Prisma schema validation and the native Node 24 import of the Better Auth Studio rehearsal module. The PostgreSQL 17.9 authoring integration suite passed 12 tests against a fresh disposable local database, with the Redis-specific test skipped because Redis/Docker is unavailable. The new integration test exercised public-read policy, project ownership, exact method and credential-origin checks, protected publication, live credential grant and revocation, atomic graph patches, stale-edit rejection, expected-output mismatch and safe publication. A subsequent targeted PostgreSQL run also passed the agent-initiated proposal link, same-origin Studio approval API and configured-handle checks. The mocked HTTPS MCP test exercised different city inputs and live target and execution-grant checks with both legacy and project runtime policy. No live Render or ChatGPT calls were made in this task.
+
+### Issues encountered
+
+The prior weather slice depended on exact environment target entries. The new runtime policy removes that requirement for project connections and public reads. Legacy static configuration remains for compatibility. Redis-specific integration and live hosted acceptance remain unverified. Existing credentialed HTTPS results expose status only, arbitrary node code is outside scope, and Resend cannot combine with other privileged connectors because replay could duplicate effects. Installed arithmetic currently supports addition. Public reads remain subject to canonical HTTPS destinations, public IPv4 resolution, TLS pinning and bounded transport.
+
+### Corrections and iterations
+
+Reframed weather as an acceptance example and generalized design to all supported node instances and operations. Added a project policy fixture alongside the existing legacy allowlist transport test and strengthened graph patch validation and credential-to-artifact scope after review.
+
+### Outcome
+
+Implemented and locally verified runtime project connections and management authoring across the supported graph model. Created a Render walkthrough that requires no per-API environment additions.
+
+### Next steps
+
+Push and redeploy the implementation when authorized, then refresh the existing management and execution MCP connections and verify an agent-authored public API graph using the hosted Better Auth project. Verify privileged live integrations against authorized test APIs.
+
+### Evidence references
+
+[Universal authoring plan](https://chatgpt.com/space/page_714eb045d0988191a67f145d5d23fc7d) · [Master management specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md#33-agentic-management-mcp) · [ADR-018](docs/decisions/ADR-018-project-connections-and-agent-publication.md) · [Render walkthrough](docs/guides/RENDER_FIRST_CALL.md)

@@ -13,6 +13,8 @@ import {
 import { buildControlApp } from './app.ts';
 import { readManagementConfig, registerManagement } from './management.ts';
 import { ManagementTools } from '../../modules/management/index.ts';
+import { ProjectConnections } from '../../modules/project-connections/index.ts';
+import { McpGrants } from '../../modules/mcp-grants/index.ts';
 import { readHttpsTargets } from '../../modules/https-request/index.ts';
 import {
   ExternalMcp,
@@ -93,10 +95,14 @@ export async function discoverDashboardProvider(settings: DashboardConfig) {
 export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Configuration) {
   const pool = new Pool({ connectionString: settings.databaseUrl, connectionTimeoutMillis: 5000 });
   const repository = new AuthoringRepository(pool);
-  const deployments = new DirectToolDeployments(pool, undefined, settings.httpsTargets);
+  const connections = new ProjectConnections(pool);
+  const grants = new McpGrants(pool);
+  const deployments = new DirectToolDeployments(pool, undefined, settings.httpsTargets, true);
   const vault = settings.credentialKeys
     ? new CredentialVault(pool, settings.credentialKeys)
     : undefined;
+  const externalMcp = new ExternalMcp(settings.mcpTargets ?? new Map(), vault, connections);
+  const externalMcpPins = new ExternalMcpPins(pool);
   const sessions = new DashboardSessions(pool);
   const secure = settings.origin.startsWith('https:');
   const sessionCookie = secure ? '__Host-orchera_session' : 'orchera_session';
@@ -108,15 +114,14 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
     {
       repository,
       deployments,
+      projectConnections: connections,
+      projectMcpAccess: repository,
+      mcpGrants: grants,
       dashboardOrigin: settings.origin,
       resolveSession: header => sessions.resolveSession(parseCookie(header ?? '')[sessionCookie]),
       ...(settings.httpsTargets ? { httpsTargets: settings.httpsTargets } : {}),
-      ...(settings.mcpTargets?.size
-        ? {
-            externalMcp: new ExternalMcp(settings.mcpTargets, vault),
-            externalMcpPins: new ExternalMcpPins(pool),
-          }
-        : {}),
+      externalMcp,
+      externalMcpPins,
       ...(vault ? { credentialVault: vault } : {}),
     },
     true
@@ -124,7 +129,12 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
   if (settings.management) {
     registerManagement(app, {
       ...settings.management,
-      tools: new ManagementTools(repository, deployments, settings.httpsTargets),
+      tools: new ManagementTools(repository, deployments, settings.httpsTargets, {
+        connections,
+        externalMcp,
+        pins: externalMcpPins,
+        studioOrigin: settings.origin,
+      }),
       resolveMember: deployments.resolveProjectMember.bind(deployments),
       hasIdentity: deployments.hasIdentity.bind(deployments),
     });

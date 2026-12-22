@@ -1,7 +1,14 @@
 import { ArrowLeft } from '@phosphor-icons/react/ssr';
 import Link from 'next/link';
 import { StudioChrome } from '../../../../chrome';
-import { listCapabilities, listProjects, readDeployment, readDraft } from '../../../../data';
+import {
+  listCapabilities,
+  listProjects,
+  readDeployment,
+  readDraft,
+  readProjectConnections,
+  listProjectPins,
+} from '../../../../data';
 import { DraftEditor } from '../../../../editor/draft-editor';
 import { ExternalDraft } from '../../../../editor/external-draft';
 import { starterGraph } from '../../../../editor/model';
@@ -31,6 +38,9 @@ export default async function CapabilityPage({
       ? await readDeployment(projectId, capability.id)
       : undefined;
   if (deployment?.status === 'signed-out') return <StudioEntry />;
+  const [connections, pins] = project
+    ? await Promise.all([readProjectConnections(projectId), listProjectPins(projectId)])
+    : [undefined, undefined];
   const projectHref = `/studio/projects/${encodeURIComponent(projectId)}`;
 
   return (
@@ -62,6 +72,8 @@ export default async function CapabilityPage({
               capability={capability}
               initialGraph={draft?.value.graph ?? starterGraph(capability.id)}
               deployment={deployment}
+              connections={connections?.status === 'ready' ? connections.value.connections : []}
+              pins={pins?.status === 'ready' ? pins.value.pins : []}
             />
           )
         ) : (

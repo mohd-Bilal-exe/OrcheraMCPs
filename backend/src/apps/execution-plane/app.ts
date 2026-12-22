@@ -135,7 +135,7 @@ export function registerExecutionRoutes(app: FastifyInstance, options: Execution
           return reply.code(403).send();
         }
         const grantsForProject = resolveCapabilityGrants
-          ? await resolveCapabilityGrants(projectId, member.id)
+          ? [...new Set([...legacy, ...(await resolveCapabilityGrants(projectId, member.id))])]
           : legacy;
         const resendGrants = (await resendVault?.listResendGrants(member.id, projectId)) ?? [];
         const selected = profile ? new Set(profile.capabilityIds) : undefined;
@@ -178,6 +178,9 @@ export function registerExecutionRoutes(app: FastifyInstance, options: Execution
                     const { inputSchema, outputSchema } = artifact;
                     return {
                       name,
+                      ...(artifact.graph.description
+                        ? { description: artifact.graph.description }
+                        : {}),
                       inputSchema: {
                         ...inputSchema,
                         properties: {

@@ -3,9 +3,16 @@ import type { CredentialVault, PublishedResendScope } from '../credential-vault/
 import type { DirectToolDeployments } from '../deployments/index.ts';
 import { pinnedTestInput } from '../external-mcp/index.ts';
 import type { ExternalMcp } from '../external-mcp/index.ts';
-import { executeGraphArtifact, executeNode, executionLimits } from '../graph-runtime/index.ts';
-import type { ExecutionOptions } from '../graph-runtime/index.ts';
-import { executeHttpsRequest, isPublishedHttpsApproved } from '../https-request/index.ts';
+import {
+  executeGraphArtifact,
+  executionLimits,
+  GraphExecutionError,
+} from '../graph-runtime/index.ts';
+import { isPublishedHttpsApproved } from '../https-request/index.ts';
+import { graphDispatch } from '../graph-draft/index.ts';
+import type { GraphOutboundAccess } from '../graph-draft/index.ts';
+import type { ProjectConnections } from '../project-connections/index.ts';
+import type { HttpsRequestConfig } from '@orchera/contracts';
 import { resendEventId, sendResendEmail } from '../resend/index.ts';
 
 export interface PublishedInvocationDependencies {
@@ -18,6 +25,8 @@ export interface PublishedInvocationDependencies {
   >;
   sendResend?: typeof sendResendEmail;
   httpsTargets?: ReadonlySet<string>;
+  connections?: Pick<ProjectConnections, 'authorizeHttps' | 'liveRun' | 'externalTarget'>;
+  connectionVault?: Pick<CredentialVault, 'resolvePublishedConnectionBearer'>;
 }
 
 type ProjectMember = NonNullable<
@@ -38,12 +47,41 @@ export function publishedInvocations(
     resendVault,
     sendResend = sendResendEmail,
     httpsTargets = new Set(),
+    connections,
+    connectionVault,
   }: PublishedInvocationDependencies,
   projectId: string,
   member: ProjectMember,
   configured: readonly string[],
   allowed: readonly string[]
 ) {
+  const scopeFor = (tool: PublishedTool) => ({
+    projectId,
+    memberId: member.id,
+    capabilityId: tool.capabilityId,
+    deploymentId: tool.id,
+  });
+  async function authorizeHttp(tool: PublishedTool, config: HttpsRequestConfig) {
+    if (!connections) return isPublishedHttpsApproved(config, httpsTargets);
+    if (!(await connections.authorizeHttps(projectId, config))) return false;
+    if (config.credentialId && !connectionVault) return false;
+    return (
+      (await connections.liveRun(scopeFor(tool))) ||
+      (!config.connectionId && isPublishedHttpsApproved(config, httpsTargets))
+    );
+  }
+  function publishedExternalAccess(tool: PublishedTool) {
+    return {
+      liveCheck: () => connections?.liveRun(scopeFor(tool)) ?? Promise.resolve(false),
+      resolveBearer: (connectionId: string, id: string, destination: URL) =>
+        connectionVault?.resolvePublishedConnectionBearer(
+          scopeFor(tool),
+          connectionId,
+          id,
+          destination
+        ) ?? Promise.resolve(undefined),
+    };
+  }
   async function available(name?: string) {
     const published = await deployments.listGranted(projectId, allowed, name);
     const credentials =
@@ -60,16 +98,30 @@ export function publishedInvocations(
         ): Promise<{ tool: PublishedTool; resend?: PublishedResendScope } | undefined> => {
           const { artifact, capabilityId } = tool;
           if (artifact.type === 'graph') {
-            if (
-              artifact.graph.nodes.some(
-                node =>
-                  node.type === 'https-request' &&
-                  !isPublishedHttpsApproved(node.config, httpsTargets)
+            const requests = artifact.graph.nodes.filter(node => node.type === 'https-request');
+            for (const node of requests) {
+              if (!(await authorizeHttp(tool, node.config))) return;
+            }
+            for (const pin of artifact.externalPins ?? []) {
+              if (
+                !(await connections?.liveRun(scopeFor(tool))) ||
+                !(await upstream.isTargetApproved(
+                  projectId,
+                  pin.url,
+                  pin.snapshot.name,
+                  pin.credentialId
+                )) ||
+                (pin.credentialId && !connectionVault)
               )
-            )
-              return;
+                return;
+            }
             const resend = artifact.graph.nodes.find(node => node.type === 'resend-email');
             if (resend) {
+              if (
+                (requests.length || artifact.externalPins?.length) &&
+                !configured.includes(capabilityId)
+              )
+                return;
               const scope = { projectId, memberId: member.id, capabilityId, deploymentId: tool.id };
               if (
                 await resendVault?.hasPublishedResendCredential(scope, resend.config.credentialId)
@@ -81,8 +133,21 @@ export function publishedInvocations(
           }
           if (!configured.includes(capabilityId)) return;
           const { pin } = artifact;
-          if (!upstream.isTargetApproved(projectId, pin.url, pin.snapshot.name, pin.credentialId))
+          if (
+            !(await upstream.isTargetApproved(
+              projectId,
+              pin.url,
+              pin.snapshot.name,
+              pin.credentialId
+            ))
+          )
             return;
+          if (await connections?.externalTarget(projectId, pin.url)) {
+            return (await connections!.liveRun(scopeFor(tool))) &&
+              (!pin.credentialId || connectionVault)
+              ? { tool }
+              : undefined;
+          }
           if (
             pin.credentialId &&
             !credentials?.some(
@@ -119,12 +184,14 @@ export function publishedInvocations(
       const { tool, resend } = resolved;
       if (tool.artifact.type === 'external-mcp') {
         const input = pinnedTestInput.parse({ arguments: args, confirm: true });
+        const dynamic = await connections?.externalTarget(projectId, tool.artifact.pin.url);
         const result = await upstream.testPinned(
           member.id,
           projectId,
           tool.artifact.pin,
           input,
-          signal
+          signal,
+          ...(dynamic ? ([publishedExternalAccess(tool)] as const) : [])
         );
         signal.throwIfAborted();
         outcome = 'succeeded';
@@ -140,18 +207,34 @@ export function publishedInvocations(
       }
 
       let graphArgs = args;
-      let dispatch: NonNullable<ExecutionOptions['dispatch']> = (node, values, context) => {
-        if (node.type === 'https-request' && isPublishedHttpsApproved(node.config, httpsTargets)) {
-          return executeHttpsRequest(
-            node.config,
-            undefined,
-            context.signal,
-            httpsTargets,
-            async () => undefined,
-            values
+      const outbound: GraphOutboundAccess = {
+        https: {
+          approvedTargets: config => authorizeHttp(tool, config),
+          resolveBearer: (id, destination, config) =>
+            config.connectionId
+              ? (connectionVault?.resolvePublishedConnectionBearer(
+                  scopeFor(tool),
+                  config.connectionId,
+                  id,
+                  destination
+                ) ?? Promise.resolve(undefined))
+              : Promise.resolve(undefined),
+        },
+        callExternal: async (id, args, signal) => {
+          if (tool.artifact.type !== 'graph')
+            throw new GraphExecutionError('External pin unavailable');
+          const pin = tool.artifact.externalPins?.find(pin => pin.id === id);
+          if (!pin || !(await connections?.liveRun(scopeFor(tool))))
+            throw new GraphExecutionError('External pin unavailable');
+          return upstream.testPinned(
+            member.id,
+            projectId,
+            pin,
+            pinnedTestInput.parse({ arguments: args, confirm: true }),
+            signal,
+            publishedExternalAccess(tool)
           );
-        }
-        return executeNode(node, values, context);
+        },
       };
       if (resend) {
         if (!resendVault) return toolUnavailable();
@@ -159,21 +242,19 @@ export function publishedInvocations(
         const parsed = resendEventId.safeParse(eventId);
         if (!parsed.success) return toolUnavailable();
         graphArgs = inputs;
-        dispatch = (node, values, context) =>
-          node.type === 'resend-email'
-            ? sendResend(node.config, values, {
-                projectId,
-                capabilityId: resend.capabilityId,
-                eventId: parsed.data,
-                signal: context.signal,
-                resolveBearer: id => resendVault.resolvePublishedResendBearer(resend, id),
-              })
-            : executeNode(node, values, context);
+        outbound.sendResend = (config, values, signal) =>
+          sendResend(config, values, {
+            projectId,
+            capabilityId: resend.capabilityId,
+            eventId: parsed.data,
+            signal,
+            resolveBearer: id => resendVault.resolvePublishedResendBearer(resend, id),
+          });
         outcome = 'failed-or-unknown';
       }
       const result = await executeGraphArtifact(tool.artifact.graph, graphArgs, {
         signal,
-        dispatch,
+        dispatch: graphDispatch(outbound),
       });
       if (!result.success || signal.aborted) {
         if (resend)

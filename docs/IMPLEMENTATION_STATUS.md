@@ -2,7 +2,7 @@
 
 The current workspace includes authenticated Studio, graph compilation and draft execution, immutable deployment activation and rollback, and local protected MCP execution for deterministic graphs and direct re-exports.
 
-Management MCP includes node catalog and revision discovery, graph readback, wiring instructions, unused-input and publication diagnostics, and deterministic output assertions. Approved public HTTPS GET templates expose typed URL parameters in Studio; the execution plane checks destinations for discovery and invocation of published graphs. [Render weather walkthrough](guides/RENDER_FIRST_CALL.md#create-a-weather-capability) · [ADR-017](decisions/ADR-017-parameterized-public-https.md)
+Management MCP includes node-spec and configured-handle discovery, atomic graph patches, wiring instructions, revision readback, validation, tests with output assertions, and opt-in safe publication by the owner’s management identity. PostgreSQL stores reusable HTTPS and external MCP connections, live approvals and project policy. Public reads do not require deployment configuration changes. Studio supports connection proposals, approval, secure credential entry and revocation. [Render walkthrough](guides/RENDER_FIRST_CALL.md) · [ADR-018](decisions/ADR-018-project-connections-and-agent-publication.md). Hosted end-to-end verification of this change remains open.
 
 ## Verified Docker self-hosting
 

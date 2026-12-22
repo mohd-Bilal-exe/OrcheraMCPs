@@ -8,12 +8,15 @@ import {
   listProjectMcpGrants,
   listProjects,
   readProjectMcpAccess,
+  readProjectConnections,
+  listProjectCredentials,
 } from '../../data';
 import { StudioEntry } from '../../entry';
 import { ProjectTools } from '../../project-tools';
 import { ProjectMcpAccess } from '../../project-mcp-access';
 import { ProjectMcpGrants } from '../../project-mcp-grants';
 import { ProjectProfiles } from '../../project-profiles';
+import { ProjectConnectionsPanel } from '../../project-connections';
 
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
@@ -58,6 +61,11 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
     access.status === 'ready' && access.value.canManage
       ? await listProjectMcpGrants(project.id)
       : undefined;
+  const connections = await readProjectConnections(project.id);
+  const credentials =
+    connections.status === 'ready' && connections.value.role === 'owner'
+      ? await listProjectCredentials(project.id)
+      : undefined;
   return (
     <StudioChrome signedIn projectName={project.name}>
       <section className="studio-enter py-10 sm:py-15">
@@ -89,6 +97,13 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           capabilities={capabilities.value}
           upstreamUrls={upstreams.status === 'ready' ? upstreams.value.urls : undefined}
         />
+        {connections.status === 'ready' && (
+          <ProjectConnectionsPanel
+            projectId={project.id}
+            initial={connections.value}
+            initialCredentials={credentials?.status === 'ready' ? credentials.value : undefined}
+          />
+        )}
         {profiles.status === 'ready' && (
           <ProjectProfiles
             projectId={project.id}

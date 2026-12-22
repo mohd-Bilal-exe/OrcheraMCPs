@@ -15,9 +15,9 @@ const owner = `SELECT 1 FROM "ProjectMembership"
   WHERE "userId" = $1 AND "projectId" = $2 AND "role" = 'owner'`;
 
 export class ExternalMcpPins {
-  private readonly pool: Pool;
+  private readonly pool: Pick<Pool, 'query'>;
 
-  constructor(pool: Pool) {
+  constructor(pool: Pick<Pool, 'query'>) {
     this.pool = pool;
   }
 
@@ -55,6 +55,25 @@ export class ExternalMcpPins {
       `SELECT ${columns} FROM "ExternalMcpToolPin"
        WHERE "projectId" = $2 AND "id" = ANY($3::uuid[]) AND EXISTS (${owner})`,
       [actor, projectId, ids]
+    );
+    return rows;
+  }
+
+  /** Trusted policy and compiler callers must first check project membership. */
+  async findPins(projectId: string, ids: readonly string[]) {
+    const { rows } = await this.pool.query<ToolPin>(
+      `SELECT ${columns} FROM "ExternalMcpToolPin" WHERE "projectId" = $1 AND id = ANY($2::uuid[])`,
+      [projectId, ids]
+    );
+    return rows;
+  }
+
+  async listForMember(actor: string, projectId: string) {
+    const { rows } = await this.pool.query<ToolPin>(
+      `SELECT ${columns} FROM "ExternalMcpToolPin" WHERE "projectId" = $2 AND EXISTS (
+        SELECT 1 FROM "ProjectMembership" WHERE "userId" = $1 AND "projectId" = $2
+      ) ORDER BY "createdAt" DESC`,
+      [actor, projectId]
     );
     return rows;
   }

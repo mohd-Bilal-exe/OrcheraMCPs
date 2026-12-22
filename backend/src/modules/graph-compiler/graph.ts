@@ -60,11 +60,12 @@ const httpsConfig = z
     url: z.string().max(2048),
     retry: z.literal('never'),
     credentialId: z.uuid().optional(),
+    connectionId: z.uuid().optional(),
   })
   .refine(config => !config.url || httpsRequestParameters(config) !== undefined, {
     path: ['url'],
     message:
-      'Use a canonical HTTPS URL; URL parameters and query strings require a credential-free GET',
+      'Use a canonical HTTPS URL or template with parameters in whole path segments or query values',
   });
 const mailbox = z.string().refine(isResendMailbox, 'Use a valid email address');
 const resendConfig = z.strictObject({
@@ -92,6 +93,7 @@ const canvasPortList = z
 
 export const graphSchema = z.strictObject({
   schemaVersion: z.literal(1),
+  description: z.string().trim().min(1).max(512).optional(),
   id,
   revision: z.number().int().positive(),
   canvasPorts: z
@@ -116,7 +118,9 @@ export const graphSchema = z.strictObject({
       z.strictObject(
         nodeSchema(
           builtInNodeSpecs['external-mcp'],
-          z.strictObject({ pinId: z.union([z.literal(''), z.uuid()]) })
+          z.strictObject({
+            pinId: z.union([z.literal(''), z.uuid().transform(value => value.toLowerCase())]),
+          })
         )
       ),
     ])
@@ -321,6 +325,7 @@ export function compileGraph(value: unknown): GraphArtifact {
   return {
     schemaVersion: 1,
     graphId: graph.id,
+    ...(graph.description ? { description: graph.description } : {}),
     revision: graph.revision,
     topology,
     nodes: topology.nodeIds.map(nodeId => nodes.get(nodeId)!),

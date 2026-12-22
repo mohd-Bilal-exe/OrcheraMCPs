@@ -1,12 +1,17 @@
-import type { ResendEmailConfig } from '@orchera/contracts';
+import type { HttpsRequestConfig, ResendEmailConfig } from '@orchera/contracts';
 import { compileGraph } from '../graph-compiler/index.ts';
 import { executeGraphArtifact, executeNode, GraphExecutionError } from '../graph-runtime/index.ts';
+import type { ExecutionOptions } from '../graph-runtime/index.ts';
 import { executeHttpsRequest } from '../https-request/index.ts';
 
-interface DraftOutboundAccess {
+export interface GraphOutboundAccess {
   https?: {
-    approvedTargets: ReadonlySet<string>;
-    resolveBearer: (id: string, destination: URL) => Promise<string | undefined>;
+    approvedTargets: ReadonlySet<string> | ((config: HttpsRequestConfig) => Promise<boolean>);
+    resolveBearer: (
+      id: string,
+      destination: URL,
+      config: HttpsRequestConfig
+    ) => Promise<string | undefined>;
   };
   callExternal?: (pinId: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
   sendResend?: (
@@ -16,36 +21,42 @@ interface DraftOutboundAccess {
   ) => Promise<{ emailId: string }>;
 }
 
+export function graphDispatch(
+  outbound?: GraphOutboundAccess
+): NonNullable<ExecutionOptions['dispatch']> {
+  return async (node, inputs, context) => {
+    const { https, callExternal } = outbound ?? {};
+    if (node.type === 'https-request' && https) {
+      return executeHttpsRequest(
+        node.config,
+        inputs.body,
+        context.signal,
+        https.approvedTargets,
+        (id, destination) => https.resolveBearer(id, destination, node.config),
+        inputs
+      );
+    }
+    if (node.type === 'external-mcp' && callExternal) {
+      const result = await callExternal(node.config.pinId, inputs.arguments, context.signal);
+      return { result: JSON.stringify(result) };
+    }
+    if (node.type === 'resend-email' && outbound?.sendResend) {
+      return outbound.sendResend(node.config, inputs, context.signal);
+    }
+    return executeNode(node, inputs, context);
+  };
+}
+
 export async function inspectGraphDraft(
   graph: unknown,
   args: unknown,
   signal?: AbortSignal,
-  outbound?: DraftOutboundAccess
+  outbound?: GraphOutboundAccess
 ) {
   signal?.throwIfAborted();
   return executeGraphArtifact(compileGraph(graph), args, {
     ...(signal ? { signal } : {}),
-    dispatch: async (node, inputs, context) => {
-      const { https, callExternal } = outbound ?? {};
-      if (node.type === 'https-request' && https) {
-        return executeHttpsRequest(
-          node.config,
-          inputs.body,
-          context.signal,
-          https.approvedTargets,
-          https.resolveBearer,
-          inputs
-        );
-      }
-      if (node.type === 'external-mcp' && callExternal) {
-        const result = await callExternal(node.config.pinId, inputs.arguments, context.signal);
-        return { result: JSON.stringify(result) };
-      }
-      if (node.type === 'resend-email' && outbound?.sendResend) {
-        return outbound.sendResend(node.config, inputs, context.signal);
-      }
-      return executeNode(node, inputs, context);
-    },
+    dispatch: graphDispatch(outbound),
   });
 }
 

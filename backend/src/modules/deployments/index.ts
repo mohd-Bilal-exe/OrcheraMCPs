@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { builtInNodeSpecs, isPublicHttpsRead } from '@orchera/contracts';
 import type { DeploymentOverview, GraphArtifact, ObjectSchema } from '@orchera/contracts';
 import type { Pool, PoolClient } from 'pg';
 import type { ExternalToolSnapshot } from '../external-mcp/index.ts';
+import { ExternalMcpPins } from '../external-mcp/pins.ts';
+import type { ToolPin } from '../external-mcp/pins.ts';
+import { ProjectConnections } from '../project-connections/index.ts';
 import { compileGraph, GraphValidationError } from '../graph-compiler/index.ts';
 import { executionLimits } from '../graph-runtime/index.ts';
 import { isPublishedHttpsApproved } from '../https-request/index.ts';
@@ -20,13 +24,14 @@ interface DirectToolArtifact {
   };
 }
 
-interface PublishedGraphArtifact {
+export interface PublishedGraphArtifact {
   readonly schemaVersion: 1;
   readonly type: 'graph';
   readonly revision: number;
   readonly graph: GraphArtifact;
   readonly inputSchema: ObjectSchema;
   readonly outputSchema: ObjectSchema;
+  readonly externalPins?: readonly Omit<ToolPin, 'createdAt'>[];
 }
 
 interface PublishedTool {
@@ -42,11 +47,6 @@ export function compilePublishedGraph(
   httpsTargets: ReadonlySet<string> = new Set()
 ): PublishedGraphArtifact {
   const graph = compileGraph(source);
-  if (graph.nodes.length > executionLimits.maxNodes) {
-    throw new GraphValidationError(
-      `A published graph may have at most ${executionLimits.maxNodes} nodes.`
-    );
-  }
   if (graph.nodes.some(node => node.type === 'external-mcp')) {
     throw new GraphValidationError(
       'External MCP nodes cannot be published inside graphs; use a direct re-export.'
@@ -61,6 +61,26 @@ export function compilePublishedGraph(
   if (requests.length && graph.nodes.some(node => node.type === 'resend-email')) {
     throw new GraphValidationError(
       'Publishing a graph combining general HTTPS requests and Resend is unsupported.'
+    );
+  }
+  return publishedGraph(graph);
+}
+
+export function isSafeGraph(graph: Pick<GraphArtifact, 'nodes'>) {
+  return graph.nodes.every(
+    node =>
+      builtInNodeSpecs[node.type].effect === 'deterministic' ||
+      (node.type === 'https-request' && isPublicHttpsRead(node.config))
+  );
+}
+
+function publishedGraph(
+  graph: GraphArtifact,
+  externalPins?: readonly Omit<ToolPin, 'createdAt'>[]
+): PublishedGraphArtifact {
+  if (graph.nodes.length > executionLimits.maxNodes) {
+    throw new GraphValidationError(
+      `A published graph may have at most ${executionLimits.maxNodes} nodes.`
     );
   }
   const input = graph.nodes[graph.topology.entryIndex];
@@ -83,7 +103,59 @@ export function compilePublishedGraph(
     graph,
     inputSchema: input.config.schema,
     outputSchema: output.config.schema,
+    ...(externalPins?.length ? { externalPins } : {}),
   };
+}
+
+export async function compileProjectGraph(
+  source: unknown,
+  projectId: string,
+  connections: Pick<ProjectConnections, 'authorizeHttps' | 'externalTarget'>,
+  pins: Pick<ExternalMcpPins, 'findPins'>
+) {
+  const graph = compileGraph(source);
+  if (
+    graph.nodes.some(node => node.type === 'resend-email') &&
+    graph.nodes.some(
+      node =>
+        node.type === 'external-mcp' ||
+        (node.type === 'https-request' && !isPublicHttpsRead(node.config))
+    )
+  ) {
+    throw new GraphValidationError(
+      'Resend cannot be combined with another privileged connector because replay could repeat its effects.'
+    );
+  }
+  for (const node of graph.nodes) {
+    if (
+      node.type === 'https-request' &&
+      !(await connections.authorizeHttps(projectId, node.config))
+    )
+      throw new GraphValidationError(
+        `HTTPS node ${node.id} needs an approved project connection or enabled public-read policy.`
+      );
+  }
+  const ids = [
+    ...new Set(
+      graph.nodes.flatMap(node => (node.type === 'external-mcp' ? [node.config.pinId] : []))
+    ),
+  ];
+  const snapshots = ids.length ? await pins.findPins(projectId, ids) : [];
+  if (snapshots.length !== ids.length)
+    throw new GraphValidationError('An external MCP tool pin is unavailable.');
+  for (const pin of snapshots) {
+    const target = await connections.externalTarget(projectId, pin.url);
+    if (
+      !target ||
+      !target.operations.includes(pin.snapshot.name) ||
+      target.credentialId !== pin.credentialId
+    )
+      throw new GraphValidationError('An external MCP tool needs an approved project connection.');
+  }
+  return publishedGraph(
+    graph,
+    snapshots.map(({ id, url, snapshot, credentialId }) => ({ id, url, snapshot, credentialId }))
+  );
 }
 
 const activeTools = `
@@ -115,15 +187,33 @@ export class DirectToolDeployments {
   private readonly pool: Pool;
   private readonly cache: ArtifactCache<PublishedTool['artifact']> | undefined;
   private readonly httpsTargets: ReadonlySet<string>;
+  private readonly runtimeConnections: boolean;
 
   constructor(
     pool: Pool,
     cache?: ArtifactCache<PublishedTool['artifact']>,
-    httpsTargets: ReadonlySet<string> = new Set()
+    httpsTargets: ReadonlySet<string> = new Set(),
+    runtimeConnections = false
   ) {
     this.pool = pool;
     this.cache = cache;
     this.httpsTargets = httpsTargets;
+    this.runtimeConnections = runtimeConnections;
+  }
+
+  async compileForProject(
+    source: unknown,
+    projectId: string,
+    database: Pick<Pool, 'query'> = this.pool
+  ) {
+    return this.runtimeConnections
+      ? compileProjectGraph(
+          source,
+          projectId,
+          new ProjectConnections(database),
+          new ExternalMcpPins(database)
+        )
+      : compilePublishedGraph(source, this.httpsTargets);
   }
 
   /** The caller derives actorId from the authenticated approval actor. */
@@ -144,7 +234,7 @@ export class DirectToolDeployments {
     );
     if (!draft.rows[0]) return;
     if (draft.rows[0].graph !== null) {
-      const artifact = compilePublishedGraph(draft.rows[0].graph, this.httpsTargets);
+      const artifact = await this.compileForProject(draft.rows[0].graph, projectId, database);
       if (artifact.graph.nodes.some(node => node.type === 'resend-email') && !confirmResend) {
         throw new GraphValidationError(
           'Review and confirm the Resend policy for this exact revision.'
@@ -212,7 +302,7 @@ export class DirectToolDeployments {
               pin: approved.pin,
             }
           : approved.graph !== null
-            ? compilePublishedGraph(approved.graph, this.httpsTargets)
+            ? await this.compileForProject(approved.graph, projectId, client)
             : undefined;
         if (!artifact || artifact.revision !== approved.revision) return;
         const published = await client.query<{ id: string; name: string }>(
@@ -230,6 +320,75 @@ export class DirectToolDeployments {
       'publish',
       transaction
     );
+  }
+
+  async publishSafe(
+    actorId: string,
+    projectId: string,
+    capabilityId: string,
+    revision: number,
+    name: string,
+    expectedDeploymentId: string | null
+  ) {
+    if (!this.runtimeConnections)
+      throw new GraphValidationError('Runtime publishing policy is unavailable.');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const authorized = await client.query(
+        `SELECT 1 FROM "Project" p
+         JOIN "ProjectMembership" m ON m."projectId" = p.id
+         JOIN "McpManagementGrant" g ON g."projectId" = m."projectId" AND g."userId" = m."userId"
+         WHERE p.id = $1 AND m."userId" = $2 AND m.role = 'owner'
+           AND p."agentPublishEnabled" AND p."mcpEnabled" FOR UPDATE OF p FOR SHARE OF m, g`,
+        [projectId, actorId]
+      );
+      if (authorized.rowCount !== 1)
+        throw new GraphValidationError('An owner must enable safe agent publishing.');
+      const { rows } = await client.query<{ graph: unknown }>(
+        `SELECT r.graph ${currentDraft} FOR SHARE OF c, m`,
+        [actorId, projectId, capabilityId, revision, name]
+      );
+      if (!rows[0]?.graph)
+        throw new GraphValidationError('The saved revision is no longer current.');
+      const artifact = await this.compileForProject(rows[0].graph, projectId, client);
+      if (!isSafeGraph(artifact.graph))
+        throw new GraphValidationError('This graph needs human publication approval.');
+      const approval = await this.approve(
+        actorId,
+        projectId,
+        capabilityId,
+        revision,
+        name,
+        undefined,
+        client
+      );
+      if (!approval) throw new GraphValidationError('The revision is unavailable for approval.');
+      const result = await this.publish(
+        actorId,
+        projectId,
+        capabilityId,
+        approval.id,
+        expectedDeploymentId,
+        client
+      );
+      if (result.status !== 'activated') {
+        await client.query('ROLLBACK');
+        return result;
+      }
+      await client.query(
+        `INSERT INTO "McpExecutionGrant" ("projectId", "userId", "capabilityId")
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+        [projectId, actorId, capabilityId]
+      );
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   rollback(
@@ -346,7 +505,7 @@ export class DirectToolDeployments {
       args
     );
     if (!rows[0]) return false;
-    compilePublishedGraph(rows[0].graph, this.httpsTargets);
+    await this.compileForProject(rows[0].graph, projectId);
     const changed = await this.pool.query(
       `INSERT INTO "DeploymentReviewRequest" ("projectId", "capabilityId", "revision", "name", "requestedBy")
        SELECT $2, $3, $4, $5, $1 ${currentGraph} FOR SHARE OF c, m

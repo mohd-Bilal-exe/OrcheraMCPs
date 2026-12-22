@@ -12,6 +12,7 @@ import {
 } from '../../shared/outbound-https.ts';
 export { ExternalMcpPins } from './pins.ts';
 import type { ToolPin } from './pins.ts';
+import type { ProjectConnections } from '../project-connections/index.ts';
 
 const targetUrl = z.string().refine(value => Boolean(parseHttpsTarget(value)), 'Invalid HTTPS URL');
 const toolName = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/);
@@ -34,7 +35,19 @@ export const pinnedTestInput = z.strictObject({
   confirm: z.literal(true),
 });
 export const toolTestInput = toolPinInput.extend(pinnedTestInput.shape);
-type Target = { tools: ReadonlySet<string>; credentialId?: string | undefined };
+type Target = {
+  tools: ReadonlySet<string>;
+  credentialId?: string | undefined;
+  connectionId?: string | undefined;
+};
+export interface PublishedExternalAccess {
+  liveCheck: () => Promise<boolean>;
+  resolveBearer: (
+    connectionId: string,
+    credentialId: string,
+    destination: URL
+  ) => Promise<string | undefined>;
+}
 
 export function readExternalMcpTargets(value: string | undefined) {
   try {
@@ -157,7 +170,7 @@ function boundedFetch(
   endpoint: URL,
   address: string,
   deadline: AbortSignal,
-  authorize?: () => Promise<string>
+  authorize?: () => Promise<string | undefined>
 ) {
   let posts = 0;
   let toolCallSent = false;
@@ -231,21 +244,43 @@ export class ExternalMcp {
   private readonly targets: ReturnType<typeof readExternalMcpTargets>;
   private readonly vault: Pick<CredentialVault, 'resolveBearer'> | undefined;
   private active = 0;
+  private readonly connections: ProjectConnections | undefined;
 
   constructor(
     targets: ReturnType<typeof readExternalMcpTargets>,
-    vault?: Pick<CredentialVault, 'resolveBearer'>
+    vault?: Pick<CredentialVault, 'resolveBearer'>,
+    connections?: ProjectConnections
   ) {
     this.targets = targets;
     this.vault = vault;
+    this.connections = connections;
   }
 
-  listTargets(projectId: string) {
+  async listTargets(projectId: string) {
     const prefix = projectId.toLowerCase() + ' ';
-    return [...this.targets.keys()]
+    const legacy = [...this.targets.keys()]
       .filter(key => key.startsWith(prefix))
-      .map(key => key.slice(prefix.length))
-      .sort();
+      .map(key => key.slice(prefix.length));
+    if (!this.connections) return legacy.sort();
+    const available = await this.connections.externalUrls(projectId);
+    const legacyFallback = await Promise.all(
+      legacy.map(async url =>
+        (await this.connections!.externalKnown(projectId, url)) ? undefined : url
+      )
+    );
+    return [...new Set([...available, ...legacyFallback.filter(url => url !== undefined)])].sort();
+  }
+
+  private async resolveTarget(projectId: string, url: string): Promise<Target | undefined> {
+    const connection = await this.connections?.externalTarget(projectId, url);
+    if (connection)
+      return {
+        tools: new Set(connection.operations),
+        credentialId: connection.credentialId ?? undefined,
+        connectionId: connection.id,
+      };
+    if (await this.connections?.externalKnown(projectId, url)) return;
+    return this.targets.get(`${projectId.toLowerCase()} ${url}`);
   }
 
   discover(projectId: string, url: string, signal: AbortSignal, actor?: string) {
@@ -283,7 +318,8 @@ export class ExternalMcp {
     input: z.infer<typeof toolTestInput>,
     signal: AbortSignal,
     actor?: string,
-    credentialId?: string | null
+    credentialId?: string | null,
+    published?: PublishedExternalAccess
   ) {
     return this.withClient(
       projectId,
@@ -306,7 +342,8 @@ export class ExternalMcp {
       },
       actor,
       input.name,
-      credentialId
+      credentialId,
+      published
     );
   }
 
@@ -315,7 +352,8 @@ export class ExternalMcp {
     projectId: string,
     pin: Pick<ToolPin, 'url' | 'snapshot' | 'credentialId'>,
     input: z.infer<typeof pinnedTestInput>,
-    signal: AbortSignal
+    signal: AbortSignal,
+    published?: PublishedExternalAccess
   ) {
     const { name, fingerprint } = pin.snapshot;
     return this.test(
@@ -323,11 +361,16 @@ export class ExternalMcp {
       { ...input, url: pin.url, name, fingerprint },
       signal,
       actor,
-      pin.credentialId
+      pin.credentialId,
+      published
     );
   }
 
   isTargetApproved(projectId: string, url: string, name: string, credentialId: string | null) {
+    if (this.connections)
+      return this.resolveTarget(projectId, url).then(target =>
+        Boolean(target && target.tools.has(name) && (target.credentialId ?? null) === credentialId)
+      );
     const target = this.targets.get(`${projectId.toLowerCase()} ${url}`);
     return !!target && target.tools.has(name) && (target.credentialId ?? null) === credentialId;
   }
@@ -361,10 +404,11 @@ export class ExternalMcp {
     ) => Promise<T>,
     actor?: string,
     name?: string,
-    credentialId?: string | null
+    credentialId?: string | null,
+    published?: PublishedExternalAccess
   ) {
     const endpoint = parseHttpsTarget(url);
-    const target = this.targets.get(`${projectId.toLowerCase()} ${url}`);
+    const target = await this.resolveTarget(projectId, url);
     if (!endpoint || !target) throw new ExternalMcpError('TARGET_NOT_APPROVED');
     if (name && !target.tools.has(name)) throw new ExternalMcpError('TOOL_NOT_APPROVED');
     if (credentialId !== undefined && (target.credentialId ?? null) !== credentialId) {
@@ -383,15 +427,31 @@ export class ExternalMcp {
     );
     try {
       const { credentialId } = target;
-      const authorize = credentialId
-        ? async () => {
-            deadline.throwIfAborted();
-            const token =
-              actor && (await this.vault?.resolveBearer(actor, projectId, credentialId, endpoint));
-            if (!token) throw new ExternalMcpError('CREDENTIAL_UNAVAILABLE');
-            return token;
-          }
-        : undefined;
+      const authorize =
+        credentialId || this.connections || published
+          ? async () => {
+              deadline.throwIfAborted();
+              const current = await this.resolveTarget(projectId, url);
+              if (
+                !current ||
+                current.credentialId !== credentialId ||
+                current.connectionId !== target.connectionId ||
+                current.tools.size !== target.tools.size ||
+                [...target.tools].some(tool => !current.tools.has(tool)) ||
+                (published && !(await published.liveCheck()))
+              )
+                throw new ExternalMcpError('TARGET_NOT_APPROVED');
+              if (!credentialId) return;
+              const token =
+                published && target.connectionId
+                  ? await published.resolveBearer(target.connectionId, credentialId, endpoint)
+                  : !published &&
+                    actor &&
+                    (await this.vault?.resolveBearer(actor, projectId, credentialId, endpoint));
+              if (!token) throw new ExternalMcpError('CREDENTIAL_UNAVAILABLE');
+              return token;
+            }
+          : undefined;
       const address = await resolvePublicAddress(endpoint.hostname, deadline);
       await client.connect(
         new StreamableHTTPClientTransport(endpoint, {

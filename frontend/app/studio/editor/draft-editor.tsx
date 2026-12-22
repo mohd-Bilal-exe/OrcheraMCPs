@@ -1,15 +1,17 @@
 'use client';
 
+import { createGraphNode, isPublicHttpsRead } from '@orchera/contracts';
 import { StudioHelp } from '../studio-help';
 import type {
   ExecutionNodeState,
   GraphDefinition,
   GraphExecutionResult,
   NodeInstance,
+  ProjectConnection,
 } from '@orchera/contracts';
 import { ArrowCounterClockwise, ArrowClockwise, FloppyDisk, Play } from '@phosphor-icons/react';
 import { useCallback, useReducer, useRef, useState } from 'react';
-import type { Capability, DeploymentRead } from '../data';
+import type { Capability, DeploymentRead, ProjectPinMetadata } from '../data';
 import { DraftCanvas } from './canvas';
 import { DeploymentPanel } from './deployment-panel';
 import {
@@ -21,7 +23,6 @@ import {
   nodeLabels,
   pasteNode,
   replaceNodes,
-  toolSchema,
 } from './model';
 import type { DraftEdge, NodeCopy } from './model';
 import { NodeConfiguration } from './node-inspector';
@@ -74,12 +75,16 @@ export function DraftEditor({
   capability,
   initialGraph,
   deployment,
+  connections,
+  pins,
 }: {
   projectId: string;
   showMcpLinks: boolean;
   capability: Capability;
   initialGraph: GraphDefinition;
   deployment?: DeploymentRead | undefined;
+  connections: readonly ProjectConnection[];
+  pins: readonly ProjectPinMetadata[];
 }) {
   const [history, dispatch] = useReducer(historyReducer, {
     present: initialGraph,
@@ -150,41 +155,7 @@ export function DraftEditor({
 
   function add(type: NodeInstance['type']) {
     if (busy || !canAddNode(graph, type)) return;
-    const common = { id: crypto.randomUUID(), specVersion: 1 as const };
-    const nodes = {
-      arithmetic: { ...common, type: 'arithmetic', operation: 'add', config: {} },
-      'tool-input': {
-        ...common,
-        type: 'tool-input',
-        operation: 'arguments',
-        config: { schema: toolSchema(['value']) },
-      },
-      'tool-output': {
-        ...common,
-        type: 'tool-output',
-        operation: 'result',
-        config: { schema: toolSchema(['result']) },
-      },
-      'https-request': {
-        ...common,
-        type: 'https-request',
-        operation: 'request',
-        config: { method: 'GET', url: '', retry: 'never' },
-      },
-      'external-mcp': {
-        ...common,
-        type: 'external-mcp',
-        operation: 'call',
-        config: { pinId: '' },
-      },
-      'resend-email': {
-        ...common,
-        type: 'resend-email',
-        operation: 'send',
-        config: { sender: '', recipients: [], credentialId: '', format: 'text' },
-      },
-    } satisfies Record<NodeInstance['type'], NodeInstance>;
-    const node = nodes[type];
+    const node = createGraphNode(type, crypto.randomUUID());
     edit(current =>
       canAddNode(current, type) ? { ...current, nodes: [...current.nodes, node] } : current
     );
@@ -224,13 +195,19 @@ export function DraftEditor({
       return;
     }
     const postTargets = graph.nodes.flatMap(node =>
-      node.type === 'https-request' && node.config.method === 'POST' ? [node.config.url] : []
+      node.type === 'https-request' && node.config.method !== 'GET' && node.config.method !== 'HEAD'
+        ? [node.config]
+        : []
     );
     const externalPins = graph.nodes.flatMap(node =>
       node.type === 'external-mcp' ? [node.config.pinId] : []
     );
     const outboundCalls = [
-      ...postTargets.map(url => `POST ${url}`),
+      ...graph.nodes.flatMap(node =>
+        node.type === 'https-request' && !isPublicHttpsRead(node.config)
+          ? [`${node.config.method} ${node.config.url}`]
+          : []
+      ),
       ...externalPins.map(id => `External MCP tool pin ${id}`),
       ...(resendNode ? [`Resend email from ${resendNode.config.sender}`] : []),
     ];
@@ -319,6 +296,23 @@ export function DraftEditor({
           </StudioHelp>
         </div>
       </header>
+      <label className="mb-4 grid gap-1 text-sm text-muted">
+        Capability description for agents
+        <textarea
+          className="studio-field min-h-16 py-2"
+          maxLength={512}
+          disabled={busy}
+          value={graph.description ?? ''}
+          onChange={event => {
+            const description = event.target.value;
+            edit(current => ({
+              ...current,
+              description: description.trim() ? description : undefined,
+            }));
+          }}
+          placeholder="Describe when an agent should use this capability and what it returns."
+        />
+      </label>
       {revision === 0 && (
         <p className="mb-4 text-sm text-muted">Save your first draft to review and publish it.</p>
       )}
@@ -624,6 +618,8 @@ export function DraftEditor({
           key={configuringId}
           original={graph}
           nodeId={configuringId}
+          connections={connections}
+          pins={pins}
           close={closeConfiguration}
           apply={staged => {
             edit(current => (current === graph ? staged : current));

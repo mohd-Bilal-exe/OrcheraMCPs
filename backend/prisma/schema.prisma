@@ -55,11 +55,35 @@ model Project {
   id                  String               @id @db.Uuid
   name                String
   mcpEnabled          Boolean              @default(true)
+  publicReadsEnabled  Boolean              @default(true)
+  agentPublishEnabled Boolean              @default(false)
   memberships         ProjectMembership[]
   capabilities        Capability[]
   credentials         ProjectCredential[]
   externalMcpToolPins ExternalMcpToolPin[]
   capabilityProfiles  CapabilityProfile[]
+  connections         ProjectConnection[]
+}
+
+model ProjectConnection {
+  projectId          String   @db.Uuid
+  id                 String   @db.Uuid
+  name               String
+  kind               String
+  url                String
+  origin             String
+  operations         String[]
+  requiresCredential Boolean
+  credentialId       String?  @db.Uuid
+  status             String   @default("pending")
+  requestedBy        String   @db.Uuid
+  approvedBy         String?  @db.Uuid
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @default(now()) @db.Timestamptz(3)
+  project            Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@id([projectId, id])
+  @@index([projectId, status])
 }
 
 model CapabilityProfile {

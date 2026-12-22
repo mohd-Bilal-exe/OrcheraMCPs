@@ -84,7 +84,7 @@ it('authors, reads, validates and asserts a connected graph through authenticate
         },
       })
     );
-    expect(client.getInstructions()).toContain('request.parameter:city');
+    expect(client.getInstructions()).toContain('request.parameter:id');
     expect(client.getInstructions()).toContain('"targetHandleId":"result:sum"');
     const { tools } = await client.listTools();
     expect(tools.find(tool => tool.name === 'test_tool')?.inputSchema.properties).toHaveProperty(

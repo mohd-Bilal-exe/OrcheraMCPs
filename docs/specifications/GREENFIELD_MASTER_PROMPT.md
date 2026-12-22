@@ -2311,7 +2311,7 @@ Prevent concurrent agent edits from silently overwriting human changes.
 
 Never return raw credentials.
 
-Require user approval for production deployments and sensitive operations.
+Require user approval for production deployments and sensitive operations. Under [ADR-018](../decisions/ADR-018-project-connections-and-agent-publication.md), a project owner may explicitly delegate publishing tested deterministic and credential-free public-read capabilities to their management MCP identity. The management server must enforce the current project policy, revision, test evidence and management grant. Reusable protected integration connections are approved by owners in Studio, with credentials entered securely and referenced by ID. The execution plane checks live policy and grants during connector dispatch.
 
 ---
 

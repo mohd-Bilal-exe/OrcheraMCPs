@@ -15,8 +15,10 @@ import type {
   NodeHandle,
   NodeInstance,
   ObjectSchema,
+  ProjectConnection,
   ResendEmailConfig,
 } from '@orchera/contracts';
+import type { ProjectPinMetadata } from '../data';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
@@ -48,19 +50,27 @@ function HttpsRequestFields({
   config,
   apply,
   pending,
+  connections,
 }: {
   config: HttpsRequestConfig;
   apply: (config: HttpsRequestConfig) => void;
   pending: PendingFields;
+  connections: readonly ProjectConnection[];
 }) {
   const [url, setUrl] = useState(config.url);
   const [method, setMethod] = useState(config.method);
   const [credentialId, setCredentialId] = useState(config.credentialId ?? '');
+  const [connectionId, setConnectionId] = useState(config.connectionId ?? '');
+  const approved = connections.filter(item => item.kind === 'https' && item.status === 'approved');
+  const selected = approved.find(item => item.id === connectionId);
   const [error, setError] = useState('');
   usePendingFields(
     pending,
     'request',
-    url !== config.url || method !== config.method || credentialId !== (config.credentialId ?? '')
+    url !== config.url ||
+      method !== config.method ||
+      credentialId !== (config.credentialId ?? '') ||
+      connectionId !== (config.connectionId ?? '')
   );
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -79,11 +89,10 @@ function HttpsRequestFields({
       method,
       retry: 'never',
       ...(credential ? { credentialId: credential } : {}),
+      ...(connectionId ? { connectionId } : {}),
     };
     if (!httpsRequestParameters(next)) {
-      setError(
-        'Enter a canonical HTTPS URL. Query strings and {parameter} inputs require a credential-free GET.'
-      );
+      setError('Enter a canonical HTTPS URL with optional whole path or query value parameters.');
       return;
     }
     setError('');
@@ -95,15 +104,48 @@ function HttpsRequestFields({
   return (
     <form className="grid gap-3" onSubmit={submit}>
       <label className="grid gap-1 text-xs text-muted">
+        Project connection
+        <select
+          className="studio-field"
+          value={connectionId}
+          onChange={event => {
+            const id = event.target.value;
+            const connection = approved.find(item => item.id === id);
+            setConnectionId(id);
+            setCredentialId(connection?.credentialId ?? '');
+            if (connection) {
+              setUrl(connection.url);
+              const allowed = httpsMethods.filter(value => connection.operations.includes(value));
+              if (!allowed.includes(method)) setMethod(allowed[0] ?? 'GET');
+            }
+          }}
+        >
+          <option value="">Public HTTPS request</option>
+          {connectionId && !selected && (
+            <option value={connectionId}>Unavailable connection</option>
+          )}
+          {approved.map(item => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs text-muted">
         Method
         <select
           className="studio-field"
           value={method}
-          onChange={event => setMethod(event.target.value === 'POST' ? 'POST' : 'GET')}
+          onChange={event => {
+            const value = httpsMethods.find(item => item === event.target.value);
+            if (value) setMethod(value);
+          }}
         >
-          {httpsMethods.map(value => (
-            <option key={value}>{value}</option>
-          ))}
+          {httpsMethods
+            .filter(value => !selected || selected.operations.includes(value))
+            .map(value => (
+              <option key={value}>{value}</option>
+            ))}
         </select>
       </label>
       <label className="grid gap-1 text-xs text-muted">
@@ -114,22 +156,23 @@ function HttpsRequestFields({
           inputMode="url"
           value={url}
           required
+          readOnly={Boolean(selected)}
           maxLength={2048}
           onChange={event => setUrl(event.target.value)}
         />
       </label>
-      {method === 'GET' && !credentialId.trim() && (
-        <p className="text-xs text-muted">
-          Use {'{city}'} in a whole path segment or query value to create a required string input.
-          Connect that port to Tool Input. The exact template must be approved by the operator.
-        </p>
-      )}
+      <p className="text-xs text-muted">
+        Use {'{parameter}'} in a whole path segment or query value, then connect the generated input
+        port. Public reads follow project policy. Other requests require an approved project
+        connection.
+      </p>
       <label className="grid gap-1 text-xs text-muted">
         Project credential ID (optional)
         <input
           className="studio-field font-mono"
           value={credentialId}
           maxLength={36}
+          readOnly={Boolean(selected)}
           onChange={event => setCredentialId(event.target.value)}
         />
       </label>
@@ -138,9 +181,9 @@ function HttpsRequestFields({
           A credentialed request exposes only the response status.
         </p>
       )}
-      {method === 'POST' && (
+      {method !== 'GET' && method !== 'HEAD' && (
         <p className="text-xs text-muted">
-          POST may change external data. Each run requires confirmation.
+          This operation may change external data. Draft tests require owner confirmation.
         </p>
       )}
       {error && (
@@ -411,11 +454,15 @@ export function NodeConfiguration({
   nodeId,
   apply,
   close,
+  connections,
+  pins,
 }: {
   original: GraphDefinition;
   nodeId: string;
   apply: (graph: GraphDefinition) => void;
   close: () => void;
+  connections: readonly ProjectConnection[];
+  pins: readonly ProjectPinMetadata[];
 }) {
   const [graph, setGraph] = useState(original);
   const [pendingFields, setPendingFields] = useState<ReadonlySet<string>>(() => new Set());
@@ -498,6 +545,7 @@ export function NodeConfiguration({
           <HttpsRequestFields
             key={JSON.stringify(node.config)}
             config={node.config}
+            connections={connections}
             pending={reportPending}
             apply={config => update({ ...node, config })}
           />
@@ -506,6 +554,7 @@ export function NodeConfiguration({
           <ToolPinFields
             key={node.config.pinId}
             pinId={node.config.pinId}
+            pins={pins}
             pending={reportPending}
             apply={pinId => update({ ...node, config: { pinId } })}
           />
@@ -652,10 +701,12 @@ function ToolPinFields({
   pinId,
   pending,
   apply,
+  pins,
 }: {
   pinId: string;
   pending: PendingFields;
   apply: (pinId: string) => void;
+  pins: readonly ProjectPinMetadata[];
 }) {
   const [value, setValue] = useState(pinId);
   usePendingFields(pending, 'pin', value !== pinId);
@@ -671,12 +722,20 @@ function ToolPinFields({
         Project tool pin ID
         <input
           className="studio-field font-mono"
+          list="project-tool-pins"
           value={value}
           onChange={event => setValue(event.target.value)}
           pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
           title="Use the UUID returned when the project tool was pinned."
           required
         />
+        <datalist id="project-tool-pins">
+          {pins.map(pin => (
+            <option key={pin.id} value={pin.id}>
+              {pin.snapshot.name}
+            </option>
+          ))}
+        </datalist>
       </label>
       <button className="studio-button justify-self-start" type="submit">
         Stage tool pin

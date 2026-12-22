@@ -5249,3 +5249,65 @@ Push and redeploy the implementation when authorized, then refresh the existing 
 ### Evidence references
 
 [Universal authoring plan](https://chatgpt.com/space/page_714eb045d0988191a67f145d5d23fc7d) · [Master management specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md#33-agentic-management-mcp) · [ADR-018](docs/decisions/ADR-018-project-connections-and-agent-publication.md) · [Render walkthrough](docs/guides/RENDER_FIRST_CALL.md)
+
+## CODEX-0075 — Push runtime connections and guide hosted capability testing
+
+Date: 2026-12-22
+Agent/tool: Codex
+Git branch: main
+Starting commit: 7a6cf71
+Resulting commit: 7a6cf7118321c771647bfe0bb328cba5bf0e171d (pushed).
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+Push the changes to main so Render can redeploy, and tell me exactly what to do in Studio and ChatGPT to test creating and calling a capability without adding any env vars.
+
+### User intent
+
+Deploy the tested runtime project connection and management-authoring implementation, then use the existing hosted project and two MCP connections to demonstrate a dynamically wired public API capability from ChatGPT.
+
+### Initial repository state
+
+Clean main at 7a6cf71, two commits ahead of origin/main at 96197de. Prior unit, PostgreSQL, lint, type check and build results are recorded in CODEX-0074.
+
+### Context consulted
+
+Reviewed repository goals, requirements, stack, architecture, tracker, implementation plan and status, ADR-018, the Render walkthrough, Studio connection and grant controls, and current OpenAI custom plugin refresh instructions.
+
+### Implementation approach
+
+Push the existing tested main branch. Use the current owner project settings, Management MCP catalog and exact graph test/publication flow, then refresh execution MCP metadata and call the new tool. Use a small public read example with two different inputs.
+
+### Decisions
+
+The user explicitly authorized pushing main. Preserve hosted environment and database configuration.
+
+### Changes made
+
+Pushed 1877b2f and 7a6cf71 from main to GitHub origin/main. No hosted environment variables or database settings changed.
+
+### Verification
+
+Verified the starting branch, local commit, remote-tracking state and relevant UI labels. `git push origin main` succeeded, and `git ls-remote origin refs/heads/main` independently confirmed 7a6cf7118321c771647bfe0bb328cba5bf0e171d. GitHub combined status returned no checks. The public self-hosted OAuth preflight passed on retry for the existing Render project, verifying both resource metadata endpoints, unauthenticated HTTP 401 challenges, authorization server discovery with S256, and sign-in page readiness. The exact running Render commit was not independently verified. Verified JSONPlaceholder public post endpoints for IDs 1 and 2 return their corresponding IDs for the proposed test.
+
+### Issues encountered
+
+The first public OAuth preflight and subsequent standalone sign-in GET timed out. The following preflight fully passed, confirming public reachability and authorization discovery recovered. No authenticated hosted capability creation or execution was attempted.
+
+### Corrections and iterations
+
+Use a general public API as the acceptance example under the new runtime project policy.
+
+### Outcome
+
+The tested implementation is on remote main for Render to deploy. The requested walkthrough uses the owner’s existing Studio project, enables public reads and safe management publication, refreshes the two existing MCP connections and creates a dynamic public post capability without changing environment variables.
+
+### Next steps
+
+Check the Render deployment shows the pushed commit live. Follow the Studio and ChatGPT walkthrough and verify two actual executions return the requested post IDs.
+
+### Evidence references
+
+[Project connection policy](docs/decisions/ADR-018-project-connections-and-agent-publication.md) · [Render walkthrough](docs/guides/RENDER_FIRST_CALL.md) · [OpenAI plugin connection instructions](https://developers.openai.com/plugins/deploy/connect-chatgpt)

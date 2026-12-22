@@ -5095,3 +5095,7 @@ Push and redeploy, refresh the management connection, and verify the target proj
 ### Evidence references
 
 [Render first-call guide](docs/guides/RENDER_FIRST_CALL.md)
+
+### Follow-up — Push main and check the supplied execution endpoint
+
+User authorized pushing to main and asked whether add_numbers still returns -32603. Pushed 4517425..0ebcf85 to origin/main. GitHub reported no commit status entries for the revision. Ran the repository public OAuth check against the exact user-supplied Render project: both metadata documents and anonymous HTTP 401 challenges matched, and issuer/S256 discovery passed. No access token or tool result was obtained. The connected execution plugin only exposes staging_add, the directory search found no additional Orchera plugin, and Computer Use was not approved to use Google Chrome. An authenticated project connection is still required. The old staging tool was not called during this check.

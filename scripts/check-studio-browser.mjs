@@ -55,10 +55,13 @@ try {
   const activeVersion = page.getByText('Published version', { exact: true }).locator('..');
   await activeVersion.getByText(/^browser_add · r\d+$/).waitFor();
   await page.getByText(/^Revision \d+ is published\.$/).waitFor();
+  await page.getByRole('link', { name: 'Connect an agent or manage permissions' }).click();
   await page.getByRole('button', { name: 'Copy URL to run tools' }).waitFor();
   await page.getByRole('button', { name: 'Copy URL to create drafts' }).waitFor();
 
-  await page.getByRole('link', { name: 'Manage MCP permissions' }).click();
+  await page.getByRole('button', { name: 'Help: Execution URL', exact: true }).click();
+  await page.getByText(/Paste this URL into ChatGPT as an OAuth connection/).waitFor();
+  await page.keyboard.press('Escape');
   const executionGrant = page.getByRole('checkbox', { name: 'Run Browser addition' });
   await executionGrant.click();
   await page.getByText('Permissions saved.', { exact: true }).waitFor();

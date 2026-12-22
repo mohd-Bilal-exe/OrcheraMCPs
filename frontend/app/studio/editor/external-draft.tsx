@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from '../studio-help';
 import { useState, type FormEvent } from 'react';
 import type { Capability, DeploymentRead } from '../data';
 import { DeploymentPanel } from './deployment-panel';
@@ -69,7 +70,13 @@ export function ExternalDraft({
   return (
     <div className="grid max-w-2xl gap-5">
       <div>
-        <h1 className="break-words text-3xl font-semibold tracking-tight">{capability.title}</h1>
+        <h1 className="break-words text-3xl font-semibold tracking-tight">
+          {capability.title}
+          <StudioHelp topic="External capability">
+            This draft references a pinned external tool. Testing sends the supplied arguments to
+            that tool. Review the result before approving the revision.
+          </StudioHelp>
+        </h1>
         <p className="studio-meta mt-2 text-muted">Direct re-export draft · r{revision}</p>
       </div>
       <form

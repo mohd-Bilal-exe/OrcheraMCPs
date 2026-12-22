@@ -45,3 +45,5 @@ Open **Plugins → + → Add custom MCP server** in a workspace that permits cus
 ## Create a capability from ChatGPT
 
 In the project’s **MCP permissions**, grant your account **Create and edit drafts via MCP**. Select **Copy URL to create drafts** and add it to ChatGPT as a second OAuth with CIMD connection. Ask it to use `create_tool`, save the graph with `save_draft`, validate and test it, then request owner review with `request_approval`. Review the saved revision in Studio, approve it and select **Publish approved revision**. Grant run access to the new tool and refresh your execution connection.
+
+The project has two default connections under **MCP permissions**. Use the execution URL for every published capability your account can run. Use the authoring URL for agent draft work. Optional profile URLs under **Advanced connections** narrow discovery to a chosen subset of those run grants. Management initialization includes graph-authoring instructions; the built-in arithmetic operation currently supports addition.

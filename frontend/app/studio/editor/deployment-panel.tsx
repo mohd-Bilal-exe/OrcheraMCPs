@@ -1,10 +1,10 @@
 'use client';
 
+import { StudioHelp } from '../studio-help';
 import type { DeploymentOverview, ResendEmailConfig } from '@orchera/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import type { DeploymentRead } from '../data';
 import Link from 'next/link';
-import { ProjectMcpLinks } from '../project-mcp-links';
 import { ResendAccess } from './resend-access';
 
 export function DeploymentPanel({
@@ -150,6 +150,10 @@ export function DeploymentPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="deployment-heading" className="text-lg font-semibold tracking-tight">
           Publish capability
+          <StudioHelp topic="Publish a revision">
+            Save and test the graph, approve the saved revision, then publish it. Users with run
+            permission can call the published version.
+          </StudioHelp>
         </h2>
         <button
           className="studio-button"
@@ -285,18 +289,21 @@ export function DeploymentPanel({
           )}
           {projectId && (
             <div>
-              <ProjectMcpLinks projectId={projectId} />
               <Link
                 className="mt-2 inline-block text-sm underline"
                 href={`/studio/projects/${projectId}#mcp-permissions`}
               >
-                Manage MCP permissions
+                Connect an agent or manage permissions
               </Link>
             </div>
           )}
           {state.versions.length > 0 && (
             <details className="border-t border-line pt-3">
               <summary className="cursor-pointer text-sm">Publishing history and rollback</summary>
+              <StudioHelp topic="Restore a published revision">
+                Select a previously published revision and confirm Roll back to make that version
+                active again.
+              </StudioHelp>
               <label className="grid gap-2 text-sm">
                 Previously published version
                 <select

@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from './studio-help';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Capability, CapabilityProfile } from './data';
@@ -17,35 +18,42 @@ export function ProjectProfiles({
 }) {
   return (
     <section className="mt-6 border border-line bg-panel p-5" aria-labelledby="profiles-title">
-      <h2 id="profiles-title" className="text-lg font-semibold tracking-tight">
-        Capability profiles
-      </h2>
-      <p className="mt-2 text-sm text-muted">
-        Choose which published capabilities a profile exposes.
-      </p>
-      {profiles.map(profile => (
-        <details key={profile.id} className="mt-4 border-t border-line pt-4">
-          <summary className="cursor-pointer text-sm font-semibold">
-            {profile.name}{' '}
-            <span className="ml-2 font-normal text-muted">
-              {profile.enabled ? 'Enabled' : 'Disabled'}
-            </span>
-          </summary>
-          <ProfileUrl id={profile.id} />
-          {canManage && (
-            <ProfileForm projectId={projectId} profile={profile} capabilities={capabilities} />
-          )}
-        </details>
-      ))}
-      {canManage && (
-        <details className="mt-4 border-t border-line pt-4">
-          <summary className="cursor-pointer text-sm font-semibold">New profile</summary>
-          <ProfileForm projectId={projectId} capabilities={capabilities} />
-        </details>
-      )}
-      {!canManage && profiles.length === 0 && (
-        <p className="mt-4 text-sm text-muted">No profiles yet.</p>
-      )}
+      <details>
+        <summary className="cursor-pointer">Advanced connections · Capability profiles</summary>
+        <h2 id="profiles-title" className="text-lg font-semibold tracking-tight">
+          Capability profiles
+          <StudioHelp topic="Profile URLs">
+            Use a profile when a client should discover a smaller set of published tools. A profile
+            also requires the caller’s individual run grants.
+          </StudioHelp>
+        </h2>
+        <p className="mt-2 text-sm text-muted">
+          Choose which published capabilities a profile exposes.
+        </p>
+        {profiles.map(profile => (
+          <details key={profile.id} className="mt-4 border-t border-line pt-4">
+            <summary className="cursor-pointer text-sm font-semibold">
+              {profile.name}{' '}
+              <span className="ml-2 font-normal text-muted">
+                {profile.enabled ? 'Enabled' : 'Disabled'}
+              </span>
+            </summary>
+            <ProfileUrl id={profile.id} />
+            {canManage && (
+              <ProfileForm projectId={projectId} profile={profile} capabilities={capabilities} />
+            )}
+          </details>
+        ))}
+        {canManage && (
+          <details className="mt-4 border-t border-line pt-4">
+            <summary className="cursor-pointer text-sm font-semibold">New profile</summary>
+            <ProfileForm projectId={projectId} capabilities={capabilities} />
+          </details>
+        )}
+        {!canManage && profiles.length === 0 && (
+          <p className="mt-4 text-sm text-muted">No profiles yet.</p>
+        )}
+      </details>
     </section>
   );
 }

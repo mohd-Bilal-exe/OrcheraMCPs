@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from './studio-help';
 import { ArrowUpRight, Cube, FolderSimple, MagnifyingGlass } from '@phosphor-icons/react';
 import { motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
@@ -107,6 +108,10 @@ export function Collection(props: CollectionProps) {
         <div className="px-5 py-11 sm:px-8">
           <Icon size={26} className="mb-4 text-accent" aria-hidden="true" />
           <h2 className="text-lg font-semibold tracking-tight">
+            <StudioHelp topic="Browse Studio">
+              Open an item to view its capabilities or edit its draft. Use the list controls to find
+              an existing item.
+            </StudioHelp>
             {query ? 'No matching results' : `No ${kind} yet`}
           </h2>
           <p className="mt-2 max-w-[42ch] text-sm leading-relaxed text-muted">

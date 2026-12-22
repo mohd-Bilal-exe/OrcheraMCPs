@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from './studio-help';
 import { useState, type FormEvent } from 'react';
 import { ProjectMcpLinks } from './project-mcp-links';
 import { useRouter } from 'next/navigation';
@@ -68,28 +69,12 @@ export function ProjectMcpGrants({
     >
       <h2 id="mcp-grants-title" className="text-lg font-semibold tracking-tight">
         MCP permissions
+        <StudioHelp topic="Project connections and permissions">
+          Copy one project URL for each kind of work. Under your account, enable the actions your
+          connected client may perform. Permissions are checked on each request.
+        </StudioHelp>
       </h2>
       <ProjectMcpLinks projectId={projectId} />
-      {canInvite && <EditorInvitation projectId={projectId} />}
-      {canManageEditors && (
-        <form onSubmit={addEditor} className="mt-5 border-t border-line pt-4">
-          <label htmlFor="existing-editor-id" className="block text-sm font-medium">
-            Existing editor’s Orchera user ID
-          </label>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <input
-              id="existing-editor-id"
-              name="userId"
-              required
-              maxLength={36}
-              className="min-w-0 border border-line bg-panel px-3 py-2 text-sm"
-            />
-            <button type="submit" className="studio-button" disabled={editorRequest}>
-              Add editor
-            </button>
-          </div>
-        </form>
-      )}
       {members.map(member => (
         <MemberGrants
           key={member.userId}
@@ -104,6 +89,31 @@ export function ProjectMcpGrants({
           editorRequest={editorRequest}
         />
       ))}
+      {(canInvite || canManageEditors) && (
+        <details className="mt-5 border-t border-line pt-4">
+          <summary className="cursor-pointer font-medium">Invite or add editors</summary>
+          {canInvite && <EditorInvitation projectId={projectId} />}
+          {canManageEditors && (
+            <form onSubmit={addEditor} className="mt-5 border-t border-line pt-4">
+              <label htmlFor="existing-editor-id" className="block text-sm font-medium">
+                Existing editor’s Orchera user ID
+              </label>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <input
+                  id="existing-editor-id"
+                  name="userId"
+                  required
+                  maxLength={36}
+                  className="min-w-0 border border-line bg-panel px-3 py-2 text-sm"
+                />
+                <button type="submit" className="studio-button" disabled={editorRequest}>
+                  Add editor
+                </button>
+              </div>
+            </form>
+          )}
+        </details>
+      )}
       {editorStatus && (
         <p className="mt-3 text-sm text-muted" role="status">
           {editorStatus}

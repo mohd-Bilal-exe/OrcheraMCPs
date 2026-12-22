@@ -1,3 +1,4 @@
+import { builtInNodeSpecs } from '@orchera/contracts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthoringRepository } from '../authoring/index.ts';
@@ -41,6 +42,17 @@ const advertisedObjectSchema = z.looseObject({
   properties: z.record(z.string(), z.json()).optional(),
   required: z.array(z.string()).optional(),
 });
+
+export const managementInstructions = [
+  'Design the requested behavior before calling create_tool. Use the save_draft schema and these built-in nodes:',
+  ...Object.values(builtInNodeSpecs).map(
+    spec =>
+      `${spec.type}/${spec.operation}: inputs [${spec.inputs.map(port => port.id).join(', ')}], outputs [${spec.outputs.map(port => port.id).join(', ')}].`
+  ),
+  'Tool-input exposes fields from its argument schema. Wire the requested operation to the named fields of tool-output.',
+  'If the request cannot be implemented with available nodes and approved integrations, explain the limitation before creating a draft. Never substitute addition for multiplication.',
+  'Save with the expected revision. Validate the saved revision and test deterministic graphs with inputs that distinguish the requested behavior (for example, 3 and 4 give 7 for addition and 12 for multiplication). Compare actual and expected results before requesting owner review.',
+].join('\n');
 
 export const managementTools = (Object.keys(toolInputs) as ToolName[]).map(name => ({
   name,

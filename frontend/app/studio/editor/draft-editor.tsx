@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from '../studio-help';
 import type {
   ExecutionNodeState,
   GraphDefinition,
@@ -312,6 +313,10 @@ export function DraftEditor({
             <FloppyDisk size={16} aria-hidden="true" />{' '}
             {saving ? 'Saving…' : state.kind === 'error' ? 'Retry save' : 'Save draft'}
           </button>
+          <StudioHelp topic="Save draft">
+            Saving creates a revision you can test. Existing published tools keep running their
+            published revision until you approve and publish an update.
+          </StudioHelp>
         </div>
       </header>
       {revision === 0 && (
@@ -428,6 +433,10 @@ export function DraftEditor({
           >
             <h2 id="draft-test-title" className="text-lg font-semibold tracking-tight">
               Draft test
+              <StudioHelp topic="Test a draft">
+                Save your edits first. Enter JSON arguments, run the saved revision and compare its
+                result with the expected output.
+              </StudioHelp>
             </h2>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               <div>
@@ -517,7 +526,13 @@ export function DraftEditor({
           disabled={busy}
           className="min-w-0 self-start border border-line bg-panel p-4 sm:p-5"
         >
-          <legend className="sr-only">Node settings</legend>
+          <legend className="sr-only">
+            Node settings
+            <StudioHelp topic="Node settings">
+              Select a graph node to edit its operation settings and ports. Save the draft after
+              applying changes.
+            </StudioHelp>
+          </legend>
           <h2 className="text-lg font-semibold tracking-tight">Node settings</h2>
           {selected ? (
             <div className="mt-4 grid gap-3">

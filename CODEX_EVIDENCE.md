@@ -5033,3 +5033,65 @@ Deploy the updated Studio and confirm authoring and invocation with the desired 
 ### Follow-up — Check the live MCP internal error first
 
 User reported that AI created a multiplication capability containing addition nodes, deferred authoring guidance, and prioritized the reported -32603. Around 06:02 UTC on December 22, called the connected newOrchera.staging_add tool with left 4 and right 2. The connector returned -32603 and no result. Its name and description match the standalone proof fixture. The connected management tools support drafts; the Studio project execution tool add_numbers is absent from this session. The combined launcher registers project execution routes instead of the standalone fixture. The five local execution MCP tests passed; no live project invocation or underlying cause was established. Requested the configured execution URL and correlated Render logs. No runtime or graph changes.
+
+## CODEX-0072 — Simplify project MCP connections and explain Studio controls
+
+Date: 2026-12-22
+Agent/tool: Codex
+Git branch: main
+Starting commit: 7e0e101
+Resulting commit: This entry accompanies the implementation commit.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+Clarify which URL to copy, simplify setup to management and capability-use connections, preserve profile-specific URLs and permissions, add agent instructions and explanatory popovers throughout Studio.
+
+### User intent
+
+Connect once per project for each role, use optional restricted profiles and understand the actions on Studio screens.
+
+### Initial repository state
+
+Two project resource URLs already existed and were repeated on the project and capability pages. Editor invitation forms occupied the default setup view.
+
+### Context consulted
+
+Reviewed the project and editor components, management MCP initialization, declarative built-in node specs, existing browser checks, local Next.js documentation and Render guide.
+
+### Implementation approach
+
+Centralized connection choices above the capability list. Retained project-scoped OAuth audiences. Added native contextual help, moved profile connections and editor invites into disclosures, and generated management instructions from the installed node catalog.
+
+### Decisions
+
+Use one execution and one authoring connection per project across capabilities. Keep authorization scopes, account grants and optional profile restrictions. Clarify that built-in arithmetic only adds and guide agents to verify operation semantics before requesting review.
+
+### Changes made
+
+Updated project setup, Studio help across authoring and publishing surfaces, management server initialization, browser assertions and the Render walkthrough.
+
+### Verification
+
+Ran production build, unit tests, lint and workspace type checks. Updated the browser walkthrough to follow the centralized setup link and check the execution help popover.
+
+### Issues encountered
+
+The hosted UI and live client were not exercised. The screenshot includes an unconfirmed permissions change; refreshing the page is required to see persisted grants.
+
+### Corrections and iterations
+
+Derived the agent node catalog from shared declarations rather than maintaining a second list.
+
+### Outcome
+
+Prepared the two-connection UI, optional profile controls and management instructions for deployment.
+
+### Next steps
+
+Push and redeploy, refresh the management connection, and verify the target project's execution URL and live grants.
+
+### Evidence references
+
+[Render first-call guide](docs/guides/RENDER_FIRST_CALL.md)

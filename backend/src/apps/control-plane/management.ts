@@ -4,7 +4,11 @@ import { createMcpHandler, Server } from '@modelcontextprotocol/server';
 import type { FastifyInstance } from 'fastify';
 import { createRemoteJWKSet } from 'jose';
 import { z } from 'zod';
-import { managementTools, type ManagementTools } from '../../modules/management/index.ts';
+import {
+  managementInstructions,
+  managementTools,
+  type ManagementTools,
+} from '../../modules/management/index.ts';
 import type { DirectToolDeployments } from '../../modules/deployments/index.ts';
 import {
   createMcpVerifier,
@@ -170,7 +174,10 @@ export function registerManagement(app: FastifyInstance, options: ManagementOpti
           () => {
             const server = new Server(
               { name: 'orchera-management', version: '0.0.0' },
-              { capabilities: { tools: {} } }
+              {
+                capabilities: { tools: {} },
+                instructions: managementInstructions,
+              }
             );
             server.setRequestHandler('tools/list', () => ({ tools: managementTools }));
             server.setRequestHandler('tools/call', async ({ params }, context) => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from '../studio-help';
 import { httpsMethods, isResendMailbox, nodeHandles, parseHttpsTarget } from '@orchera/contracts';
 import type {
   CanvasPort,
@@ -454,6 +455,9 @@ export function NodeConfiguration({
       <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-panel px-5 py-4">
         <h2 id="node-configuration-title" className="text-lg font-semibold">
           Configure {nodeLabels[node.type]}
+          <StudioHelp topic="Configure node">
+            Apply changes to update this node in the editor. Cancel discards the modal edits.
+          </StudioHelp>
         </h2>
         <button
           type="button"

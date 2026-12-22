@@ -74,12 +74,6 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           <p className="mt-3 text-muted">Capabilities and their current draft revisions.</p>
         </div>
         {access.status === 'ready' && <ProjectMcpAccess projectId={project.id} {...access.value} />}
-        <ProjectTools
-          key={project.id}
-          projectId={project.id}
-          capabilities={capabilities.value}
-          upstreamUrls={upstreams.status === 'ready' ? upstreams.value.urls : undefined}
-        />
         {grants?.status === 'ready' && (
           <ProjectMcpGrants
             projectId={project.id}
@@ -89,6 +83,12 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
             canManageEditors={access.status === 'ready' && access.value.canManageEditors === true}
           />
         )}
+        <ProjectTools
+          key={project.id}
+          projectId={project.id}
+          capabilities={capabilities.value}
+          upstreamUrls={upstreams.status === 'ready' ? upstreams.value.urls : undefined}
+        />
         {profiles.status === 'ready' && (
           <ProjectProfiles
             projectId={project.id}

@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from './studio-help';
 import { Plus } from '@phosphor-icons/react';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
@@ -96,6 +97,10 @@ export function CreateItem({
     <aside className="h-fit border border-line bg-panel p-5 sm:p-6" aria-labelledby="create-title">
       <h2 id="create-title" className="text-lg font-semibold tracking-tight">
         New {noun}
+        <StudioHelp topic="Create a project or capability">
+          A project groups tools and permissions. A capability starts as a draft. Its tool name is
+          what agents call after publication.
+        </StudioHelp>
       </h2>
       <form onSubmit={submit} aria-busy={pending} className="mt-5 flex flex-col gap-4">
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">

@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from './studio-help';
 import { useState, type FormEvent } from 'react';
 
 interface DiscoveredTool {
@@ -167,6 +168,9 @@ export function ExternalMcpTools({
       aria-labelledby="external-tools-title"
     >
       <h2 id="external-tools-title" className="text-xl font-semibold tracking-tight">
+        <StudioHelp topic="External tools">
+          Connect an approved upstream MCP server and select a tool to use in this project.
+        </StudioHelp>
         External MCP tools
       </h2>
       {urls.length === 0 ? (

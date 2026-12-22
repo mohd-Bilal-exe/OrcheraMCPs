@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioHelp } from './studio-help';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -55,7 +56,13 @@ export function ProjectMcpAccess({
       className="mt-6 flex flex-wrap items-center justify-between gap-4 border border-line bg-panel p-5"
     >
       <div>
-        <h2 className="text-sm font-semibold">MCP access</h2>
+        <h2 className="text-sm font-semibold">
+          MCP access
+          <StudioHelp topic="Project access">
+            Disabling access pauses MCP requests for this project. Individual account grants still
+            apply when access is enabled.
+          </StudioHelp>
+        </h2>
         <p className="mt-1 text-sm text-muted">
           {desired ? 'Project MCP access is enabled.' : 'Project MCP access is disabled.'}
         </p>

@@ -5029,3 +5029,7 @@ Deploy the updated Studio and confirm authoring and invocation with the desired 
 ### Evidence references
 
 [Render first-call guide](docs/guides/RENDER_FIRST_CALL.md)
+
+### Follow-up — Check the live MCP internal error first
+
+User reported that AI created a multiplication capability containing addition nodes, deferred authoring guidance, and prioritized the reported -32603. Around 06:02 UTC on December 22, called the connected newOrchera.staging_add tool with left 4 and right 2. The connector returned -32603 and no result. Its name and description match the standalone proof fixture. The connected management tools support drafts; the Studio project execution tool add_numbers is absent from this session. The combined launcher registers project execution routes instead of the standalone fixture. The five local execution MCP tests passed; no live project invocation or underlying cause was established. Requested the configured execution URL and correlated Render logs. No runtime or graph changes.

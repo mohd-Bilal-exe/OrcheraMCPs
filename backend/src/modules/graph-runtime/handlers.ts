@@ -78,6 +78,18 @@ export function executeNode(node: NodeInstance, inputs: NodeValues, context: Nod
       return toolInput(node, inputs, context);
     case 'arithmetic':
       return add(node, inputs, context);
+    case 'message': {
+      const message = node.config.text.replaceAll(
+        /\{\{([A-Za-z][A-Za-z0-9_]{0,63})\}\}/g,
+        (_, name: string) => {
+          const value = inputs[`variable:${name}`];
+          if (value === undefined)
+            throw new GraphExecutionError(`Message variable ${name} is missing`);
+          return typeof value === 'string' ? value : JSON.stringify(value);
+        }
+      );
+      return { message };
+    }
     case 'math-expression': {
       try {
         return {

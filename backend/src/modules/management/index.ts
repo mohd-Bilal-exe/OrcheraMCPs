@@ -198,6 +198,7 @@ const additionExample = {
 } satisfies GraphDefinition;
 
 export const managementInstructions = [
+  'Message nodes render configured text and emit message (string). Use {{name}} for typed variable:<name> inputs and variableTypes for overrides. Connect message to the Tool Output; use fixed text when the graph needs a constant message. For HTTPS, a new blank node exposes a provisional value input for wiring; configure a public fixed origin and explicit path/query variables before testing or publishing.',
   'Math expressions use {{name}} numeric input handles variable:<name> and result output. If / Else compares left and right and sends value on exactly one true or false branch. Merge opposite branches using true and false inputs with a common type. Database Query requires list_database_connections: use connectionId, select/insert/update/delete, filters/values with {{name}} inputs and declared parameterTypes, and rows or affected outputs. Send the owner the Studio database setup URL for missing connections; never ask for secrets.',
   'Start with get_node_catalog, get_node_spec, list_connections and list_capabilities. Design with supported operations and configuration; resolve_node_handles gives exact dynamic ports for a node. Use get_draft with the current head revision for edits.',
   ...nodeCatalog.map(

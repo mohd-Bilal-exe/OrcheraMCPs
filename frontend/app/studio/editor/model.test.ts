@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { nodeHandles, urlFields, requestUrl, resolveHttpsRequestUrl } from '@orchera/contracts';
+import {
+  nodeHandles,
+  urlFields,
+  requestUrl,
+  resolveHttpsRequestUrl,
+  createGraphNode,
+} from '@orchera/contracts';
 import type { GraphDefinition } from '@orchera/contracts';
 import {
   canConnect,
@@ -20,6 +26,40 @@ it('starts with only input and output and finds an uncrowded position for the ne
   expect(graph.nodes.map(node => node.type)).toEqual(['tool-input', 'tool-output']);
   expect(nextNodePosition(graph)).toEqual({ x: 245, y: 0 });
   expect(graph.edges).toEqual([]);
+});
+
+it('allows a number to wire into an unfinished HTTPS path parameter and status to the output', () => {
+  const graph = emptyStarterGraph('new');
+  const request = createGraphNode('https-request', 'request');
+  const withRequest = { ...graph, nodes: [...graph.nodes, request] };
+  expect(nodeHandles(request).inputs).toEqual([
+    { id: 'parameter:value', type: 'number', required: true },
+  ]);
+  expect(
+    canConnect(withRequest, {
+      sourceNodeId: 'input',
+      sourceHandleId: 'argument:value',
+      targetNodeId: 'request',
+      targetHandleId: 'parameter:value',
+    })
+  ).toBe(true);
+  expect(
+    canConnect(withRequest, {
+      sourceNodeId: 'request',
+      sourceHandleId: 'status',
+      targetNodeId: 'output',
+      targetHandleId: 'result:result',
+    })
+  ).toBe(true);
+  expect(
+    canConnect(withRequest, {
+      sourceNodeId: 'request',
+      sourceHandleId: 'body',
+      targetNodeId: 'output',
+      targetHandleId: 'result:result',
+    })
+  ).toBe(false);
+  expect(urlFields('').path).toEqual([{ mode: 'input', value: 'value' }]);
 });
 
 it('turns a fixed HTTPS path into a configured typed graph input without changing its destination', () => {

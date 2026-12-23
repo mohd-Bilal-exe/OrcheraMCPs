@@ -4,11 +4,104 @@ import {
   diagnoseGraph,
   evaluateMathExpression,
   parseMathExpression,
+  nodeHandles,
 } from '@orchera/contracts';
 import { expect, it } from 'vitest';
 import { compileGraph } from '../src/modules/graph-compiler/index.ts';
 import { graphSchema } from '../src/modules/graph-compiler/graph.ts';
 import { inspectGraphDraft, runGraphDraft } from '../src/modules/graph-draft/index.ts';
+
+it('renders a fixed message or a typed message template through Tool Output', async () => {
+  const inputSchema = {
+    type: 'object',
+    properties: { name: { type: 'string' }, count: { type: 'integer' } },
+    required: ['name', 'count'],
+    additionalProperties: false,
+  } as const;
+  const outputSchema = {
+    type: 'object',
+    properties: { message: { type: 'string' } },
+    required: ['message'],
+    additionalProperties: false,
+  } as const;
+  const node = {
+    id: 'message',
+    type: 'message',
+    specVersion: 1,
+    operation: 'format',
+    config: {
+      text: 'Hello {{name}}, you have {{count}} messages.',
+      variableTypes: { count: 'integer' },
+    },
+  } as const;
+  const graph: GraphDefinition = {
+    id: 'message-tool',
+    revision: 1,
+    schemaVersion: 1,
+    nodes: [
+      {
+        id: 'input',
+        type: 'tool-input',
+        specVersion: 1,
+        operation: 'arguments',
+        config: { schema: inputSchema },
+      },
+      node,
+      {
+        id: 'output',
+        type: 'tool-output',
+        specVersion: 1,
+        operation: 'result',
+        config: { schema: outputSchema },
+      },
+    ],
+    edges: [
+      {
+        id: 'name',
+        sourceNodeId: 'input',
+        sourceHandleId: 'argument:name',
+        targetNodeId: 'message',
+        targetHandleId: 'variable:name',
+      },
+      {
+        id: 'count',
+        sourceNodeId: 'input',
+        sourceHandleId: 'argument:count',
+        targetNodeId: 'message',
+        targetHandleId: 'variable:count',
+      },
+      {
+        id: 'output',
+        sourceNodeId: 'message',
+        sourceHandleId: 'message',
+        targetNodeId: 'output',
+        targetHandleId: 'result:message',
+      },
+    ],
+  };
+  expect(nodeHandles(node).inputs).toEqual([
+    { id: 'variable:name', type: 'string', required: true },
+    { id: 'variable:count', type: 'integer', required: true },
+  ]);
+  expect(diagnoseGraph(graph)).toEqual([]);
+  await expect(runGraphDraft(graph, { name: 'Ada', count: 3 })).resolves.toEqual({
+    message: 'Hello Ada, you have 3 messages.',
+  });
+  const fixed: GraphDefinition = {
+    ...graph,
+    nodes: [
+      {
+        ...graph.nodes[0]!,
+        config: { schema: { ...inputSchema, properties: {}, required: [] } },
+      } as GraphDefinition['nodes'][number],
+      { ...node, config: { text: 'Hello from Orchera' } },
+      graph.nodes[2]!,
+    ],
+    edges: [graph.edges[2]!],
+  };
+  expect(diagnoseGraph(fixed)).toEqual([]);
+  await expect(runGraphDraft(fixed, {})).resolves.toEqual({ message: 'Hello from Orchera' });
+});
 
 it('evaluates mathematical expressions with bounded BODMAS, powers and functions', () => {
   const calculate = (expression: string) =>

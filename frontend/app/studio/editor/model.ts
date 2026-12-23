@@ -49,6 +49,7 @@ export function isPrimaryPort(node: NodeInstance, direction: keyof NodeCanvasPor
     (node.type === 'tool-input' && id !== 'arguments') ||
     node.type === 'arithmetic' ||
     node.type === 'math-expression' ||
+    node.type === 'message' ||
     node.type === 'if-else' ||
     node.type === 'merge' ||
     node.type === 'db-query' ||
@@ -110,6 +111,7 @@ export function canAddNode(graph: GraphDefinition, type: NodeInstance['type']) {
     graph.nodes.length < 256 &&
     (type === 'arithmetic' ||
       type === 'math-expression' ||
+      type === 'message' ||
       type === 'if-else' ||
       type === 'merge' ||
       type === 'db-query' ||

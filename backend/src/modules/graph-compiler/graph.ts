@@ -134,6 +134,17 @@ export const graphSchema = z.strictObject({
       z.strictObject(nodeSchema(builtInNodeSpecs.arithmetic, z.strictObject({}))),
       z.strictObject(
         nodeSchema(
+          builtInNodeSpecs.message,
+          z.strictObject({
+            text: z.string().max(4096),
+            variableTypes: z
+              .record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), z.enum(handleTypes))
+              .optional(),
+          })
+        )
+      ),
+      z.strictObject(
+        nodeSchema(
           builtInNodeSpecs['math-expression'],
           z.strictObject({
             expression: z.string().max(2048),
@@ -406,7 +417,11 @@ export function compileGraph(value: unknown): GraphArtifact {
     }
     // Literal-only and unbound HTTPS nodes start after the invocation's entry node.
     if (
-      (incoming?.size || isHttps || node.type === 'db-query' || node.type === 'math-expression') &&
+      (incoming?.size ||
+        isHttps ||
+        node.type === 'db-query' ||
+        node.type === 'math-expression' ||
+        node.type === 'message') &&
       !dependentNodes.has(nodeId)
     ) {
       dependencies.push({ sourceNodeId: entryNodeId, targetNodeId: nodeId });

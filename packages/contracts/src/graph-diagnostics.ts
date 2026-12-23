@@ -214,6 +214,7 @@ export function diagnoseGraph(graph: GraphDefinition): GraphIssue[] {
       (node.type === 'https-request' ||
         node.type === 'db-query' ||
         node.type === 'math-expression' ||
+        node.type === 'message' ||
         connected.get(node.id)?.size)
     )
       dependency(entry.id, node.id);

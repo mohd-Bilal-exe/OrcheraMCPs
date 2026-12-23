@@ -18,6 +18,7 @@ function decodeRequestValue(value: string): RequestValue {
     : { mode: 'fixed', value: decodePart(value) };
 }
 export function urlFields(value: string): RequestFields {
+  if (!value) return { origin: '', path: [{ mode: 'input', value: 'value' }], query: [] };
   const parts = /^(https:\/\/[^/?#]+)(\/[^?#]*)(?:\?([^#]*))?$/.exec(value);
   if (!parts) return { origin: '', path: [], query: [] };
   return {

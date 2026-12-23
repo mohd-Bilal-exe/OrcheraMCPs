@@ -20,6 +20,8 @@ DB Query nodes reference owner-approved project connections for managed tables, 
 
 Local PostgreSQL and Redis integration checks include project isolation, approved operations, managed row persistence, published database calls through execution MCP, archive and restore, and live connection revocation. SQLite file persistence and bounded SQL parameter binding passed local tests. Live external database server connections and the new hosted ChatGPT flow remain to be verified.
 
+A subsequent editor fix gives incomplete HTTPS requests an initial wireable path input while preserving the configured destination policy. The Message node supports fixed and dynamic text with a string output. The canvas provides larger handle targets, click-to-connect and connection rejection feedback. Local browser testing verified both wiring gestures, rejection of an incompatible string-to-number edge, preservation of the HTTP wires after destination configuration, and saved Message graph wiring.
+
 ## Verified Docker self-hosting
 
 The isolated Render startup supports explicit administrator credential recovery using the existing account and database. A disposable PostgreSQL check verified the new Better Auth login, invalidated old sessions and OAuth tokens, retained the original Orchera UUID, project, saved graph, grant and encrypted credential, and confirmed that repeating the same recovery is idempotent. Hosted recovery awaits the operator's flag and successful sign-in. [Recovery walkthrough](guides/RENDER_FIRST_CALL.md#change-or-recover-an-existing-administrator-login)

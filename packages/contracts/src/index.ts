@@ -38,6 +38,8 @@ export {
   httpsBodyMethods,
   isPublicHttpsRead,
   httpsRequestParameters,
+  httpsInputParameters,
+  httpsParameterType,
   isResendMailbox,
   resendApiOrigin,
   nodeHandles,

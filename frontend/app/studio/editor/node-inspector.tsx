@@ -7,6 +7,8 @@ import {
   httpsBodyMethods,
   httpsMethods,
   httpsRequestParameters,
+  httpsInputParameters,
+  httpsParameterType,
   nodeHandles,
   isResendMailbox,
   resendApiOrigin,
@@ -219,6 +221,20 @@ function HttpsRequestFields({
   const [error, setError] = useState('');
   const approved = connections.filter(item => item.kind === 'https' && item.status === 'approved');
   const selected = approved.find(item => item.id === config.connectionId);
+  function applyUrl(url: string) {
+    apply({
+      ...config,
+      url,
+      ...(!config.url
+        ? {
+            parameterTypes: {
+              value: httpsParameterType(config, 'value'),
+              ...config.parameterTypes,
+            },
+          }
+        : {}),
+    });
+  }
   function updateFields(next: RequestFields) {
     setFields(next);
     const url = requestUrl(next);
@@ -228,7 +244,7 @@ function HttpsRequestFields({
         ? 'Enter a valid fixed HTTPS origin, path and query values. Graph input names must begin with a letter.'
         : ''
     );
-    if (url !== undefined) apply({ ...config, url });
+    if (url !== undefined) applyUrl(url);
   }
   return (
     <div className="grid gap-3">
@@ -316,7 +332,7 @@ function HttpsRequestFields({
               setFields(imported);
               setError('');
               pending('request', false);
-              apply({ ...config, url: value });
+              applyUrl(value);
             } else updateFields({ ...fields, origin: value });
           }}
         />
@@ -428,12 +444,12 @@ function HttpsRequestFields({
           {selected ? config.url : (requestUrl(fields) ?? 'Invalid destination')}
         </code>
       </div>
-      {(httpsRequestParameters(config) ?? []).map(({ name }) => (
+      {httpsInputParameters(config).map(({ name }) => (
         <label className="grid gap-1 text-xs text-muted" key={name}>
           Input type for {name}
           <TypeSelect
             types={['string', 'number', 'integer', 'boolean']}
-            value={config.parameterTypes?.[name] ?? 'string'}
+            value={httpsParameterType(config, name)}
             change={type =>
               apply({
                 ...config,
@@ -943,6 +959,46 @@ export function NodeConfiguration({
                           ...node.config.variableTypes,
                           [name]: type as 'number' | 'integer',
                         },
+                      },
+                    })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        )}
+        {node.type === 'message' && (
+          <div className="grid gap-3">
+            <label className="grid gap-1 text-xs text-muted">
+              Message text
+              <textarea
+                className="studio-field min-h-24"
+                maxLength={4096}
+                value={node.config.text}
+                onChange={event =>
+                  setNode({ ...node, config: { ...node.config, text: event.target.value } })
+                }
+              />
+            </label>
+            <p className="text-xs text-muted">
+              Enter a fixed message or use {'{{name}}'} to expose a typed input. The message output
+              is text.
+            </p>
+            {variableNames(node.config.text).map(name => (
+              <label key={name} className="grid gap-1 text-xs text-muted">
+                {name} type
+                <TypeSelect
+                  value={
+                    (node.config.variableTypes && Object.hasOwn(node.config.variableTypes, name)
+                      ? node.config.variableTypes[name]
+                      : undefined) ?? 'string'
+                  }
+                  change={type =>
+                    setNode({
+                      ...node,
+                      config: {
+                        ...node.config,
+                        variableTypes: { ...node.config.variableTypes, [name]: type },
                       },
                     })
                   }

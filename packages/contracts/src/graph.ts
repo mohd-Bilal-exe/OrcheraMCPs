@@ -141,6 +141,19 @@ export function httpsRequestParameters(config: HttpsRequestConfig) {
   return parseHttpsTemplate(config.url)?.parameters;
 }
 
+/** An unfinished request has a wireable path parameter before its origin is entered. */
+export function httpsInputParameters(config: HttpsRequestConfig) {
+  return httpsRequestParameters(config) ?? (!config.url ? [{ name: 'value', path: true }] : []);
+}
+
+export function httpsParameterType(config: HttpsRequestConfig, name: string) {
+  return (
+    (config.parameterTypes && Object.hasOwn(config.parameterTypes, name)
+      ? config.parameterTypes[name]
+      : undefined) ?? (config.url ? 'string' : 'number')
+  );
+}
+
 export function isPublicHttpsRead(config: HttpsRequestConfig) {
   return (
     (config.method === 'GET' || config.method === 'HEAD') &&
@@ -161,7 +174,7 @@ export function resolveHttpsRequestUrl(
   const encoded = new Map<string, string>();
   for (const { name, path } of template.parameters) {
     const raw = inputs[`parameter:${name}`];
-    const type = config.parameterTypes?.[name] ?? 'string';
+    const type = httpsParameterType(config, name);
     if (
       type === 'string'
         ? typeof raw !== 'string'
@@ -278,6 +291,19 @@ export const builtInNodeSpecs = {
     configuration:
       'Configure a BODMAS expression with {{variable}} inputs. Supports arithmetic, powers (^), modulo, sqrt, round, abs, min and max. Bind variable:<name> numeric inputs and connect result.',
   },
+  message: {
+    version: 1,
+    type: 'message',
+    operation: 'format',
+    name: 'Message',
+    category: 'Data',
+    effect: 'deterministic',
+    defaultConfig: { text: '{{message}}' },
+    configuration:
+      'Return configured text through the message output. Use {{name}} placeholders for dynamic variable:<name> inputs, with optional variableTypes overrides. Use plain text for a fixed message. Connect message to the Tool Output string field.',
+    inputs: [],
+    outputs: [{ id: 'message', type: 'string', required: true }],
+  },
   'if-else': {
     version: 1,
     type: 'if-else',
@@ -326,9 +352,9 @@ export const builtInNodeSpecs = {
     operation: 'request',
     name: 'HTTPS Request',
     category: 'Connectivity',
-    defaultConfig: { method: 'GET', url: '', retry: 'never' },
+    defaultConfig: { method: 'GET', url: '', retry: 'never', parameterTypes: { value: 'number' } },
     configuration:
-      'Set method, canonical URL or template, and retry: never. Path and query {{name}} placeholders create parameter:<name> inputs (string by default, configurable via parameterTypes). Existing {name} templates remain valid. POST/PUT/PATCH accept a text body, or a typed JSON body with bodyType: object or array. For an unauthenticated response, responseType: object or array exposes a typed json output alongside body and status. HEAD and credentialed requests expose status only. Use connectionId and the approved credentialId for privileged requests.',
+      'Set method, canonical URL or template, and retry: never. An unfinished URL exposes a numeric parameter:value draft handle. Configure a fixed HTTPS origin and a path or query {{name}} placeholder before testing. Named placeholders create parameter:<name> inputs (string by default, configurable via parameterTypes). Existing {name} templates remain valid. POST/PUT/PATCH accept a text body, or a typed JSON body with bodyType: object or array. For an unauthenticated response, responseType: object or array exposes a typed json output alongside body and status. HEAD and credentialed requests expose status only. Use connectionId and the approved credentialId for privileged requests.',
     effect: 'https',
     inputs: [{ id: 'body', type: 'string', required: true }],
     outputs: [
@@ -437,6 +463,14 @@ export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
       };
     }
   | {
+      readonly type: 'message';
+      readonly operation: 'format';
+      readonly config: {
+        readonly text: string;
+        readonly variableTypes?: Readonly<Record<string, HandleType>> | undefined;
+      };
+    }
+  | {
       readonly type: 'if-else';
       readonly operation: 'branch';
       readonly config: {
@@ -514,6 +548,18 @@ export function nodeHandles(node: NodeInstance): {
   const spec = builtInNodeSpecs[node.type];
   if (node.type === 'arithmetic' || node.type === 'external-mcp' || node.type === 'resend-email')
     return spec;
+  if (node.type === 'message')
+    return {
+      inputs: variableNames(node.config.text).map(name => ({
+        id: `variable:${name}`,
+        type:
+          (node.config.variableTypes && Object.hasOwn(node.config.variableTypes, name)
+            ? node.config.variableTypes[name]
+            : undefined) ?? 'string',
+        required: true,
+      })),
+      outputs: spec.outputs,
+    };
   if (node.type === 'math-expression')
     return {
       inputs: variableNames(node.config.expression).map(name => ({
@@ -546,9 +592,9 @@ export function nodeHandles(node: NodeInstance): {
         ...(httpsBodyMethods.includes(node.config.method)
           ? request.inputs.map(handle => ({ ...handle, type: node.config.bodyType ?? handle.type }))
           : []),
-        ...(httpsRequestParameters(node.config) ?? []).map(({ name }) => ({
+        ...httpsInputParameters(node.config).map(({ name }) => ({
           id: `parameter:${name}`,
-          type: node.config.parameterTypes?.[name] ?? 'string',
+          type: httpsParameterType(node.config, name),
           required: true,
         })),
       ],

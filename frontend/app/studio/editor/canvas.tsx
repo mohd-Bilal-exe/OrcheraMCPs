@@ -1,6 +1,6 @@
 'use client';
 
-import { nodeHandles } from '@orchera/contracts';
+import { handleConnectionIssue, nodeHandles } from '@orchera/contracts';
 import { GearSix, Trash } from '@phosphor-icons/react';
 import type {
   ExecutionNodeState,
@@ -70,7 +70,13 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
             <div className="font-mono text-[10px] text-muted">
               {instance.config.method}
               {!instance.config.url && ' · Configure destination'}
+              {instance.config.url && !inputs.length && ' · Fixed URL, configure inputs'}
             </div>
+          )}
+          {instance.type === 'message' && (
+            <p className="max-w-24 truncate text-xs text-muted" title={instance.config.text}>
+              {instance.config.text || 'Empty message'}
+            </p>
           )}
         </div>
         {status && (
@@ -117,6 +123,8 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
               type="target"
               id={handle.id}
               position={Position.Left}
+              isConnectable={!data.busy}
+              title={`Connect to ${handle.label} (${handle.type})`}
               aria-label={`Input ${handle.label} (${handle.type})`}
               className={handle.issue ? 'port-invalid' : ''}
             />
@@ -139,6 +147,8 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
               type="source"
               id={handle.id}
               position={Position.Right}
+              isConnectable={!data.busy}
+              title={`Connect from ${handle.label} (${handle.type})`}
               aria-label={`Output ${handle.label} (${handle.type})`}
               className={handle.issue ? 'port-invalid' : ''}
             />
@@ -213,6 +223,7 @@ export function DraftCanvas({
   removeNode: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [connectionNotice, setConnectionNotice] = useState('');
   const nodePorts = useMemo(() => {
     const connected = connectedPorts(graph);
     return new Map(
@@ -310,6 +321,8 @@ export function DraftCanvas({
         maxZoom={2}
         nodesDraggable={!busy}
         nodesConnectable={!busy}
+        connectOnClick
+        connectionRadius={24}
         edgesFocusable={false}
         deleteKeyCode={null}
         multiSelectionKeyCode={null}
@@ -326,12 +339,66 @@ export function DraftCanvas({
         }}
         onConnect={connection => {
           const edge = connectionEdge(connection);
-          if (edge) connect(edge);
+          if (edge) {
+            setConnectionNotice('');
+            connect(edge);
+          }
         }}
+        onConnectStart={() => setConnectionNotice('')}
+        onClickConnectStart={() => setConnectionNotice('Select a compatible input handle.')}
         onEdgeDoubleClick={(_, edge) => {
           if (!busy) removeConnection(edge.id);
         }}
         onConnectEnd={(event, state) => {
+          if (
+            !busy &&
+            !state.isValid &&
+            state.fromHandle &&
+            state.toHandle &&
+            state.fromNode &&
+            state.toNode
+          ) {
+            const from = graph.nodes.find(node => node.id === state.fromNode?.id);
+            const to = graph.nodes.find(node => node.id === state.toNode?.id);
+            if (from && to) {
+              const source = state.fromHandle.type === 'source' ? from : to;
+              const target = state.fromHandle.type === 'source' ? to : from;
+              const output = nodeHandles(source).outputs.find(
+                handle =>
+                  handle.id ===
+                  (state.fromHandle?.type === 'source' ? state.fromHandle.id : state.toHandle?.id)
+              );
+              const input = nodeHandles(target).inputs.find(
+                handle =>
+                  handle.id ===
+                  (state.fromHandle?.type === 'source' ? state.toHandle?.id : state.fromHandle?.id)
+              );
+              if (output && input) {
+                const issue = handleConnectionIssue(output, input);
+                setConnectionNotice(
+                  issue === 'incompatible-type'
+                    ? `Cannot connect ${output.type} to ${input.type}. Configure compatible handle types.`
+                    : issue === 'optional-output'
+                      ? 'A required input needs a required output.'
+                      : 'This connection would create an invalid dependency.'
+                );
+              } else setConnectionNotice('Connect an output handle to an input handle.');
+            }
+            return;
+          }
+          if (
+            !busy &&
+            !state.isValid &&
+            state.fromHandle &&
+            state.fromHandle.type === 'source' &&
+            (state.toNode ||
+              (event.target instanceof Element && event.target.closest('.react-flow__node')))
+          ) {
+            setConnectionNotice(
+              'Drop onto an input handle. Open the target node settings to configure its inputs.'
+            );
+            return;
+          }
           if (
             busy ||
             state.isValid ||
@@ -349,6 +416,14 @@ export function DraftCanvas({
       >
         <Background gap={18} size={1} color="#454545" />
         <Controls showInteractive={false} fitViewOptions={fitOptions} />
+        {connectionNotice && (
+          <div
+            role="status"
+            className="pointer-events-none absolute bottom-8 left-12 right-4 z-10 border border-line bg-panel p-2 text-xs text-foreground"
+          >
+            {connectionNotice}
+          </div>
+        )}
       </ReactFlow>
     </div>
   );

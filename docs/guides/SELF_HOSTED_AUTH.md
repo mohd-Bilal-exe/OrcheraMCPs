@@ -41,6 +41,8 @@ The image is tagged `orchera-auth-proof:local`. Docker Compose still obtains the
 
 After cloning the repository and running `pnpm install --frozen-lockfile`, run `pnpm auth:proof start --studio`. The command initializes `.env.auth-proof`, preserves existing secrets, generates the isolated Prisma client, starts the proof PostgreSQL Compose service, applies migrations, and prompts for the first administrator’s email and hidden password. Public signup is disabled.
 
+For the isolated Render installation, follow the [administrator recovery steps](RENDER_FIRST_CALL.md#change-or-recover-an-existing-administrator-login) to change an existing administrator's login while retaining project data.
+
 The combined launcher creates one application database and applies Studio migrations to `public` and Better Auth migrations to `orchera_auth`, then builds and starts Studio. The initial administrator uses the same Orchera UUID for sign-in and Studio. The launcher prints the Studio URL. You can split preparation and launch with `pnpm auth:proof setup --studio` followed by `pnpm auth:proof serve`. The local default is `http://127.0.0.1:3010`.
 
 Run `pnpm auth:proof start` in a standalone proof environment for the isolated arithmetic fixture. It prints a sign-in page and a fixed MCP project URL. For a standalone proof using an existing disposable loopback PostgreSQL server, set `AUTH_PROOF_DATABASE_URL` to a database named `orchera_auth_proof`.

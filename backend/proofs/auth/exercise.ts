@@ -22,7 +22,13 @@ import {
 import { codexClientId, invokeWithCodex } from './codex-client.ts';
 import { clientIpHeader, introspectionClient, openProof, readConfig } from './config.ts';
 import { sharedAuthSchema } from './database.ts';
-import { bootstrap, managementResourceUrl, resourceUrl, setResource } from './domain.ts';
+import {
+  bootstrap,
+  managementResourceUrl,
+  recoverAdministrator,
+  resourceUrl,
+  setResource,
+} from './domain.ts';
 import { inspectToken, verifyToken } from './introspection.ts';
 import { issueLinkInvite } from './link-invite.ts';
 import { withLoopbackHttps } from './loopback-https.ts';
@@ -2220,6 +2226,61 @@ try {
   assert.ok(replayToken);
   assert.equal((await tokenRequest('token', replayGrant)).statusCode, 400);
   assert.equal((await mcp(resource, replayToken)).statusCode, 401);
+  const recoveryGrant = await authorize(resource);
+  const beforeRecoveryTokens = (await tokenRequest('token', recoveryGrant)).json();
+  assert.ok(beforeRecoveryTokens.access_token && beforeRecoveryTokens.refresh_token);
+  const adminBefore = await db.identity.findFirstOrThrow({
+    where: { issuer: config.issuer, user: { admin: true } },
+  });
+  const permissionsBefore = await db.permission.findMany({
+    where: { userId: adminBefore.userId },
+    orderBy: { resourceId: 'asc' },
+  });
+  const membershipsBefore = config.includeManagement
+    ? await db.$queryRaw`SELECT * FROM public."ProjectMembership" WHERE "userId" = ${adminBefore.userId}::uuid ORDER BY "projectId"`
+    : undefined;
+  const recoveryEmail = 'recovered@orchera.invalid';
+  const recoveryPassword = randomUUID() + randomUUID();
+  assert.equal(await recoverAdministrator(db, auth, config, recoveryEmail, recoveryPassword), true);
+  assert.deepEqual(
+    await db.identity.findFirstOrThrow({ where: { issuer: config.issuer, user: { admin: true } } }),
+    adminBefore
+  );
+  assert.deepEqual(
+    await db.permission.findMany({
+      where: { userId: adminBefore.userId },
+      orderBy: { resourceId: 'asc' },
+    }),
+    permissionsBefore
+  );
+  if (config.includeManagement)
+    assert.deepEqual(
+      await db.$queryRaw`SELECT * FROM public."ProjectMembership" WHERE "userId" = ${adminBefore.userId}::uuid ORDER BY "projectId"`,
+      membershipsBefore
+    );
+  assert.equal((await mcp(resource, beforeRecoveryTokens.access_token)).statusCode, 401);
+  assert.equal(
+    (await tokenRequest('token', { ...refresh, refresh_token: beforeRecoveryTokens.refresh_token }))
+      .statusCode,
+    400
+  );
+  assert.ok(
+    (await request(`${config.issuer}/sign-in/email`, 'POST', { email, password }, headers))
+      .statusCode >= 400
+  );
+  const recovered = await request(
+    `${config.issuer}/sign-in/email`,
+    'POST',
+    { email: recoveryEmail, password: recoveryPassword },
+    headers
+  );
+  assert.equal(recovered.statusCode, 200);
+  const sessionCount = await db.session.count({ where: { userId: adminBefore.subject } });
+  assert.equal(
+    await recoverAdministrator(db, auth, config, recoveryEmail, recoveryPassword),
+    false
+  );
+  assert.equal(await db.session.count({ where: { userId: adminBefore.subject } }), sessionCount);
   console.log(
     `Proof assertions passed. CIMD documents fetched ${metadataFetches} time(s) during this run.`
   );

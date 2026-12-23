@@ -5513,3 +5513,65 @@ The new follow-up can be deployed with the existing Render configuration. A live
 ### Evidence references
 
 [Shared graph authoring](docs/decisions/ADR-019-shared-graph-authoring-and-json.md) · [Resend capability decision](docs/decisions/ADR-015-published-resend-capability.md) · [Credential storage and setup](docs/guides/LOCAL_DEVELOPMENT.md#project-credential-vault) · [Resend test workflow](docs/guides/LOCAL_DEVELOPMENT.md#test-and-publish-a-resend-capability)
+
+## CODEX-0079 — Recover the existing Render administrator credentials
+
+Date: 2026-12-23
+Agent/tool: Codex
+Git branch: main
+Starting commit: 48d349f
+Resulting commit: Implementation commit containing this entry.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+The user updated the email and password in Render environment variables, could no longer sign in, and asked whether they needed to erase the database. When asked which recovery path they wanted, the user selected using the new email and password while preserving their projects.
+
+### User intent
+
+Change the already initialized Better Auth administrator's credentials while retaining the original user identity, saved and deployed capabilities, memberships, grants, and encrypted project credentials.
+
+### Initial repository state
+
+Clean main at 48d349f, synchronized with origin/main. The user reported the Render environment change and sign-in failure; hosted secrets, data and logs were not accessed.
+
+### Context consulted
+
+Read repository goals, requirements, stack, architecture, implementation plan/status, tracker, security policy, the Better Auth Render walkthrough, self-hosted auth guide and ADR-016. Traced `backend/proofs/auth/run.ts`, `domain.ts`, `config.ts`, the pinned Better Auth password API, the proof Prisma schema and Studio identity linking.
+
+### Implementation approach
+
+The walkthrough and code establish that bootstrap variables are used only before the bootstrap marker exists. Add an explicit Render operator-controlled recovery path that updates the existing administrator account in place. Preserve subject and domain user UUID, validate original configuration, and serialize recovery with bootstrap. Use Better Auth's password hashing and verification, prevent an email collision, revoke that administrator's previous sessions and OAuth tokens when credentials change, and make a repeat with identical credentials idempotent. Continue using the existing isolated database and secrets.
+
+### Decisions
+
+Reuse `AUTH_BOOTSTRAP_EMAIL` and `AUTH_BOOTSTRAP_PASSWORD` with temporary `AUTH_RECOVER_ADMIN=true` on Render startup. Do not turn routine restarts into implicit password changes. Remove the flag and bootstrap values after successful sign-in. The user authorized the login change and preservation of their projects; no destructive database operation is necessary.
+
+### Changes made
+
+Added the scoped recovery function and gated Render startup branch. Updated the Render guide, self-hosted auth guide, ADR-016 and the existing opaque OAuth proof exercise with identity and project-membership preservation, old-token rejection, new login and repeat checks.
+
+### Verification
+
+Verified the recovery against disposable PostgreSQL 17.9 after applying both existing migration sets. The actual Better Auth login succeeded with the original credentials, then with new credentials after recovery; the old login failed. Original subject and Orchera UUID, project ownership, saved capability revision, execution grant and encrypted Resend credential remained usable. Prior sessions and OAuth tokens were invalidated. Uninitialized recovery and an existing email collision were rejected; an identical recovery retry did not revoke the new session. `pnpm test --maxWorkers=2` passed all 81 unit tests in 15 files. Type checks, code syntax checks, lint, build, diff check and evidence validation were run. The full existing proof exercise has been extended for CI verification; live Render credential recovery remains unverified until the owner sets the flag.
+
+### Issues encountered
+
+The initial disposable PostgreSQL launcher lacked `createdb.exe`; retried successfully with the disposable instance's default local database. An initial full unit test run while the local test setup and type checks competed for CPU hit four five-second test timeouts; the two-worker rerun passed all 81 tests. No production database was accessed.
+
+### Corrections and iterations
+
+Preserved existing user and credential records; invalidate only authentication sessions and tokens. Keep recovery explicit and safe to retry with the same values.
+
+### Outcome
+
+Recovery implementation verified against disposable data. The existing projects are safe to retain. The user can deploy the recovery code and apply the temporary operator flag to the existing Render installation without resetting the database or changing the installation secrets. Existing OAuth clients must reauthenticate after the administrator's credentials change.
+
+### Next steps
+
+Deploy the recovery commit and follow the Render guide's recovery section. Remove the temporary flag and bootstrap values after successful sign-in. Verify the recovered identity sees the original projects and reconnect affected MCP clients.
+
+### Evidence references
+
+[Render administrator recovery](docs/guides/RENDER_FIRST_CALL.md#change-or-recover-an-existing-administrator-login) · [Isolated authentication ADR](docs/decisions/ADR-016-self-hosted-authentication.md)

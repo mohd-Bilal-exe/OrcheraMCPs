@@ -28,6 +28,10 @@ The external DB URL is for clients outside Render. This setup only uses the inte
 
 Deploy the service. On startup it applies the Studio and Better Auth migrations and creates the first administrator in PostgreSQL. Later starts reuse that account. When the logs show the Studio URL, visit its `/studio` path and sign in. After confirming sign-in, remove the two `AUTH_BOOTSTRAP_*` values and redeploy. Your login continues to use the password you chose.
 
+### Change or recover an existing administrator login
+
+Keep the existing `DATABASE_URL`, `AUTH_PROOF_SECRET`, `AUTH_PROOF_INTROSPECTION_SECRET` and Render origin. In the web service's environment, set `AUTH_BOOTSTRAP_EMAIL` and `AUTH_BOOTSTRAP_PASSWORD` to the desired credentials and add `AUTH_RECOVER_ADMIN=true`. Save and deploy the service. When the logs show `Administrator credentials recovered` (or that the credentials already match), sign in with the desired credentials. Remove `AUTH_RECOVER_ADMIN` and the two bootstrap values after verifying sign-in, then redeploy. The recovery updates the existing administrator account's email/password, preserving the user ID, project ownership, capabilities, deployments and grants. Existing sessions and OAuth tokens are invalidated when the credentials change, so reconnect affected MCP clients with the new login. Recovery is safe to retry with the same credentials and refuses to replace another account's email. No database reset is required.
+
 ## 3. Publish and grant the tool
 
 Create a project, then a capability named **Add numbers** with tool name `add_numbers`. Save the starter addition graph. Run the saved draft with `{"left":4,"right":2}` and check for `{"sum":6}`. Approve the revision and select **Publish approved revision**. In the project's **MCP permissions**, grant your account **Run Add numbers**. Select **Copy URL to run tools**.

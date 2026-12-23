@@ -7,7 +7,13 @@ import { z } from 'zod';
 import { readClientActivity, revokeClientAccess } from './activity.ts';
 import { buildProofApp } from './app.ts';
 import { introspectionClient, openProof, readConfig } from './config.ts';
-import { bootstrap, initialProject, resourceUrl, setResource } from './domain.ts';
+import {
+  bootstrap,
+  initialProject,
+  recoverAdministrator,
+  resourceUrl,
+  setResource,
+} from './domain.ts';
 import { sharedAuthSchema } from './database.ts';
 import {
   buildStudioFrontend,
@@ -85,7 +91,9 @@ async function promptForAdmin() {
 }
 
 async function setup() {
+  const recover = renderStart && process.env.AUTH_RECOVER_ADMIN === 'true';
   if (!(await db.bootstrap.findUnique({ where: { id: 1 } }))) {
+    if (recover) throw new Error('Administrator recovery requires an initialized database');
     if (renderStart) {
       const email = process.env.AUTH_BOOTSTRAP_EMAIL?.trim().toLowerCase();
       const password = process.env.AUTH_BOOTSTRAP_PASSWORD;
@@ -97,6 +105,20 @@ async function setup() {
     } else await promptForAdmin();
   }
   await verifySetup();
+  if (recover) {
+    const email = process.env.AUTH_BOOTSTRAP_EMAIL?.trim().toLowerCase();
+    const password = process.env.AUTH_BOOTSTRAP_PASSWORD;
+    if (!email || !z.email().safeParse(email).success || !password)
+      throw new Error(
+        'Set AUTH_BOOTSTRAP_EMAIL and AUTH_BOOTSTRAP_PASSWORD for administrator recovery'
+      );
+    const changed = await recoverAdministrator(db, auth, config, email, password);
+    console.log(
+      changed
+        ? 'Administrator credentials recovered. Remove AUTH_RECOVER_ADMIN after successful sign-in.'
+        : 'Administrator credentials already match. Remove AUTH_RECOVER_ADMIN after successful sign-in.'
+    );
+  }
   if (!studioOrigin && !(await db.resource.findUnique({ where: { id: initialProject } }))) {
     await setResource(db, config, 'projects', initialProject, initialProject, true);
   }

@@ -14,6 +14,8 @@ The subsequent node audit verifies the shared configured handles for every insta
 
 ## Verified Docker self-hosting
 
+The isolated Render startup supports explicit administrator credential recovery using the existing account and database. A disposable PostgreSQL check verified the new Better Auth login, invalidated old sessions and OAuth tokens, retained the original Orchera UUID, project, saved graph, grant and encrypted credential, and confirmed that repeating the same recovery is idempotent. Hosted recovery awaits the operator's flag and successful sign-in. [Recovery walkthrough](guides/RENDER_FIRST_CALL.md#change-or-recover-an-existing-administrator-login)
+
 The [free Render walkthrough](guides/RENDER_FIRST_CALL.md) uses the separate Render image to migrate a dedicated database and bootstrap Better Auth without an interactive shell. Its live Render and ChatGPT checks are pending.
 
 On 2026-12-13, all three CI jobs passed at `c7207f0` on `codex/self-hosted-auth-proof`. CI exported and reloaded the Linux `amd64` image before testing it, then uploaded the image and matching source. The published branch is the source of this verified Docker package. [CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/49086047104) · [Docker setup](guides/SELF_HOSTED_AUTH.md#setup)

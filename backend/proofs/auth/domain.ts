@@ -70,6 +70,66 @@ export async function bootstrap(
   });
 }
 
+/** Operator-only recovery of the existing isolated administrator. */
+export async function recoverAdministrator(
+  db: ProofDatabase,
+  auth: ProofAuth,
+  config: ProofConfig,
+  email: string,
+  password: string
+) {
+  if (password.length < 12 || password.length > 128)
+    throw new Error('Use a 12–128 character password');
+  const context = await auth.$context;
+  return db.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(878919101)`;
+    if (!(await tx.bootstrap.findUnique({ where: { id: 1 } })))
+      throw new Error('Administrator recovery requires an initialized database');
+    const identities = await tx.identity.findMany({
+      where: { issuer: config.issuer, user: { admin: true } },
+      take: 2,
+      select: { subject: true, userId: true },
+    });
+    if (identities.length !== 1) throw new Error('Expected exactly one initialized administrator');
+    const identity = identities[0]!;
+    const user = await tx.user.findUnique({ where: { id: identity.subject } });
+    const accounts = await tx.account.findMany({
+      where: { userId: identity.subject, providerId: 'credential', accountId: identity.subject },
+      take: 2,
+    });
+    if (!user || accounts.length !== 1 || !accounts[0]?.password)
+      throw new Error('Administrator credential account is unavailable');
+    const account = accounts[0];
+    const matches = await context.password
+      .verify({ hash: account.password, password })
+      .catch(() => false);
+    if (user.email === email && matches) return false;
+    const collision = await tx.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' }, id: { not: user.id } },
+      select: { id: true },
+    });
+    if (collision) throw new Error('Recovery email belongs to another account');
+    if (user.email !== email)
+      await tx.user.update({ where: { id: user.id }, data: { email, emailVerified: false } });
+    if (!matches)
+      await tx.account.update({
+        where: { id: account.id },
+        data: { password: await context.password.hash(password) },
+      });
+    const revoked = new Date();
+    await tx.oauthAccessToken.updateMany({
+      where: { userId: user.id, revoked: null },
+      data: { revoked },
+    });
+    await tx.oauthRefreshToken.updateMany({
+      where: { userId: user.id, revoked: null },
+      data: { revoked, rotationReplayResponse: null, rotationReplayExpiresAt: null },
+    });
+    await tx.session.deleteMany({ where: { userId: user.id } });
+    return true;
+  });
+}
+
 export async function setResource(
   db: ProofDatabase,
   config: ProofConfig,

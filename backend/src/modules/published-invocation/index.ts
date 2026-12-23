@@ -186,6 +186,7 @@ export function publishedInvocations(
     ]);
     let resolved: Awaited<ReturnType<typeof available>>[number] | undefined;
     let outcome: 'succeeded' | 'accepted' | 'failed' | 'failed-or-unknown' = 'failed';
+    let failure: { code: string; nodeId?: string; upstreamStatus?: number } | undefined;
     try {
       signal.throwIfAborted();
       [resolved] = await available(name);
@@ -273,6 +274,17 @@ export function publishedInvocations(
         dispatch: graphDispatch(outbound),
       });
       if (!result.success || signal.aborted) {
+        if (!result.success) {
+          const status =
+            /^HTTPS destination returned HTTP ([1-5][0-9]{2}) \(non-success status\)$/.exec(
+              result.error.message
+            );
+          failure = {
+            code: result.error.code,
+            ...(result.error.nodeId ? { nodeId: result.error.nodeId } : {}),
+            ...(status ? { upstreamStatus: Number(status[1]) } : {}),
+          };
+        }
         if (resend)
           return {
             isError: true,
@@ -283,7 +295,22 @@ export function publishedInvocations(
               },
             ],
           };
-        return toolUnavailable();
+        const description = failure?.upstreamStatus
+          ? `The HTTPS provider returned HTTP ${failure.upstreamStatus}.`
+          : failure?.code === 'DEADLINE_EXCEEDED'
+            ? 'Graph execution exceeded its deadline.'
+            : failure?.code === 'INVALID_ARGUMENT'
+              ? 'Arguments do not match the published tool schema.'
+              : 'Graph execution failed. Check the saved revision test in Studio.';
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: `${failure?.code ?? 'EXECUTION_FAILED'}: ${description}`,
+            },
+          ],
+        };
       }
       outcome = resend ? 'accepted' : 'succeeded';
       return {
@@ -303,6 +330,13 @@ export function publishedInvocations(
             revision: tool.artifact.revision,
             durationMs: Math.round(performance.now() - started),
             outcome,
+            ...(failure
+              ? {
+                  failureCode: failure.code,
+                  failedNodeId: failure.nodeId,
+                  upstreamStatus: failure.upstreamStatus,
+                }
+              : {}),
           },
           resend ? 'Resend invocation completed' : 'Capability invocation completed'
         );

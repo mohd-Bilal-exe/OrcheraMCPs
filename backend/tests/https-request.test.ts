@@ -148,7 +148,7 @@ it('rejects oversize bodies and redirects without issuing a second request', asy
   expect(request).not.toHaveBeenCalled();
   reply(307, [], { location: 'https://elsewhere.example.test/write' });
   await expect(executeHttpsRequest(post, 'write', signal, approved, resolveBearer)).rejects.toThrow(
-    'non-success status'
+    'HTTPS destination returned HTTP 307 (non-success status)'
   );
   expect(request).toHaveBeenCalledTimes(1);
   request.mockClear();
@@ -430,6 +430,14 @@ it.each(['legacy', 'project'] as const)(
         '/weather/Delhi?format=3',
         '/weather/Mumbai?format=3',
       ]);
+      reply(403, [Buffer.from('private provider response')]);
+      const failed = await rpc('tools/call', {
+        name: published.name,
+        arguments: { city: 'Delhi' },
+      });
+      expect(failed.body).toContain('The HTTPS provider returned HTTP 403.');
+      expect(failed.body).toContain('"isError":true');
+      expect(failed.body).not.toContain('private provider response');
       targets.clear();
       expect((await rpc('tools/list')).body).toContain('"tools":[]');
       expect(
@@ -440,7 +448,7 @@ it.each(['legacy', 'project'] as const)(
       expect(
         (await rpc('tools/call', { name: published.name, arguments: { city: 'Delhi' } })).statusCode
       ).toBe(403);
-      expect(request).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(3);
     } finally {
       await app.close();
     }

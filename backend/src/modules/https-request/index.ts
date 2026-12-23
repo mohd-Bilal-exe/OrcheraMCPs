@@ -62,7 +62,7 @@ async function readResponse(
   const status = response.statusCode ?? 0;
   if (status < 200 || status >= 300) {
     response.destroy();
-    throw new GraphExecutionError('HTTPS destination returned a non-success status');
+    throw new GraphExecutionError(`HTTPS destination returned HTTP ${status} (non-success status)`);
   }
   if (credentialed) {
     response.destroy();

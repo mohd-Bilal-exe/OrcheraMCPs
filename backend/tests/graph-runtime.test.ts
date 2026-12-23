@@ -197,3 +197,27 @@ it('enforces node count and serialized byte limits', async () => {
     'maxNodes'
   );
 });
+
+it('fails a node with malformed or missing typed output before dispatching dependent work', async () => {
+  for (const [badOutput, message] of [
+    [{ sum: 'not a number' }, 'Output sum must be number'],
+    [{}, 'Required output sum is missing'],
+  ] as const) {
+    const started = new Set<string>();
+    const result = await executeGraphArtifact(
+      compileGraph(graph),
+      { value: 3 },
+      {
+        dispatch(node, inputs, context) {
+          started.add(node.id);
+          return node.id === 'left' ? badOutput : executeNode(node, inputs, context);
+        },
+      }
+    );
+    expect(result).toMatchObject({
+      success: false,
+      error: { code: 'NODE_FAILED', nodeId: 'left', message },
+    });
+    expect(started.has('combine')).toBe(false);
+  }
+});

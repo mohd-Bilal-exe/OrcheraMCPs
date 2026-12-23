@@ -630,6 +630,7 @@ export function DraftEditor({
               key={configuringId}
               original={graph}
               nodeId={configuringId}
+              projectId={projectId}
               connections={connections}
               pins={pins}
               close={closeConfiguration}

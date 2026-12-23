@@ -10,6 +10,8 @@ Studio now has a right-side atomic inspector, required and primary handles, opti
 
 Local verification passed 80 unit tests, 12 disposable PostgreSQL authoring integration tests, type checks, lint and production builds. A headless Chrome synthetic weather draft verified fixed-to-dynamic URL configuration, live typed port preview, missing and unused input diagnostics, manual wiring, revision autosave and compatible node discovery. The Redis-dependent integration test was skipped because Redis is unavailable locally. The updated full Better Auth browser-to-MCP CI walkthrough and hosted deployment remain to be verified.
 
+The subsequent node audit verifies the shared configured handles for every installed node and enforces required and typed inputs and outputs at runtime using the compiled artifact. The Resend API key section stores keys in the existing encrypted project vault, the inspector selects matching credentials by name, and owner-authorized Management MCP exposes only credential metadata and the secure setup link. Local verification passed 81 unit and 12 PostgreSQL integration tests, lint, type checks, production build and a synthetic Chrome key-entry and graph-reference check. The provider's real mail delivery remains unverified without an authorized credential and recipient.
+
 ## Verified Docker self-hosting
 
 The [free Render walkthrough](guides/RENDER_FIRST_CALL.md) uses the separate Render image to migrate a dedicated database and bootstrap Better Auth without an interactive shell. Its live Render and ChatGPT checks are pending.

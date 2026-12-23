@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { resendApiOrigin } from '@orchera/contracts';
 import type { ResendEmailConfig } from '@orchera/contracts';
 import { z } from 'zod';
 import {
@@ -8,7 +9,7 @@ import {
 } from '../../shared/outbound-https.ts';
 import { GraphExecutionError } from '../graph-runtime/index.ts';
 
-export const resendEndpoint = new URL('https://api.resend.com/emails');
+export const resendEndpoint = new URL('/emails', resendApiOrigin);
 export const resendEventId = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
 const providerResponse = z.object({ id: z.uuid() });
 const maxContentBytes = 24 * 1024;

@@ -309,6 +309,7 @@ export function registerStudioRehearsal(
         externalMcp,
         pins,
         studioOrigin: config.origin.origin,
+        vault,
       }),
       resolveMember: deployments.resolveProjectMember.bind(deployments),
       hasIdentity: deployments.hasIdentity.bind(deployments),

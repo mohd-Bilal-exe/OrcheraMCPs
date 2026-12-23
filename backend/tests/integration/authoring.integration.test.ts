@@ -1947,6 +1947,7 @@ it('lets a scoped management agent test a draft and request review without any p
         'get_node_spec',
         'resolve_node_handles',
         'list_connections',
+        'list_credentials',
         'propose_connection',
         'list_tool_pins',
         'discover_mcp_tools',
@@ -2113,6 +2114,7 @@ it('persists runtime connections and publishes a tested graph only with delegate
       pins,
       externalMcp: new ExternalMcp(new Map(), vault, connections),
       studioOrigin: issuer,
+      vault,
     };
     const management = new ManagementTools(repository, deployments, new Set(), runtime);
     const call = (name: string, args: object, userId = owner) =>
@@ -2172,6 +2174,34 @@ it('persists runtime connections and publishes a tested graph only with delegate
       origin: 'https://example.test',
       token: 'synthetic-secret',
     });
+    const resendCredential = await vault.create(owner, projectId, {
+      kind: 'https-bearer',
+      name: 'Resend sending key',
+      origin: 'https://api.resend.com',
+      token: 'synthetic-resend-secret',
+    });
+    const resendKeys = await call('list_credentials', { origin: 'https://api.resend.com' });
+    expect(resendKeys.structuredContent).toEqual({
+      credentials: [
+        { id: resendCredential!.id, name: 'Resend sending key', origin: 'https://api.resend.com' },
+      ],
+      setupUrl: `${issuer}/studio/projects/${projectId}#credential-vault`,
+      resendSetupUrl: `${issuer}/studio/projects/${projectId}#resend-credentials`,
+    });
+    expect(JSON.stringify(resendKeys)).not.toContain('synthetic-resend-secret');
+    expect(await call('list_credentials', {}, editor)).toMatchObject({ isError: true });
+    expect(
+      await vault.resolveBearer(
+        owner,
+        projectId,
+        resendCredential!.id,
+        new URL('https://other.example.test')
+      )
+    ).toBeUndefined();
+    expect(await vault.revoke(owner, projectId, resendCredential!.id)).toBe(true);
+    expect(
+      (await call('list_credentials', { origin: 'https://api.resend.com' })).structuredContent
+    ).toMatchObject({ credentials: [] });
     const write = {
       ...publicRead,
       method: 'PATCH' as const,

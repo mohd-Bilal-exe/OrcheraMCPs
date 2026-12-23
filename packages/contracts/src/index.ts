@@ -23,6 +23,7 @@ export {
   isPublicHttpsRead,
   httpsRequestParameters,
   isResendMailbox,
+  resendApiOrigin,
   nodeHandles,
   parseHttpsTarget,
   parseHttpsTemplate,

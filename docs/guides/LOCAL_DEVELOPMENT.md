@@ -67,9 +67,11 @@ If another author saves first, Studio pauses autosave and keeps your local chang
 
 ### Test and publish a Resend capability
 
-Apply the database migrations and configure the vault in both planes. Use a Resend sending-only key for the verified sender and store it as an `https-bearer` project credential with origin `https://api.resend.com`. Use an authorized test recipient.
+Apply the database migrations and configure the vault in both planes. The isolated Better Auth installation derives a separate encryption key from its stable installation secret if no explicit vault keyring is provided. Open the project's **Resend API keys** section and save a sending-only key for the verified sender. Studio fixes its credential origin to `https://api.resend.com` and stores it through the encrypted project vault. Use an authorized test recipient.
 
-Add **Resend Email** to a graph with Tool Input and Tool Output. In the inspector, set the sender, exact recipient allowlist, credential ID and content format. Bind the recipient, subject and content inputs from approved tool inputs or constants. Connect the email ID output. Save the draft, enter a test event ID, and confirm the send when running that revision. Use a new ID for a distinct email. Reuse the original ID and inputs within 24 hours if the outcome is unknown.
+Add **Resend Email** to a graph with Tool Input and Tool Output. In the inspector, set the sender, exact recipient allowlist, select the saved Resend API key by name, and set the content format. Bind the recipient, subject and content inputs from approved tool inputs or constants. Connect the email ID output. Save the draft, enter a test event ID, and confirm the send when running that revision. Use a new ID for a distinct email. Reuse the original ID and inputs within 24 hours if the outcome is unknown.
+
+An owner-authorized Management MCP agent can call `list_credentials` with `{"origin":"https://api.resend.com"}` to select a saved credential reference. The response contains names, IDs and origins along with the secure Studio setup link. Agents never receive API key values and still need an owner-confirmed test and publication for the send capability.
 
 Review the displayed send policy, approve that saved revision and activate it. In **Deployment**, open **Resend invocation access**, choose a current project member, and use **Grant Resend access** or **Revoke Resend access**. Refresh access to read the current state after another owner's change or an uncertain response. Revoking the vault credential also prevents subsequent dispatch.
 

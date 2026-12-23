@@ -9,6 +9,7 @@ import {
   httpsRequestParameters,
   nodeHandles,
   isResendMailbox,
+  resendApiOrigin,
 } from '@orchera/contracts';
 import type {
   CanvasPort,
@@ -24,7 +25,7 @@ import type {
   RequestValue,
   ResendEmailConfig,
 } from '@orchera/contracts';
-import type { ProjectPinMetadata } from '../data';
+import type { ProjectCredentialMetadata, ProjectPinMetadata } from '../data';
 import { useEffect, useCallback, useRef, useState } from 'react';
 import {
   canConnect,
@@ -641,14 +642,37 @@ function ResendFields({
   config,
   apply,
   pending,
+  projectId,
 }: {
   config: ResendEmailConfig;
   apply: (config: ResendEmailConfig) => void;
   pending: PendingFields;
+  projectId: string;
 }) {
   const [sender, setSender] = useState(config.sender);
   const [recipients, setRecipients] = useState(config.recipients.join('\n'));
   const [credential, setCredential] = useState(config.credentialId);
+  const [keys, setKeys] = useState<readonly ProjectCredentialMetadata[]>();
+  const [loadingKeys, setLoadingKeys] = useState(true);
+  const loadKeys = useCallback(async () => {
+    setLoadingKeys(true);
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/credentials`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error('Credentials unavailable');
+      const metadata = (await response.json()) as ProjectCredentialMetadata[];
+      setKeys(metadata.filter(item => item.origin === resendApiOrigin));
+    } catch {
+      setKeys(undefined);
+    } finally {
+      setLoadingKeys(false);
+    }
+  }, [projectId]);
+  useEffect(() => {
+    void loadKeys();
+  }, [loadKeys]);
   function update(address: string, list: string, key: string, format: ResendEmailConfig['format']) {
     setSender(address);
     setRecipients(list);
@@ -685,13 +709,52 @@ function ResendFields({
         />
       </label>
       <label className="grid gap-1 text-xs text-muted">
-        Project credential ID
-        <input
-          className="studio-field font-mono"
-          value={credential}
-          onChange={event => update(sender, recipients, event.target.value, config.format)}
-        />
+        Resend API key
+        {keys ? (
+          <select
+            className="studio-field"
+            value={credential}
+            onChange={event => update(sender, recipients, event.target.value, config.format)}
+          >
+            <option value="">Select saved key</option>
+            {credential && !keys.some(key => key.id === credential) && (
+              <option value={credential}>Unavailable key ({credential})</option>
+            )}
+            {keys.map(key => (
+              <option key={key.id} value={key.id}>
+                {key.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            aria-label="Project credential ID"
+            className="studio-field font-mono"
+            value={credential}
+            disabled={loadingKeys}
+            placeholder="Credential UUID"
+            onChange={event => update(sender, recipients, event.target.value, config.format)}
+          />
+        )}
       </label>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <a
+          href={`/studio/projects/${encodeURIComponent(projectId)}#resend-credentials`}
+          target="_blank"
+          rel="noreferrer"
+          className="text-accent underline"
+        >
+          Manage encrypted Resend keys
+        </a>
+        <button
+          type="button"
+          className="studio-button"
+          disabled={loadingKeys}
+          onClick={() => void loadKeys()}
+        >
+          {loadingKeys ? 'Loading keys…' : 'Refresh keys'}
+        </button>
+      </div>
       <label className="grid gap-1 text-xs text-muted">
         Content format
         <select
@@ -712,6 +775,7 @@ function ResendFields({
 export function NodeConfiguration({
   original,
   nodeId,
+  projectId,
   apply,
   close,
   connections,
@@ -719,6 +783,7 @@ export function NodeConfiguration({
 }: {
   original: GraphDefinition;
   nodeId: string;
+  projectId: string;
   apply: (graph: GraphDefinition) => void;
   close: () => void;
   connections: readonly ProjectConnection[];
@@ -810,6 +875,7 @@ export function NodeConfiguration({
           <ResendFields
             config={node.config}
             pending={pending}
+            projectId={projectId}
             apply={config => setNode({ ...node, config })}
           />
         )}

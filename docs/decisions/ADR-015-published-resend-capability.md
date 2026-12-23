@@ -8,6 +8,8 @@ The Resend Email node sends one transactional message per call. Its primary inpu
 
 ## Approval and invocation
 
+- The project Studio includes a dedicated Resend API key form backed by the existing origin-bound encrypted vault and a named credential selector in the node inspector. An owner-authorized management agent can discover credential metadata and the Studio setup link. The key itself is entered through the owner dashboard session.
+
 - A project owner explicitly confirms a saved-draft send, subject to the configured sender and recipient policy.
 - Publishing requires approval of the exact revision. The approval review shows the sender, allowlist, and credential selection. The immutable artifact carries the policy and credential reference.
 - A published invocation requires the correct resource token and scope, current project membership, an active approved deployment, and a PostgreSQL Resend capability grant. Project owners manage those grants in Studio through the dashboard-session API. The read path exposes current member IDs, roles and grant state to the owner. Enforce the artifact's sender and recipient restrictions before dispatch. The vault checks the active deployment, membership-backed grant, exact credential reference, and fixed origin in one query before decrypting. General vault management requires an owner session.

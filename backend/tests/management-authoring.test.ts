@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { GraphDefinition } from '@orchera/contracts';
+import { builtInNodeSpecs, createGraphNode, nodeHandles } from '@orchera/contracts';
 import { registerManagement } from '../src/apps/control-plane/management.ts';
 import type { AuthoringRepository } from '../src/modules/authoring/index.ts';
 import { ManagementTools } from '../src/modules/management/index.ts';
@@ -113,6 +114,18 @@ it('authors, reads, validates and asserts a connected graph through authenticate
         expect.objectContaining({ type: 'arithmetic', operation: 'add' }),
       ]),
     });
+    for (const spec of Object.values(builtInNodeSpecs)) {
+      const node = createGraphNode(spec.type, 'candidate');
+      expect(await call('get_node_spec', { type: spec.type })).toMatchObject({
+        structuredContent: {
+          spec: { type: spec.type, operation: spec.operation },
+          nodeSchema: expect.any(Object),
+        },
+      });
+      expect(await call('resolve_node_handles', { node })).toMatchObject({
+        structuredContent: nodeHandles(node),
+      });
+    }
     const example = graphSchema.parse((catalog.structuredContent as { example: unknown }).example);
     expect(example.edges).toHaveLength(3);
     await call('create_tool', { name: 'add_numbers', title: 'Add numbers' });

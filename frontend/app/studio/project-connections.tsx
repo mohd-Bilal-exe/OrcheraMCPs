@@ -1,6 +1,6 @@
 'use client';
 
-import { httpsMethods } from '@orchera/contracts';
+import { httpsMethods, resendApiOrigin } from '@orchera/contracts';
 import type { ProjectConnection, ProjectConnectionSettings } from '@orchera/contracts';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
@@ -101,14 +101,18 @@ export function ProjectConnectionsPanel({
       })
     );
   }
-  function addCredential(event: FormEvent<HTMLFormElement>, connection?: ProjectConnection) {
+  function addCredential(
+    event: FormEvent<HTMLFormElement>,
+    connection?: ProjectConnection,
+    presetOrigin?: string
+  ) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
     const input = {
       kind: 'https-bearer',
       name: String(fields.get('name') ?? connection?.name ?? '').trim(),
-      origin: connection?.origin ?? String(fields.get('origin')).trim(),
+      origin: connection?.origin ?? presetOrigin ?? String(fields.get('origin')).trim(),
       token: String(fields.get('token')),
     };
     // Remove plaintext from the form immediately; the API only returns vault metadata.
@@ -120,6 +124,28 @@ export function ProjectConnectionsPanel({
           credentialId: credential.id,
         });
     });
+  }
+
+  function credentialRows(items: readonly ProjectCredentialMetadata[]) {
+    return items.map(item => (
+      <div key={item.id} className="mt-3 border-t border-line pt-3 text-sm">
+        <p>
+          {item.name} · {item.origin}
+        </p>
+        <code className="break-all text-xs">{item.id}</code>
+        <button
+          type="button"
+          className="studio-button mt-2 block"
+          disabled={busy}
+          onClick={() =>
+            window.confirm(`Revoke credential ${item.name}?`) &&
+            void change(() => send(`/credentials/${item.id}`, 'DELETE'))
+          }
+        >
+          Revoke credential
+        </button>
+      </div>
+    ));
   }
 
   return (
@@ -316,7 +342,48 @@ export function ProjectConnectionsPanel({
         )}
       </div>
       {owner && (
-        <details className="mt-4 border-t border-line pt-3">
+        <section id="resend-credentials" className="mt-4 scroll-mt-4 border-t border-line pt-3">
+          <h3 className="font-medium">
+            Resend API keys
+            <StudioHelp topic="Resend API keys">
+              Save a sending key here. The project vault encrypts it, and Resend Email nodes
+              reference the saved key by ID.
+            </StudioHelp>
+          </h3>
+          <form
+            className="mt-3 grid gap-3"
+            onSubmit={event => addCredential(event, undefined, resendApiOrigin)}
+          >
+            <label className="grid gap-1 text-sm">
+              Credential name
+              <input
+                required
+                name="name"
+                defaultValue="Resend"
+                maxLength={120}
+                className="studio-field"
+              />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Resend API key
+              <input
+                required
+                type="password"
+                name="token"
+                maxLength={4096}
+                autoComplete="off"
+                className="studio-field"
+              />
+            </label>
+            <button type="submit" className="studio-button justify-self-start" disabled={busy}>
+              Save Resend key
+            </button>
+          </form>
+          {credentialRows(credentials.filter(item => item.origin === resendApiOrigin))}
+        </section>
+      )}
+      {owner && (
+        <details id="credential-vault" className="mt-4 scroll-mt-4 border-t border-line pt-3">
           <summary className="cursor-pointer font-medium">Credential vault</summary>
           <form className="mt-3 grid gap-3" onSubmit={event => addCredential(event)}>
             <label className="grid gap-1 text-sm">
@@ -347,25 +414,7 @@ export function ProjectConnectionsPanel({
               Save credential
             </button>
           </form>
-          {credentials.map(item => (
-            <div key={item.id} className="mt-3 border-t border-line pt-3 text-sm">
-              <p>
-                {item.name} · {item.origin}
-              </p>
-              <code className="break-all text-xs">{item.id}</code>
-              <button
-                type="button"
-                className="studio-button mt-2 block"
-                disabled={busy}
-                onClick={() =>
-                  window.confirm(`Revoke credential ${item.name}?`) &&
-                  void change(() => send(`/credentials/${item.id}`, 'DELETE'))
-                }
-              >
-                Revoke credential
-              </button>
-            </div>
-          ))}
+          {credentialRows(credentials.filter(item => item.origin !== resendApiOrigin))}
         </details>
       )}
       {message && (

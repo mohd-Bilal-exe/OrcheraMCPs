@@ -134,6 +134,7 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
         externalMcp,
         pins: externalMcpPins,
         studioOrigin: settings.origin,
+        ...(vault ? { vault } : {}),
       }),
       resolveMember: deployments.resolveProjectMember.bind(deployments),
       hasIdentity: deployments.hasIdentity.bind(deployments),

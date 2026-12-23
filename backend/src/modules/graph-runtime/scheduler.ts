@@ -3,9 +3,11 @@ import type {
   ExecutionNodeState,
   GraphArtifact,
   GraphExecutionResult,
+  NodeHandle,
 } from '@orchera/contracts';
 import { executeNode, GraphExecutionError, validateArguments } from './handlers.ts';
 import type { NodeExecutionContext, NodeValues } from './handlers.ts';
+import { matchesHandleType } from '../../shared/graph-values.ts';
 
 /** Server ceilings. Trusted callers may lower individual limits for an invocation. */
 export const executionLimits = Object.freeze({
@@ -46,6 +48,23 @@ function resolveLimits(overrides: ExecutionOptions['limits']): ExecutionLimits {
 
 function jsonBytes(value: NodeValues): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8');
+}
+
+function validatePorts(
+  handles: readonly NodeHandle[],
+  values: NodeValues,
+  direction: 'input' | 'output'
+) {
+  for (const handle of handles) {
+    if (!Object.hasOwn(values, handle.id) || values[handle.id] === undefined) {
+      if (handle.required)
+        throw new GraphExecutionError(`Required ${direction} ${handle.id} is missing`);
+    } else if (!matchesHandleType(values[handle.id], handle.type)) {
+      throw new GraphExecutionError(
+        `${direction === 'input' ? 'Input' : 'Output'} ${handle.id} must be ${handle.type}`
+      );
+    }
+  }
 }
 
 export async function executeGraphArtifact(
@@ -166,12 +185,17 @@ export async function executeGraphArtifact(
             const handle = artifact.inputHandles[index]![transfer.targetSlot]!;
             if (value !== undefined) inputs.set(handle.id, value);
           }
-          return dispatch(node, Object.fromEntries(inputs), context);
+          const values = Object.fromEntries(inputs);
+          validatePorts(artifact.inputHandles[index]!, values, 'input');
+          return dispatch(node, values, context);
         })
         .then(output => {
           if (settled) return;
           if (performance.now() >= deadline) return expire();
           if (performance.now() >= nodeDeadline) return expireNode();
+
+          validatePorts(artifact.outputHandles[index]!, output, 'output');
+          if (node.type === 'tool-output') validateArguments(output, node.config.schema);
 
           const bytes = jsonBytes(output);
           if (

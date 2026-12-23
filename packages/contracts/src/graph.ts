@@ -49,6 +49,8 @@ export interface HttpsRequestConfig {
   readonly bodyType?: 'object' | 'array' | undefined;
 }
 
+export const resendApiOrigin = 'https://api.resend.com';
+
 export interface ResendEmailConfig {
   readonly sender: string;
   readonly recipients: readonly string[];
@@ -278,7 +280,7 @@ export const builtInNodeSpecs = {
     category: 'Connectivity',
     defaultConfig: { sender: '', recipients: [], credentialId: '', format: 'text' },
     configuration:
-      'Set sender, recipients, credentialId and format. Bind recipient, subject and content strings. Requires exact owner-reviewed send policy and invocation grant.',
+      'Set sender, recipients, credentialId and format. Select an encrypted project credential scoped to https://api.resend.com using list_credentials. Bind recipient, subject and content strings; connect emailId to a string result. Requires an owner-confirmed test, exact owner-reviewed send policy and invocation grant.',
     effect: 'write',
     inputs: [
       { id: 'recipient', type: 'string', required: true },

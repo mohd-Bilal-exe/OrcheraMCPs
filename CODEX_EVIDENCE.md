@@ -5451,3 +5451,65 @@ Studio now exposes required and primary ports, optional handle expansion and inv
 Verification: `pnpm --filter @orchera/contracts build`, `pnpm typecheck`, `pnpm test` (80 tests in 15 files), `npm run lint`, `pnpm build`, `git diff --check`, and `pnpm evidence:validate`. Ran the authoring integration suite against disposable PostgreSQL 17.9 on loopback (12 passed, one Redis-dependent case skipped). Headless Chrome with a synthetic revision store and built Next.js verified the old fixed weather URL's unused city issue, switching to a graph-input path segment, live handle preview and Apply, visible missing-port issue, pointer-drag wiring, cleared diagnostics, autosaved dynamic URL and edges, and compatible-node suggestions after dragging onto blank canvas. Authenticated Management MCP unit tests repaired the saved weather revision and verified both matching and mismatching nested JSON expected output. The execution MCP test advertised an array schema and successfully invoked a compiled structured-data capability.
 
 The initial type-check failure in the modified literal-only test was corrected by explicitly asserting the known fixture binding exists. The full Better Auth browser CI walkthrough and hosted deployment are unverified for this revision. No Render configuration, live project drafts or database migrations were changed. Hosted acceptance remains a separate follow-up. See [manual authoring walkthrough](docs/guides/LOCAL_DEVELOPMENT.md#test-a-studio-draft) and [ADR-019](docs/decisions/ADR-019-shared-graph-authoring-and-json.md).
+
+## CODEX-0078 — Push shared graph authoring and audit node handlers and Resend credentials
+
+Date: 2026-12-23
+Agent/tool: Codex
+Git branch: main
+Starting commit: ae87d38
+Resulting commit: Follow-up implementation commit containing this entry, for the authorized push to origin/main. The preceding ae87d38 implementation was pushed separately.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+The user asked to push the previous code, confirm whether graph creation, wiring, publication and invocation are shared across MCP and Studio or HTTP-specific, and check all other nodes' input/output handlers. They gave Resend as the example of a dedicated API integration and requested encrypted API key storage.
+
+### User intent
+
+Use interchangeable Studio and Management MCP graph authoring for all installed operations, expose the published capabilities through the execution MCP, and manage provider API credentials securely in Studio without per-capability environment changes.
+
+### Initial repository state
+
+Clean main at ae87d38, three commits ahead of origin/main. The previous live hosted implementation was 7a6cf71.
+
+### Context consulted
+
+Reviewed AGENTS.md, product goals, requirements, stack, architecture, security policy, implementation plan/status, tracker, ADR-015, ADR-018 and ADR-019. Inspected the shared node registry, compiler, graph runtime, draft and published dispatch, Management MCP, Resend connector, credential-vault encryption and scoped resolution, Studio node inspector and project credentials page.
+
+### Implementation approach
+
+Push the authorized previous commit first. Audit configured handles for every registered node and the associated compiler and handler. Reuse the existing vault and Resend backend connector, provide provider-specific secure key entry and name-based selection, and support credential metadata discovery in Management MCP. Check actual runtime values against the already compiled handles before executing dependent nodes.
+
+### Decisions
+
+Keep the dedicated Resend connector and the existing AES-256-GCM vault. The key form fixes the origin to https://api.resend.com, and the graph contains only a vault ID. The management tool lists metadata through the existing owner-scoped vault query. The owner enters secrets in Studio; the send still needs owner-confirmed testing, exact publication approval, a current invocation grant and event ID. No new environment variable, database migration, provider-specific secret table or hosted side effect is required.
+
+### Changes made
+
+Successfully pushed `7a6cf71..ae87d38` to origin/main. Added a Resend API keys section in Studio and an origin-filtered named credential selector with secure setup and refresh. The management `list_credentials` operation supports origin filtering and returns safe metadata and setup links. Updated both Better Auth rehearsal and dashboard runtime wiring, shared Resend origin constant and agent instructions. Runtime validates all actual required and typed inputs and outputs using the compiled handles, and checks terminal result shape. Added catalog checks for all nine node specs, malformed/missing output regressions and credential metadata/authorization tests. Updated architecture, tracker, implementation status, ADR-015 and local guide.
+
+### Verification
+
+`pnpm --filter @orchera/contracts build`, `pnpm typecheck`, `pnpm test` (81 passed in 15 files), `npm run lint`, `pnpm build`. Disposable local PostgreSQL 17.9 authoring integration tests (12 passed, Redis-specific test skipped) verified credential origin, owner-only metadata, revocation and existing Resend grant/invocation behavior. A synthetic headless Chrome check verified the masked Resend key input and clearing the form after submission, fixed-origin credential request, metadata-only display, filtering a key from an unrelated origin, selecting a saved key and saving only its credential ID in the graph revision. Existing vault crypto tests verify AES-GCM identity binding and tamper detection. The live Management MCP catalog probe returned unauthorized with missing OAuth refresh token; Render's latest deployed revision was therefore not confirmed through the connected app.
+
+### Issues encountered
+
+The previous graph-authoring implementation was generic across installed operations. The audit found that the runtime depended solely on handler implementations for actual port types and that the Resend inspector required manual credential UUID entry. Both were addressed. The connected ChatGPT app requires reauthentication before further live calls. No real Resend key or recipient was supplied or used.
+
+### Corrections and iterations
+
+Reused existing credential storage, origin and authorization checks, preserving the current encrypted format and existing credential references. A live provider send was outside the requested push and audit.
+
+### Outcome
+
+Previous graph-authoring code pushed; node runtime contracts and Resend credential authoring strengthened and locally verified. All supported nodes use the shared graph editor and Management MCP contracts. Current arithmetic supports addition; privileged connectors require their applicable owner approval and grants.
+
+### Next steps
+
+The new follow-up can be deployed with the existing Render configuration. A live end-to-end Resend check needs a project owner to securely save a real sending key and confirm a send to an authorized test recipient. The ChatGPT connection needs reauthentication for a live catalog check.
+
+### Evidence references
+
+[Shared graph authoring](docs/decisions/ADR-019-shared-graph-authoring-and-json.md) · [Resend capability decision](docs/decisions/ADR-015-published-resend-capability.md) · [Credential storage and setup](docs/guides/LOCAL_DEVELOPMENT.md#project-credential-vault) · [Resend test workflow](docs/guides/LOCAL_DEVELOPMENT.md#test-and-publish-a-resend-capability)

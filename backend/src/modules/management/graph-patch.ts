@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { nodeHandles, handleConnectionIssue } from '@orchera/contracts';
-import type { BindingSource, GraphDefinition } from '@orchera/contracts';
+import { nodeHandles, diagnoseGraph } from '@orchera/contracts';
+import type { GraphDefinition } from '@orchera/contracts';
 import { graphSchema, GraphValidationError } from '../graph-compiler/index.ts';
-import { matchesHandleType } from '../../shared/graph-values.ts';
 
 const nodeId = z.string().trim().min(1);
 export const nodeInstance = graphSchema.shape.nodes.element;
@@ -16,6 +15,11 @@ export const graphPatchOperation = z.discriminatedUnion('op', [
     binding: graphSchema.shape.bindings.unwrap().element,
   }),
   z.strictObject({ op: z.literal('remove_binding'), bindingId: nodeId }),
+  z.strictObject({
+    op: z.literal('set_canvas_ports'),
+    nodeId,
+    ports: graphSchema.shape.canvasPorts.unwrap().valueType,
+  }),
   z.strictObject({ op: z.literal('set_description'), description: z.string().trim().max(512) }),
   z.strictObject({
     op: z.literal('set_position'),
@@ -71,6 +75,9 @@ export function applyGraphPatch(
       case 'remove_binding':
         bindings.delete(operation.bindingId);
         break;
+      case 'set_canvas_ports':
+        ports.set(operation.nodeId, operation.ports);
+        break;
       case 'set_description':
         description = operation.description || undefined;
         break;
@@ -79,48 +86,14 @@ export function applyGraphPatch(
         break;
     }
   }
-  const occupied = new Set<string>();
-  const connectionIds = new Set<string>();
-  const entry = [...nodes.values()].find(node => node.type === 'tool-input');
-  function validateConnection(
-    id: string,
-    targetId: string,
-    handleId: string,
-    source: BindingSource
-  ) {
-    const target = nodes.get(targetId);
-    const input = target && nodeHandles(target).inputs.find(port => port.id === handleId);
-    const key = JSON.stringify([targetId, handleId]);
-    if (!input || occupied.has(key) || connectionIds.has(id)) {
-      throw new GraphValidationError(
-        `Connection ${id} needs a unique ID and a single existing target port.`
-      );
-    }
-    occupied.add(key);
-    connectionIds.add(id);
-    if (source.kind === 'literal') {
-      if (!matchesHandleType(source.value, input.type))
-        throw new GraphValidationError(`Connection ${id} requires a ${input.type} literal.`);
-      return;
-    }
-    const sourceNode = source.kind === 'tool-argument' ? entry : nodes.get(source.nodeId);
-    const outputId = source.kind === 'tool-argument' ? `argument:${source.name}` : source.handleId;
-    const output = sourceNode && nodeHandles(sourceNode).outputs.find(port => port.id === outputId);
-    if (!output || handleConnectionIssue(output, input)) {
-      throw new GraphValidationError(
-        `Connection ${id} connects missing or incompatible ports. Correct it in the same patch.`
-      );
-    }
-  }
-  for (const edge of edges.values()) {
-    validateConnection(edge.id, edge.targetNodeId, edge.targetHandleId, {
-      kind: 'upstream',
-      nodeId: edge.sourceNodeId,
-      handleId: edge.sourceHandleId,
+  for (const [id, meta] of ports) {
+    const node = nodes.get(id);
+    if (!node) throw new GraphValidationError(`Canvas ports reference missing node ${id}.`);
+    const handles = nodeHandles(node);
+    ports.set(id, {
+      inputs: meta.inputs.filter(port => handles.inputs.some(handle => handle.id === port.id)),
+      outputs: meta.outputs.filter(port => handles.outputs.some(handle => handle.id === port.id)),
     });
-  }
-  for (const binding of bindings.values()) {
-    validateConnection(binding.id, binding.targetNodeId, binding.targetHandleId, binding.source);
   }
   for (const id of positions.keys())
     if (!nodes.has(id)) throw new GraphValidationError(`Position references missing node ${id}.`);
@@ -133,5 +106,8 @@ export function applyGraphPatch(
     positions: Object.fromEntries(positions),
     canvasPorts: Object.fromEntries(ports),
   });
-  return { ...parsed, ...(parsedBindings ? { bindings: parsedBindings } : {}) };
+  const result = { ...parsed, ...(parsedBindings ? { bindings: parsedBindings } : {}) };
+  const invalid = diagnoseGraph(result).find(issue => issue.connectionId || issue.code === 'cycle');
+  if (invalid) throw new GraphValidationError(invalid.message);
+  return result;
 }

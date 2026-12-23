@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import type { ObjectSchema } from '@orchera/contracts';
 import type { ReadableStream } from 'node:stream/web';
 import { createMcpHandler, Server } from '@modelcontextprotocol/server';
 import type { FastifyInstance } from 'fastify';
@@ -32,6 +33,20 @@ const resourceParams = z.strictObject({
   resourceId: z.uuid().transform(value => value.toLowerCase()),
 });
 const metadataPrefix = '/.well-known/oauth-protected-resource';
+
+function advertisedGraphSchema(schema: ObjectSchema) {
+  return {
+    ...schema,
+    properties: Object.fromEntries(
+      Object.entries(schema.properties).map(([name, property]) => [
+        name,
+        property.type === 'array' ? { ...property, items: {} } : property,
+      ])
+    ),
+    required: [...schema.required],
+  };
+}
+
 export function buildExecutionApp(
   options: ExecutionOptions,
   logger: Parameters<typeof buildHealthApp>[1] = false
@@ -176,22 +191,23 @@ export function registerExecutionRoutes(app: FastifyInstance, options: Execution
                 tools: page.map(({ tool: { name, artifact }, resend }) => {
                   if (artifact.type === 'graph') {
                     const { inputSchema, outputSchema } = artifact;
+                    const advertisedInput = advertisedGraphSchema(inputSchema);
                     return {
                       name,
                       ...(artifact.graph.description
                         ? { description: artifact.graph.description }
                         : {}),
                       inputSchema: {
-                        ...inputSchema,
+                        ...advertisedInput,
                         properties: {
-                          ...inputSchema.properties,
+                          ...advertisedInput.properties,
                           ...(resend
                             ? { eventId: { type: 'string', minLength: 1, maxLength: 128 } }
                             : {}),
                         },
                         required: [...inputSchema.required, ...(resend ? ['eventId'] : [])],
                       },
-                      outputSchema: { ...outputSchema, required: [...outputSchema.required] },
+                      outputSchema: advertisedGraphSchema(outputSchema),
                     };
                   }
                   const { pin } = artifact;

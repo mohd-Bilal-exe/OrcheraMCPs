@@ -41,6 +41,8 @@ Node.js 24 and pnpm 12.18.0 run the workspace. Next.js 16.4.6 and Tailwind CSS 4
 
 The graph path uses versioned NodeSpecs, per-graph NodeInstances, indexed transfers, and a bounded DAG runtime. Direct re-export uses a pinned MCP mapping. Studio port exposure stays in authoring metadata. Published graph and direct calls share active deployment checks, cancellation, a call deadline, and redacted telemetry. Published Resend uses the bounded graph path with live send authorization.
 
+The owner approved shared graph diagnostics, a right-side inspector, required and primary ports with optional expansion, dynamic input fields, compatible node suggestions and JSON object/array data. Management MCP reads the exact configured handles and diagnoses saved drafts for revision-checked repair. Typed JSON parsing, selection and mapping run through the existing graph compiler and runtime. See [ADR-019](docs/decisions/ADR-019-shared-graph-authoring-and-json.md).
+
 ### A7. Security model
 
 The application processes bind to loopback. PostgreSQL requires a local password and Compose publishes database ports on loopback. Dashboard authoring uses verified OIDC identity, origin checks, revocable sessions and project membership. The hosted echo proof uses its own Auth0 client and resource-server access tokens. Project MCP rules require a resource-bound token, current membership and a capability grant. Publication requires a single-use owner approval for the exact saved revision and name.
@@ -5375,3 +5377,77 @@ Future acceptance checks can exercise the refreshed management catalog and deleg
 ### Evidence references
 
 [Original deployed change](https://github.com/mohd-Bilal-exe/OrcheraMCPs/commit/7a6cf7118321c771647bfe0bb328cba5bf0e171d) · [Recovery deployment](https://dashboard.render.com/web/srv-dckl58d9el5s73d3m6lg/deploys/dep-dclbmqgn74is739vj2fg) · [Live capability](https://orcheramcps.onrender.com/studio/projects/0d5669d5-74c4-4e9e-9420-3a4472624315/capabilities/d05a32fe-7d27-4931-852f-34b947a413da) · [Verified ChatGPT calls](https://chatgpt.com/c/6b2abe70-e444-83ec-b730-5cbdbae6f190) · [ADR-018](docs/decisions/ADR-018-project-connections-and-agent-publication.md)
+
+## CODEX-0077 — Clarify manual and agent graph authoring behavior
+
+Date: 2026-12-22
+Agent/tool: Codex
+Git branch: main
+Starting commit: 506db38
+Resulting commit: Implementation commit containing this entry.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+User reported that a previously created capability has incorrect handles and gaps in node graph creation and management, with a screenshot of an unwired city input, an HTTPS request connected to a weather output, and another standalone HTTPS request. Requested questions about manual graph creation before further implementation.
+
+### User intent
+
+Clarify a consistent, understandable manual and Management MCP authoring experience for all supported node types, including configuration-driven handles and correct wiring.
+
+### Initial repository state
+
+Clean main at 506db38, ahead of origin/main by two evidence-only commits. The latest runtime implementation on origin/main is 7a6cf71 and a dynamic public API graph was verified live in CODEX-0076.
+
+### Context consulted
+
+Reviewed product goals, requirements, technology stack, architecture, tracker, implementation plan/status, master graph and port requirements, ADR-014, ADR-018, shared NodeSpec and nodeHandles contracts, Studio canvas projection and graph model, configuration inspector, Management MCP discovery and patch application.
+
+### Implementation approach
+
+Inspect the existing behavior before proposing changes. Distinguish configured logical ports from their visual visibility and from graph validity. Ask concrete questions about manual creation, configuration, wiring, validation, structured data, and repair behavior.
+
+### Decisions
+
+Asked the user to choose their preferred default handle visibility, visual versus template-based input configuration, inspector layout, connection-driven node creation, invalid draft validation, response data types and shared repair behavior. Implementation awaits the user's preferences.
+
+### Changes made
+
+No application changes. Presented the clarification questions.
+
+### Verification
+
+Inspected shared contracts and confirmed HTTPS input handles are derived from configured method/body and whole URL-template parameters. The canvas hides optional unconnected ports unless explicitly exposed, so a fixed URL has no dynamic city input and an unconfigured new HTTPS node shows only its primary status output. Studio config edits filter incompatible connections and warn on removals, while Management MCP graph patches enforce compatible existing target ports. The screenshot alone does not establish that the current public post graph is incorrect or that all missing handles are renderer bugs.
+
+### Issues encountered
+
+The initial weather graph may retain a fixed destination and unused city argument. Older drafts require explicit repair when configuration or wiring is wrong. The request is open-ended regarding manual authoring interaction and broader structured data support.
+
+### Corrections and iterations
+
+Kept the questions focused on reusable behavior across the installed node registry, rather than hardcoding the weather example.
+
+### Outcome
+
+Requirements investigation and clarification questions completed; no production or workspace implementation changed.
+
+### Next steps
+
+Use the user's answers to define the graph-authoring plan and acceptance tests before changing code.
+
+### Evidence references
+
+[Progressive node configuration](docs/decisions/ADR-014-progressive-node-configuration.md) · [Project connection policy](docs/decisions/ADR-018-project-connections-and-agent-publication.md) · [Prior live graph verification](CODEX_EVIDENCE.md#codex-0076--diagnose-missing-hosted-capability-and-stale-render-instance)
+
+### Follow-up — 2026-12-23
+
+The user answered the seven questions and asked to continue. The accepted requirements were required and primary handles with optional expansion, fixed values or graph inputs through a visual field editor, a right-side inspector with live previews and one Apply action, compatible node suggestions from a dropped output with manual wiring, saved incomplete drafts with all missing required inputs, unused arguments and orphan nodes identified, typed JSON objects and arrays with field transformations, and shared Management MCP inspection and repair behavior. This advances the CAP-01 authoring experience and MVP-06/11 graph editing and agent authoring. ADR-019 records the accepted direction and supersedes the modal layout in ADR-014.
+
+Implemented browser-safe diagnostics and HTTPS field conversion, typed JSON contract values, HTTP request bodies and public response JSON outputs, and deterministic JSON parsing, JSON Pointer selection and object mapping nodes. The compiler rejects unused tool arguments, including old hardcoded API drafts. Existing immutable published artifacts continue to use their compiled transfers. The execution MCP advertises structured array contracts and returns structured graph output. Existing outbound approval, credential redaction, DNS, deadline, authorization and response limits apply.
+
+Studio now exposes required and primary ports, optional handle expansion and invalid-port styling. It stages node configuration, fixed values, compatible upstream bindings and handle presentation in the right inspector. It offers compatible registry nodes when an output is dropped on the blank canvas, preserves explicit author wiring, and highlights graph issues while allowing incomplete saves. Draft testing and publication controls require a valid graph. Removing or replacing saved connections is confirmed in the atomic Apply action. Management MCP now exposes configured handles and diagnostics in saved-draft responses, supports canvas-port metadata through revision-checked patches, reports graph issues and tests structured expected outputs. Agent instructions include exact JSON selector wiring and repair guidance. Updated the browser CI test to demonstrate a fixed operand, detection of an unused argument and repair of the public contract before invoking the published graph.
+
+Verification: `pnpm --filter @orchera/contracts build`, `pnpm typecheck`, `pnpm test` (80 tests in 15 files), `npm run lint`, `pnpm build`, `git diff --check`, and `pnpm evidence:validate`. Ran the authoring integration suite against disposable PostgreSQL 17.9 on loopback (12 passed, one Redis-dependent case skipped). Headless Chrome with a synthetic revision store and built Next.js verified the old fixed weather URL's unused city issue, switching to a graph-input path segment, live handle preview and Apply, visible missing-port issue, pointer-drag wiring, cleared diagnostics, autosaved dynamic URL and edges, and compatible-node suggestions after dragging onto blank canvas. Authenticated Management MCP unit tests repaired the saved weather revision and verified both matching and mismatching nested JSON expected output. The execution MCP test advertised an array schema and successfully invoked a compiled structured-data capability.
+
+The initial type-check failure in the modified literal-only test was corrected by explicitly asserting the known fixture binding exists. The full Better Auth browser CI walkthrough and hosted deployment are unverified for this revision. No Render configuration, live project drafts or database migrations were changed. Hosted acceptance remains a separate follow-up. See [manual authoring walkthrough](docs/guides/LOCAL_DEVELOPMENT.md#test-a-studio-draft) and [ADR-019](docs/decisions/ADR-019-shared-graph-authoring-and-json.md).

@@ -75,6 +75,46 @@ it('uses the checked IP, retains the TLS hostname and returns bounded public res
   );
 });
 
+it('returns an explicitly typed public JSON response and rejects a different JSON shape', async () => {
+  const signal = new AbortController().signal;
+  const config = { ...get, responseType: 'array' } as const;
+  const body = '[{"id":2}]';
+  reply(200, [Buffer.from(body)]);
+  await expect(
+    executeHttpsRequest(config, undefined, signal, approved, resolveBearer)
+  ).resolves.toEqual({ status: 200, body, json: [{ id: 2 }] });
+  reply(200, [Buffer.from('{}')]);
+  await expect(
+    executeHttpsRequest(config, undefined, signal, approved, resolveBearer)
+  ).rejects.toThrow();
+});
+
+it('serializes typed JSON request bodies and uses their resolved graph handle', async () => {
+  const config = { ...post, bodyType: 'object' } as const;
+  const body = { name: 'example' };
+  const node = {
+    id: 'request',
+    specVersion: 1,
+    type: 'https-request',
+    operation: 'request',
+    config,
+  } as const;
+  expect(nodeHandles(node).inputs).toContainEqual(
+    expect.objectContaining({ id: 'body', type: 'object' })
+  );
+  reply(200, [Buffer.from('ok')]);
+  await expect(
+    executeHttpsRequest(config, body, new AbortController().signal, approved, resolveBearer)
+  ).resolves.toEqual({ status: 200, body: 'ok' });
+  expect(request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+    }),
+    expect.any(Function)
+  );
+  expect(end).toHaveBeenCalledWith(JSON.stringify(body));
+});
+
 it('joins credential resolution to the destination and drops the entire authenticated body', async () => {
   const token = 'synthetic-bearer';
   const response = reply(200, [Buffer.from(token)], { 'set-cookie': token });

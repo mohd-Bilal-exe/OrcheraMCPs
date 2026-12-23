@@ -67,6 +67,8 @@ flowchart LR
 
 A versioned NodeSpec defines reusable operations, schemas, handles, and policies. Each NodeInstance stores graph-specific settings, bindings, and credential references. The compiler validates explicit edges and implicit variable dependencies and emits versioned CompiledNodes with indexed transfers and precompiled bindings. The runtime consumes that immutable artifact through versioned handlers and enforces live authorization, cancellation, quotas, and side-effect policies on invocation.
 
+The browser-safe graph contracts resolve configured handles and report actionable graph diagnostics in Studio and Management MCP. The compiler enforces graph validity at test and publication time. Typed objects and arrays travel through the existing indexed runtime transfers, with deterministic JSON parsing, selection and mapping nodes. Public HTTPS nodes may expose structured responses under the existing bounded egress policy. See [ADR-019](docs/decisions/ADR-019-shared-graph-authoring-and-json.md).
+
 Keep the control and execution processes independently runnable. Share browser-safe contracts through packages/contracts, declarative specifications through packages/node-specs, and trusted runtime extension interfaces through packages/node-sdk as the relevant slices land. Store deployment metadata and ownership in PostgreSQL. Design cache keys and invalidation around tenant, project, and artifact version, with revocation enforced on discovery and invocation. See the [requirements index](docs/REQUIREMENTS.md) and [technology stack](docs/TECH_STACK.md).
 
 ## What changed

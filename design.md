@@ -97,10 +97,10 @@ Notes intentionally depart from the neutral node system. They behave like transl
 
 ## 4. Studio node interaction
 
-Use compact node labels and a short, non-sensitive configuration summary. Render the primary typed input and output where the operation has them, plus the ports an author exposes or has connected. Preserve terminal and branch ports where required for graph meaning.
+Use compact node labels and a short, non-sensitive configuration summary. Render required and primary typed ports, plus the ports an author exposes, connects or binds to fixed values. Provide an expand control for optional ports. Preserve terminal and branch ports where required for graph meaning.
 
-Open configuration from the node with a visible action and keyboard access. Group settings, value bindings, and exposure in the modal. Show validation beside the affected field, keep the canvas steady while editing, and return focus to the node when the modal closes. Apply changes as one undoable edit.
+Open the right-side inspector from the node with a visible action and keyboard access. Group settings, value bindings and exposure. Preview typed handles and show validation beside the affected field, keep the canvas steady while editing, and return focus to the node when the inspector closes. Apply changes as one undoable edit. Highlight invalid ports and disconnected nodes on the canvas with corresponding graph diagnostics.
 
 ## What changed
 
-Ordinary canvas nodes will show a small typed connection surface. Use a keyboard-accessible modal for settings, bindings, and port exposure. Keep connected ports visible and show a warning before removing their connections. See [ADR-014](docs/decisions/ADR-014-progressive-node-configuration.md).
+Use a keyboard-accessible inspector for settings, bindings and port exposure. Keep connected ports visible and show a warning before removing their connections. Offer compatible nodes when an author drags from an output to the blank canvas. See [ADR-019](docs/decisions/ADR-019-shared-graph-authoring-and-json.md).

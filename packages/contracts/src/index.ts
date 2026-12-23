@@ -1,5 +1,9 @@
 export type Plane = 'control' | 'execution';
 export type { ProjectConnection, ProjectConnectionSettings } from './connections.js';
+export { diagnoseGraph, unusedGraphInputs, matchesGraphValue } from './graph-diagnostics.js';
+export type { GraphIssue } from './graph-diagnostics.js';
+export { urlFields, requestUrl } from './https-fields.js';
+export type { RequestFields, RequestValue } from './https-fields.js';
 
 export type { CompiledTopology, GraphTopology } from './graph-topology.js';
 export type { DeploymentOverview, DeploymentVersion, ResendGrantMember } from './deployment.js';
@@ -13,6 +17,7 @@ export {
   builtInNodeSpecs,
   createGraphNode,
   handleConnectionIssue,
+  handleTypes,
   httpsMethods,
   httpsBodyMethods,
   isPublicHttpsRead,
@@ -33,6 +38,7 @@ export type {
   GraphDefinition,
   HandleType,
   HttpsRequestConfig,
+  JsonValue,
   LiteralValue,
   NodeCanvasPorts,
   NodeHandle,

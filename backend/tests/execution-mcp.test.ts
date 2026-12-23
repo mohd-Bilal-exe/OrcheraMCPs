@@ -9,6 +9,78 @@ import {
   readExecutionConfig,
 } from '../src/apps/execution-plane/auth.ts';
 import { publishedInvocations } from '../src/modules/published-invocation/index.ts';
+import { compilePublishedGraph } from '../src/modules/deployments/index.ts';
+
+it('advertises and invokes published capabilities carrying structured JSON arrays', async () => {
+  const schema = {
+    type: 'object',
+    properties: { items: { type: 'array' } },
+    required: ['items'],
+    additionalProperties: false,
+  };
+  const artifact = compilePublishedGraph({
+    id: capability,
+    revision: 1,
+    schemaVersion: 1,
+    nodes: [
+      {
+        id: 'input',
+        type: 'tool-input',
+        operation: 'arguments',
+        specVersion: 1,
+        config: { schema },
+      },
+      {
+        id: 'output',
+        type: 'tool-output',
+        operation: 'result',
+        specVersion: 1,
+        config: { schema },
+      },
+    ],
+    edges: [
+      {
+        id: 'items',
+        sourceNodeId: 'input',
+        sourceHandleId: 'argument:items',
+        targetNodeId: 'output',
+        targetHandleId: 'result:items',
+      },
+    ],
+  });
+  const app = buildExecutionApp({
+    origin,
+    issuer,
+    grants: new Map([[grantKey(project, 'member'), [capability]]]),
+    verify: async () => ({ subject: 'member', hasScope: true }),
+    deployments: {
+      resolveProjectMember: async () => ({ id: 'member', role: 'owner' }),
+      listGranted: async () => [
+        { id: 'active', capabilityId: capability, name: 'roundtrip_json', artifact },
+      ],
+    },
+    upstream: { isTargetApproved: () => false, testPinned: vi.fn() },
+  });
+  const rpc = (method: string, params?: object) =>
+    app.inject({
+      method: 'POST',
+      url: endpoint.pathname,
+      headers: {
+        host: origin.host,
+        authorization: 'Bearer fixture',
+        accept: 'application/json, text/event-stream',
+      },
+      payload: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) },
+    });
+  try {
+    expect((await rpc('tools/list')).body).toContain('"items":{"type":"array","items":{}}');
+    expect(
+      (await rpc('tools/call', { name: 'roundtrip_json', arguments: { items: [{ id: 2 }] } })).body
+    ).toContain('"structuredContent":{"items":[{"id":2}]}');
+  } finally {
+    await app.close();
+  }
+});
 
 const project = '028dec92-6d83-4c33-9b9a-524534ffec75';
 const other = '2ef9b71f-ddbc-40af-8c4e-6af6c7aee0df';

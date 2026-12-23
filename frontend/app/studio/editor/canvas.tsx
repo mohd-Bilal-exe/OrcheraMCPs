@@ -2,7 +2,13 @@
 
 import { nodeHandles } from '@orchera/contracts';
 import { GearSix } from '@phosphor-icons/react';
-import type { ExecutionNodeState, GraphDefinition, NodeInstance } from '@orchera/contracts';
+import type {
+  ExecutionNodeState,
+  GraphDefinition,
+  GraphIssue,
+  NodeInstance,
+  NodeHandle,
+} from '@orchera/contracts';
 import {
   Background,
   Controls,
@@ -13,7 +19,7 @@ import {
   useUpdateNodeInternals,
 } from '@xyflow/react';
 import type { Connection, Edge, Node, NodeProps, XYPosition } from '@xyflow/react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   connectedPorts,
   graphEdges,
@@ -27,13 +33,17 @@ import type { DraftEdge } from './model';
 import '@xyflow/react/style.css';
 import './editor.css';
 
-type VisiblePort = { id: string; type: string; label: string };
+type VisiblePort = { id: string; type: string; label: string; issue: boolean };
 type StudioNode = Node<
   {
     instance: NodeInstance;
     status: ExecutionNodeState['status'] | undefined;
     inputs: VisiblePort[];
     outputs: VisiblePort[];
+    issues: readonly GraphIssue[];
+    expanded: boolean;
+    hiddenCount: number;
+    togglePorts: (id: string) => void;
     configure: (id: string, trigger: HTMLButtonElement) => void;
     busy: boolean;
   },
@@ -47,14 +57,19 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
     update(id);
   }, [inputs, outputs, id, update]);
   return (
-    <div className={`draft-node bg-panel ${selected ? 'border-accent' : 'border-line'}`}>
+    <div
+      className={`draft-node bg-panel ${data.issues.length ? 'border-error' : selected ? 'border-accent' : 'border-line'}`}
+    >
       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-3">
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold" title={nodeLabels[instance.type]}>
             {nodeLabels[instance.type]}
           </div>
           {instance.type === 'https-request' && (
-            <div className="font-mono text-[10px] text-muted">{instance.config.method}</div>
+            <div className="font-mono text-[10px] text-muted">
+              {instance.config.method}
+              {!instance.config.url && ' · Configure destination'}
+            </div>
           )}
         </div>
         {status && (
@@ -81,13 +96,14 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
         {inputs.map(handle => (
           <div
             key={handle.id}
-            className="relative flex justify-between gap-2 py-1 pl-3 font-mono text-xs text-muted"
+            className={`relative flex justify-between gap-2 py-1 pl-3 font-mono text-xs ${handle.issue ? 'text-error' : 'text-muted'}`}
           >
             <Handle
               type="target"
               id={handle.id}
               position={Position.Left}
               aria-label={`Input ${handle.label} (${handle.type})`}
+              className={handle.issue ? 'port-invalid' : ''}
             />
             <span className="truncate" title={handle.label}>
               {handle.label}
@@ -98,7 +114,7 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
         {outputs.map(handle => (
           <div
             key={handle.id}
-            className="relative flex justify-between gap-2 py-1 pr-3 text-right font-mono text-xs text-muted"
+            className={`relative flex justify-between gap-2 py-1 pr-3 text-right font-mono text-xs ${handle.issue ? 'text-error' : 'text-muted'}`}
           >
             <span className="text-[10px]">{handle.type}</span>
             <span className="truncate" title={handle.label}>
@@ -109,10 +125,32 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
               id={handle.id}
               position={Position.Right}
               aria-label={`Output ${handle.label} (${handle.type})`}
+              className={handle.issue ? 'port-invalid' : ''}
             />
           </div>
         ))}
       </div>
+      {(data.hiddenCount > 0 || data.expanded) && (
+        <button
+          type="button"
+          className="nodrag nopan w-full border-t border-line px-2 py-1 text-xs text-muted hover:text-accent"
+          aria-expanded={data.expanded}
+          onClick={event => {
+            event.stopPropagation();
+            data.togglePorts(id);
+          }}
+        >
+          {data.expanded ? 'Hide optional handles' : `Show ${data.hiddenCount} optional handles`}
+        </button>
+      )}
+      {data.issues.length > 0 && (
+        <p
+          className="border-t border-error/40 px-2 py-1 text-[10px] text-error"
+          title={data.issues.map(issue => issue.message).join('\n')}
+        >
+          {data.issues.length} {data.issues.length === 1 ? 'issue' : 'issues'}
+        </p>
+      )}
     </div>
   );
 }
@@ -140,6 +178,9 @@ export function DraftCanvas({
   connect,
   accepts,
   move,
+  issues,
+  suggest,
+  removeConnection,
 }: {
   graph: GraphDefinition;
   selected: string | undefined;
@@ -150,32 +191,48 @@ export function DraftCanvas({
   connect: (edge: Omit<DraftEdge, 'id'>) => void;
   accepts: (edge: Omit<DraftEdge, 'id'>) => boolean;
   move: (id: string, position: XYPosition) => void;
+  issues: readonly GraphIssue[];
+  suggest: (source: NodeHandle, position: XYPosition) => void;
+  removeConnection: (id: string) => void;
 }) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const nodePorts = useMemo(() => {
     const connected = connectedPorts(graph);
     return new Map(
       graph.nodes.map(instance => {
         const saved = savedCanvasPorts(graph, instance.id);
         const handles = nodeHandles(instance);
+        const nodeIssues = issues.filter(issue => issue.nodeId === instance.id);
+        let hiddenCount = 0;
         const visible = (direction: 'inputs' | 'outputs') =>
           handles[direction].flatMap(handle => {
             const settings = saved[direction].find(port => port.id === handle.id);
-            return settings?.exposed ||
+            const visible =
+              settings?.exposed ||
               isPrimaryPort(instance, direction, handle.id) ||
-              connected.get(instance.id)?.[direction].has(handle.id)
+              connected.get(instance.id)?.[direction].has(handle.id) ||
+              nodeIssues.some(issue => issue.handleId === handle.id);
+            if (!visible) hiddenCount++;
+            return visible || expanded.has(instance.id)
               ? [
                   {
                     id: handle.id,
                     type: handle.type,
                     label: settings?.label ?? portLabel(handle.id),
+                    issue: nodeIssues.some(issue => issue.handleId === handle.id),
                   },
                 ]
               : [];
           });
-        return [instance.id, { inputs: visible('inputs'), outputs: visible('outputs') }];
+        const inputs = visible('inputs'),
+          outputs = visible('outputs');
+        return [
+          instance.id,
+          { inputs, outputs, hiddenCount, issues: nodeIssues, expanded: expanded.has(instance.id) },
+        ];
       })
     );
-  }, [graph]);
+  }, [graph, issues, expanded]);
   const renderedNodes = useMemo(
     () =>
       graph.nodes.map(
@@ -187,6 +244,13 @@ export function DraftCanvas({
             instance,
             status: states.find(state => state.nodeId === instance.id)?.status,
             ...nodePorts.get(instance.id)!,
+            togglePorts: id =>
+              setExpanded(previous => {
+                const next = new Set(previous);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              }),
             configure,
             busy,
           },
@@ -245,6 +309,24 @@ export function DraftCanvas({
         onConnect={connection => {
           const edge = connectionEdge(connection);
           if (edge) connect(edge);
+        }}
+        onEdgeDoubleClick={(_, edge) => {
+          if (!busy) removeConnection(edge.id);
+        }}
+        onConnectEnd={(event, state) => {
+          if (
+            busy ||
+            state.isValid ||
+            state.toNode ||
+            state.fromHandle?.type !== 'source' ||
+            !(event.target instanceof Element) ||
+            !event.target.closest('.react-flow')
+          )
+            return;
+          const node = graph.nodes.find(item => item.id === state.fromNode?.id);
+          const source =
+            node && nodeHandles(node).outputs.find(handle => handle.id === state.fromHandle?.id);
+          if (source && state.to) suggest(source, state.to);
         }}
       >
         <Background gap={18} size={1} color="#454545" />

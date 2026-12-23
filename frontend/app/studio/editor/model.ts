@@ -1,4 +1,10 @@
-import { builtInNodeSpecs, handleConnectionIssue, nodeHandles } from '@orchera/contracts';
+import {
+  builtInNodeSpecs,
+  handleConnectionIssue,
+  nodeHandles,
+  createGraphNode,
+  matchesGraphValue,
+} from '@orchera/contracts';
 import type {
   GraphBinding,
   GraphDefinition,
@@ -13,7 +19,7 @@ export const nodeLabels = Object.fromEntries(
 ) as Record<NodeInstance['type'], string>;
 export type DraftEdge = GraphDefinition['edges'][number];
 export type NodeCopy = {
-  node: Extract<NodeInstance, { type: 'arithmetic' }>;
+  node: NodeInstance;
   edges: DraftEdge[];
   bindings: GraphBinding[];
   canvasPorts: NodeCanvasPorts | undefined;
@@ -37,17 +43,40 @@ export function setCanvasPorts(graph: GraphDefinition, nodeId: string, ports: No
 
 export function isPrimaryPort(node: NodeInstance, direction: keyof NodeCanvasPorts, id: string) {
   return (
+    (direction === 'inputs' &&
+      nodeHandles(node).inputs.some(handle => handle.id === id && handle.required)) ||
     node.type === 'tool-output' ||
     (node.type === 'tool-input' && id !== 'arguments') ||
     node.type === 'arithmetic' ||
     node.type === 'external-mcp' ||
     (node.type === 'resend-email' && (direction === 'outputs' || id === 'recipient')) ||
-    (node.type === 'https-request' && (direction === 'inputs' || id === 'status'))
+    (node.type === 'https-request' &&
+      (direction === 'inputs' || id === 'status' || id === 'body' || id === 'json')) ||
+    node.type === 'json-parse' ||
+    node.type === 'json-select' ||
+    (node.type === 'json-map' && direction === 'outputs')
   );
 }
 
 export function portLabel(id: string) {
-  return id.replace(/^(argument|result|parameter):/, '');
+  return id.replace(/^(argument|result|parameter|field):/, '');
+}
+
+export function compatibleNodeTypes(graph: GraphDefinition, source: NodeHandle) {
+  return Object.values(builtInNodeSpecs)
+    .map(spec => spec.type)
+    .filter(type => {
+      if (!canAddNode(graph, type) || type === 'tool-input') return false;
+      const handles = nodeHandles(createGraphNode(type, 'candidate')).inputs;
+      if (handles.some(input => !handleConnectionIssue(source, input))) return true;
+      if (type === 'tool-output' || type === 'json-map') return true;
+      if (type === 'https-request') return source.type === 'string' && source.required;
+      return (
+        type === 'json-select' &&
+        source.required &&
+        (source.type === 'object' || source.type === 'array')
+      );
+    });
 }
 
 export function connectedPorts(graph: GraphDefinition) {
@@ -64,6 +93,11 @@ export function connectedPorts(graph: GraphDefinition) {
     mark(edge.sourceNodeId, 'outputs', edge.sourceHandleId);
     mark(edge.targetNodeId, 'inputs', edge.targetHandleId);
   }
+  for (const binding of graph.bindings ?? []) {
+    if (binding.source.kind === 'literal') {
+      mark(binding.targetNodeId, 'inputs', binding.targetHandleId);
+    }
+  }
   return byNode;
 }
 
@@ -73,6 +107,9 @@ export function canAddNode(graph: GraphDefinition, type: NodeInstance['type']) {
     (type === 'arithmetic' ||
       type === 'https-request' ||
       type === 'external-mcp' ||
+      type === 'json-parse' ||
+      type === 'json-select' ||
+      type === 'json-map' ||
       !graph.nodes.some(node => node.type === type))
   );
 }
@@ -245,6 +282,13 @@ export function replaceNodes(
   graph: GraphDefinition,
   nodes: readonly NodeInstance[]
 ): GraphDefinition {
+  const nextById = new Map(nodes.map(node => [node.id, node]));
+  const affected = new Set(
+    graph.nodes.filter(node => nextById.get(node.id) !== node).map(node => node.id)
+  );
+  const previousEntry = graph.nodes.find(node => node.type === 'tool-input');
+  const nextEntry = nodes.find(node => node.type === 'tool-input');
+  const entryChanged = previousEntry !== nextEntry;
   const canvasPorts =
     graph.canvasPorts &&
     Object.fromEntries(
@@ -264,8 +308,17 @@ export function replaceNodes(
     ...graph,
     nodes,
     ...(canvasPorts && { canvasPorts: Object.keys(canvasPorts).length ? canvasPorts : undefined }),
-    edges: graph.edges.filter(edge => portsMatch(nodes, edge)),
+    edges: graph.edges.filter(
+      edge =>
+        (!affected.has(edge.sourceNodeId) && !affected.has(edge.targetNodeId)) ||
+        portsMatch(nodes, edge)
+    ),
     bindings: (graph.bindings ?? []).filter(binding => {
+      const sourceChanged =
+        binding.source.kind === 'tool-argument'
+          ? entryChanged
+          : binding.source.kind === 'upstream' && affected.has(binding.source.nodeId);
+      if (!sourceChanged && !affected.has(binding.targetNodeId)) return true;
       const node = nodes.find(item => item.id === binding.targetNodeId);
       const handle =
         node && nodeHandles(node).inputs.find(input => input.id === binding.targetHandleId);
@@ -285,7 +338,5 @@ export function replaceNodes(
 }
 
 export function validLiteral(value: unknown, type: NodeHandle['type']) {
-  if (type === 'integer') return typeof value === 'number' && Number.isInteger(value);
-  if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
-  return type !== 'object' && typeof value === type;
+  return matchesGraphValue(value, type);
 }

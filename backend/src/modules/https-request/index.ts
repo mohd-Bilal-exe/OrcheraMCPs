@@ -14,6 +14,7 @@ import {
 } from '@orchera/contracts';
 import type { HttpsRequestConfig } from '@orchera/contracts';
 import { GraphExecutionError } from '../graph-runtime/index.ts';
+import { matchesHandleType } from '../../shared/graph-values.ts';
 
 const maxBodyBytes = 32 * 1024;
 
@@ -53,7 +54,11 @@ export function isPublishedHttpsApproved(config: HttpsRequestConfig, targets: Re
   );
 }
 
-async function readResponse(response: IncomingMessage, credentialed: boolean) {
+async function readResponse(
+  response: IncomingMessage,
+  credentialed: boolean,
+  responseType?: HttpsRequestConfig['responseType']
+) {
   const status = response.statusCode ?? 0;
   if (status < 200 || status >= 300) {
     response.destroy();
@@ -63,7 +68,17 @@ async function readResponse(response: IncomingMessage, credentialed: boolean) {
     response.destroy();
     return { status };
   }
-  return { status, body: (await readHttpsBody(response, maxBodyBytes)).toString('utf8') };
+  const body = (await readHttpsBody(response, maxBodyBytes)).toString('utf8');
+  if (!responseType) return { status, body };
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    throw new GraphExecutionError('HTTPS response is not valid JSON');
+  }
+  if (!matchesHandleType(json, responseType))
+    throw new GraphExecutionError(`HTTPS response must be a JSON ${responseType}`);
+  return { status, body, json };
 }
 
 export async function executeHttpsRequest(
@@ -85,12 +100,18 @@ export async function executeHttpsRequest(
     throw new GraphExecutionError('HTTPS destination and method require operator approval');
   }
   if (!url) throw new GraphExecutionError('Invalid HTTPS destination or parameter values');
-  const body = httpsBodyMethods.includes(config.method) ? input : undefined;
+  let body: string | undefined;
+  if (httpsBodyMethods.includes(config.method)) {
+    if (config.bodyType ? matchesHandleType(input, config.bodyType) : typeof input === 'string')
+      body = config.bodyType ? JSON.stringify(input) : (input as string);
+  }
   if (
     httpsBodyMethods.includes(config.method) &&
     (typeof body !== 'string' || Buffer.byteLength(body) > maxBodyBytes)
   ) {
-    throw new GraphExecutionError('HTTPS request requires a text body within the byte limit');
+    throw new GraphExecutionError(
+      'HTTPS request requires a correctly typed body within the byte limit'
+    );
   }
   // Bridge DNS and socket I/O to the node's deadline and invocation cancellation.
   try {
@@ -110,10 +131,12 @@ export async function executeHttpsRequest(
       signal,
       {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(typeof body === 'string' ? { 'Content-Type': 'text/plain; charset=utf-8' } : {}),
+        ...(typeof body === 'string'
+          ? { 'Content-Type': config.bodyType ? 'application/json' : 'text/plain; charset=utf-8' }
+          : {}),
       },
       typeof body === 'string' ? body : undefined,
-      response => readResponse(response, Boolean(token))
+      response => readResponse(response, Boolean(token), config.responseType)
     );
   } catch (error) {
     if (error instanceof OutboundHttpsError) throw new GraphExecutionError(error.message);

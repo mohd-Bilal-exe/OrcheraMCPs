@@ -76,6 +76,43 @@ export function executeNode(node: NodeInstance, inputs: NodeValues, context: Nod
       return toolInput(node, inputs, context);
     case 'arithmetic':
       return add(node, inputs, context);
+    case 'json-parse': {
+      let parsed: unknown;
+      try {
+        if (typeof inputs.text !== 'string') throw new Error();
+        parsed = JSON.parse(inputs.text);
+      } catch {
+        throw new GraphExecutionError('Invalid JSON text');
+      }
+      if (!matchesHandleType(parsed, node.config.resultType))
+        throw new GraphExecutionError(`Expected a JSON ${node.config.resultType}`);
+      return { value: parsed };
+    }
+    case 'json-select': {
+      let value = inputs.source;
+      for (const segment of node.config.path ? node.config.path.slice(1).split('/') : []) {
+        const key = segment.replaceAll('~1', '/').replaceAll('~0', '~');
+        if (
+          typeof value !== 'object' ||
+          value === null ||
+          !Object.hasOwn(value, key) ||
+          (Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key))
+        )
+          throw new GraphExecutionError('JSON path does not exist');
+        value = (value as Record<string, unknown>)[key];
+      }
+      if (!matchesHandleType(value, node.config.resultType))
+        throw new GraphExecutionError(`JSON field must be ${node.config.resultType}`);
+      return { value };
+    }
+    case 'json-map':
+      return {
+        object: Object.fromEntries(
+          Object.keys(node.config.schema.properties)
+            .filter(name => Object.hasOwn(inputs, `field:${name}`))
+            .map(name => [name, inputs[`field:${name}`]])
+        ),
+      };
     case 'tool-output':
       return toolOutput(node, inputs, context);
     case 'https-request':

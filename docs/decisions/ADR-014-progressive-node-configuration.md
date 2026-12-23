@@ -1,6 +1,6 @@
 # ADR-014 Progressive node configuration
 
-**Status** — Implemented and verified under CAP-01.
+**Status** — Implemented and verified under CAP-01. The inspector and default port visibility were subsequently updated by [ADR-019](ADR-019-shared-graph-authoring-and-json.md).
 
 ## Decision
 

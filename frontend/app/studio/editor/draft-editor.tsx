@@ -1,16 +1,17 @@
 'use client';
 
-import { createGraphNode, isPublicHttpsRead } from '@orchera/contracts';
+import { createGraphNode, isPublicHttpsRead, diagnoseGraph } from '@orchera/contracts';
 import { StudioHelp } from '../studio-help';
 import type {
   ExecutionNodeState,
   GraphDefinition,
   GraphExecutionResult,
   NodeInstance,
+  NodeHandle,
   ProjectConnection,
 } from '@orchera/contracts';
 import { ArrowCounterClockwise, ArrowClockwise, FloppyDisk, Play } from '@phosphor-icons/react';
-import { useCallback, useReducer, useRef, useState } from 'react';
+import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import type { Capability, DeploymentRead, ProjectPinMetadata } from '../data';
 import { DraftCanvas } from './canvas';
 import { DeploymentPanel } from './deployment-panel';
@@ -64,7 +65,15 @@ function initialArguments(graph: GraphDefinition) {
   const input = graph.nodes.find(node => node.type === 'tool-input');
   const entries = Object.entries(input?.config.schema.properties ?? {}).map(([name, field]) => [
     name,
-    field.type === 'string' ? '' : field.type === 'boolean' ? false : 0,
+    field.type === 'string'
+      ? ''
+      : field.type === 'boolean'
+        ? false
+        : field.type === 'object'
+          ? {}
+          : field.type === 'array'
+            ? []
+            : 0,
   ]);
   return JSON.stringify(Object.fromEntries(entries), null, 2);
 }
@@ -92,6 +101,11 @@ export function DraftEditor({
     future: [],
   });
   const graph = history.present;
+  const issues = useMemo(() => diagnoseGraph(graph), [graph]);
+  const [suggestion, setSuggestion] = useState<{
+    source: NodeHandle;
+    position: { x: number; y: number };
+  }>();
   const [selectedId, setSelectedId] = useState(initialGraph.nodes[0]?.id);
   const [clipboard, setClipboard] = useState<NodeCopy>();
   const [clipboardStatus, setClipboardStatus] = useState('');
@@ -117,12 +131,14 @@ export function DraftEditor({
       setRun(undefined);
       setError('');
       setConfiguringId(undefined);
+      setSuggestion(undefined);
     },
   });
   const saving = state.kind === 'saving';
   const recovering = state.kind === 'loading';
   const conflict = state.kind === 'conflict';
   const busy = running || recovering;
+  const editorBusy = busy || Boolean(configuringId);
   const saveMessage =
     'message' in state
       ? state.message
@@ -142,28 +158,58 @@ export function DraftEditor({
       return { ...next, edges: [...next.edges, { ...edge, id }] };
     });
   }
+  function removeConnection(id: string) {
+    if (editorBusy) return;
+    edit(current => ({
+      ...current,
+      edges: current.edges.filter(edge => edge.id !== id),
+      bindings: (current.bindings ?? []).filter(binding => binding.id !== id),
+    }));
+  }
 
   const configure = useCallback((id: string, trigger: HTMLButtonElement) => {
     configurationTrigger.current = trigger;
+    setSelectedId(id);
     setConfiguringId(id);
   }, []);
 
   function closeConfiguration() {
     setConfiguringId(undefined);
-    configurationTrigger.current?.focus();
+    const trigger = configurationTrigger.current;
+    requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
   }
 
   function add(type: NodeInstance['type']) {
-    if (busy || !canAddNode(graph, type)) return;
+    if (editorBusy || !canAddNode(graph, type)) return;
     const node = createGraphNode(type, crypto.randomUUID());
+    const position = suggestion?.position;
     edit(current =>
-      canAddNode(current, type) ? { ...current, nodes: [...current.nodes, node] } : current
+      canAddNode(current, type)
+        ? {
+            ...current,
+            nodes: [...current.nodes, node],
+            ...(position
+              ? {
+                  positions: {
+                    ...current.positions,
+                    [node.id]: {
+                      x: Math.max(-100_000, Math.min(100_000, position.x)),
+                      y: Math.max(-100_000, Math.min(100_000, position.y)),
+                    },
+                  },
+                }
+              : {}),
+          }
+        : current
     );
+    setSuggestion(undefined);
     setSelectedId(node.id);
+    configurationTrigger.current = null;
+    setConfiguringId(node.id);
   }
 
   function insertCopy(copy: NodeCopy) {
-    if (busy || !canAddNode(graph, copy.node.type)) return;
+    if (editorBusy || !canAddNode(graph, copy.node.type)) return;
     const id = crypto.randomUUID();
     edit(current => pasteNode(current, copy, id));
     setSelectedId(id);
@@ -183,6 +229,10 @@ export function DraftEditor({
   async function execute() {
     setError('');
     setRun(undefined);
+    if (issues.length || configuringId) {
+      setError('Resolve the graph issues and apply node changes before running a test.');
+      return;
+    }
     let input: unknown;
     try {
       input = JSON.parse(args);
@@ -285,7 +335,7 @@ export function DraftEditor({
             className="studio-action"
             type="button"
             onClick={save}
-            disabled={busy || saving || !dirty || conflict}
+            disabled={editorBusy || saving || !dirty || conflict}
           >
             <FloppyDisk size={16} aria-hidden="true" />{' '}
             {saving ? 'Saving…' : state.kind === 'error' ? 'Retry save' : 'Save draft'}
@@ -301,7 +351,7 @@ export function DraftEditor({
         <textarea
           className="studio-field min-h-16 py-2"
           maxLength={512}
-          disabled={busy}
+          disabled={editorBusy}
           value={graph.description ?? ''}
           onChange={event => {
             const description = event.target.value;
@@ -324,7 +374,8 @@ export function DraftEditor({
           draftName={capability.name}
           revision={revision}
           initial={revision === capability.headRevision ? deployment : undefined}
-          draftBusy={dirty || saving || busy}
+          draftBusy={dirty || saving || editorBusy}
+          draftInvalid={issues.length > 0}
           resend={resendNode?.config}
           httpsRequests={graph.nodes
             .filter(node => node.type === 'https-request')
@@ -371,16 +422,22 @@ export function DraftEditor({
           {error}
         </p>
       )}
-      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0 space-y-4">
           <section className="min-w-0 border border-line bg-panel" aria-label="Graph editor">
             <div className="flex flex-wrap items-start justify-between gap-2 p-3">
-              <NodePalette graph={graph} busy={busy} add={add} />
+              <NodePalette
+                graph={graph}
+                busy={editorBusy}
+                add={add}
+                source={suggestion?.source}
+                dismiss={() => setSuggestion(undefined)}
+              />
               <div className="flex flex-wrap gap-2">
                 <button
                   className="studio-button"
                   type="button"
-                  disabled={busy || !clipboard || !canAddNode(graph, 'arithmetic')}
+                  disabled={editorBusy || !clipboard || !canAddNode(graph, clipboard.node.type)}
                   onClick={() => {
                     if (clipboard) insertCopy(clipboard);
                   }}
@@ -391,7 +448,7 @@ export function DraftEditor({
                   className="studio-button"
                   type="button"
                   aria-label="Undo"
-                  disabled={Boolean(busy) || !history.past.length}
+                  disabled={editorBusy || !history.past.length}
                   onClick={() => dispatch({ kind: 'undo' })}
                 >
                   <ArrowCounterClockwise size={16} aria-hidden="true" />
@@ -400,7 +457,7 @@ export function DraftEditor({
                   className="studio-button"
                   type="button"
                   aria-label="Redo"
-                  disabled={Boolean(busy) || !history.future.length}
+                  disabled={editorBusy || !history.future.length}
                   onClick={() => dispatch({ kind: 'redo' })}
                 >
                   <ArrowClockwise size={16} aria-hidden="true" />
@@ -411,11 +468,16 @@ export function DraftEditor({
               graph={graph}
               selected={selected?.id}
               states={states}
-              busy={Boolean(busy)}
-              select={setSelectedId}
+              busy={editorBusy}
+              select={id => {
+                if (!configuringId) setSelectedId(id);
+              }}
               configure={configure}
               connect={connect}
               accepts={edge => canConnect(graph, edge)}
+              issues={issues}
+              suggest={(source, position) => setSuggestion({ source, position })}
+              removeConnection={removeConnection}
               move={(id, position) =>
                 edit(current => ({
                   ...current,
@@ -424,6 +486,47 @@ export function DraftEditor({
               }
             />
           </section>
+          {issues.length > 0 && (
+            <section className="border border-error/40 bg-panel p-4" aria-label="Graph validation">
+              <h2 className="font-semibold text-error">
+                {issues.length} graph {issues.length === 1 ? 'issue' : 'issues'}
+              </h2>
+              <p className="mt-1 text-sm text-muted">
+                Save your incomplete draft as you work. Resolve these issues before testing or
+                publishing.
+              </p>
+              <ul className="mt-3 grid gap-2 text-sm">
+                {issues.map((issue, index) => (
+                  <li
+                    key={index}
+                    className="flex flex-wrap items-start gap-2 border-t border-line pt-2"
+                  >
+                    {issue.nodeId && labels.has(issue.nodeId) && (
+                      <button
+                        type="button"
+                        disabled={editorBusy}
+                        className="text-left font-medium text-accent"
+                        onClick={event => configure(issue.nodeId!, event.currentTarget)}
+                      >
+                        {labels.get(issue.nodeId)}
+                      </button>
+                    )}
+                    <span className="break-words text-error">{issue.message}</span>
+                    {issue.connectionId && (
+                      <button
+                        type="button"
+                        disabled={editorBusy}
+                        className="text-xs underline"
+                        onClick={() => removeConnection(issue.connectionId!)}
+                      >
+                        Remove wire or binding
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section
             className="border border-line bg-panel p-4 sm:p-5"
             aria-labelledby="draft-test-title"
@@ -465,7 +568,9 @@ export function DraftEditor({
                   <button
                     className="studio-button"
                     type="button"
-                    disabled={busy || saving || dirty || !revision || conflict}
+                    disabled={
+                      editorBusy || saving || dirty || !revision || conflict || issues.length > 0
+                    }
                     onClick={execute}
                   >
                     <Play size={16} aria-hidden="true" /> {running ? 'Running…' : 'Run saved draft'}
@@ -519,114 +624,118 @@ export function DraftEditor({
             </div>
           </section>
         </div>
-        <fieldset
-          disabled={busy}
-          className="min-w-0 self-start border border-line bg-panel p-4 sm:p-5"
-        >
-          <legend className="sr-only">
-            Node settings
-            <StudioHelp topic="Node settings">
-              Select a graph node to edit its operation settings and ports. Save the draft after
-              applying changes.
-            </StudioHelp>
-          </legend>
-          <h2 className="text-lg font-semibold tracking-tight">Node settings</h2>
-          {selected ? (
-            <div className="mt-4 grid gap-3">
-              <label className="grid gap-1 text-xs text-muted">
-                Selected node
-                <select
-                  className="studio-field"
-                  value={selected.id}
-                  onChange={event => setSelectedId(event.target.value)}
-                >
-                  {graph.nodes.map((node, index) => (
-                    <option key={node.id} value={node.id}>
-                      {index + 1}. {nodeLabels[node.type]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="studio-button"
-                  onClick={event => configure(selected.id, event.currentTarget)}
-                >
-                  Configure node
-                </button>
-                {selected.type === 'arithmetic' && (
-                  <>
+        <aside className="min-w-0 self-start">
+          {configuringId ? (
+            <NodeConfiguration
+              key={configuringId}
+              original={graph}
+              nodeId={configuringId}
+              connections={connections}
+              pins={pins}
+              close={closeConfiguration}
+              apply={staged => {
+                edit(current => (current === graph ? staged : current));
+                closeConfiguration();
+              }}
+            />
+          ) : (
+            <fieldset
+              disabled={busy}
+              className="min-w-0 self-start border border-line bg-panel p-4 sm:p-5"
+            >
+              <legend className="sr-only">
+                Node settings
+                <StudioHelp topic="Node settings">
+                  Select a graph node to edit its operation settings and ports. Save the draft after
+                  applying changes.
+                </StudioHelp>
+              </legend>
+              <h2 className="text-lg font-semibold tracking-tight">Node settings</h2>
+              {selected ? (
+                <div className="mt-4 grid gap-3">
+                  <label className="grid gap-1 text-xs text-muted">
+                    Selected node
+                    <select
+                      className="studio-field"
+                      value={selected.id}
+                      onChange={event => setSelectedId(event.target.value)}
+                    >
+                      {graph.nodes.map((node, index) => (
+                        <option key={node.id} value={node.id}>
+                          {index + 1}. {nodeLabels[node.type]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       className="studio-button"
+                      onClick={event => configure(selected.id, event.currentTarget)}
+                    >
+                      Configure node
+                    </button>
+                    {canAddNode(graph, selected.type) && (
+                      <>
+                        <button
+                          type="button"
+                          className="studio-button"
+                          onClick={() => {
+                            setClipboard(copyNode(graph, selected));
+                            setClipboardStatus(
+                              `${nodeLabels[selected.type]} copied. Use Paste node on the canvas.`
+                            );
+                          }}
+                        >
+                          Copy node
+                        </button>
+                        <button
+                          type="button"
+                          className="studio-button"
+                          disabled={!canAddNode(graph, selected.type)}
+                          onClick={() => insertCopy(copyNode(graph, selected))}
+                        >
+                          Duplicate node
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="studio-button hover:text-error"
                       onClick={() => {
-                        setClipboard(copyNode(graph, selected));
-                        setClipboardStatus(
-                          `${nodeLabels[selected.type]} copied. Use Paste node on the canvas.`
+                        const linked =
+                          graphEdges(graph).some(
+                            edge =>
+                              edge.sourceNodeId === selected.id || edge.targetNodeId === selected.id
+                          ) ||
+                          graph.bindings?.some(binding => binding.targetNodeId === selected.id);
+                        if (
+                          linked &&
+                          !window.confirm('Remove this node and its connected wires and bindings?')
+                        )
+                          return;
+                        edit(current =>
+                          replaceNodes(
+                            current,
+                            current.nodes.filter(node => node.id !== selected.id)
+                          )
                         );
                       }}
                     >
-                      Copy node
+                      Remove node
                     </button>
-                    <button
-                      type="button"
-                      className="studio-button"
-                      disabled={!canAddNode(graph, selected.type)}
-                      onClick={() => insertCopy(copyNode(graph, selected))}
-                    >
-                      Duplicate node
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  className="studio-button hover:text-error"
-                  onClick={() => {
-                    const linked =
-                      graphEdges(graph).some(
-                        edge =>
-                          edge.sourceNodeId === selected.id || edge.targetNodeId === selected.id
-                      ) || graph.bindings?.some(binding => binding.targetNodeId === selected.id);
-                    if (
-                      linked &&
-                      !window.confirm('Remove this node and its connected wires and bindings?')
-                    )
-                      return;
-                    edit(current =>
-                      replaceNodes(
-                        current,
-                        current.nodes.filter(node => node.id !== selected.id)
-                      )
-                    );
-                  }}
-                >
-                  Remove node
-                </button>
-              </div>
-            </div>
-          ) : (
-            <p className="mt-3 text-sm text-muted">Add a node to start editing.</p>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-muted">Add a node to start editing.</p>
+              )}
+              <span className="sr-only" role="status">
+                {clipboardStatus}
+              </span>
+            </fieldset>
           )}
-          <span className="sr-only" role="status">
-            {clipboardStatus}
-          </span>
-        </fieldset>
+        </aside>
       </div>
-      {configuringId && (
-        <NodeConfiguration
-          key={configuringId}
-          original={graph}
-          nodeId={configuringId}
-          connections={connections}
-          pins={pins}
-          close={closeConfiguration}
-          apply={staged => {
-            edit(current => (current === graph ? staged : current));
-            closeConfiguration();
-          }}
-        />
-      )}
     </div>
   );
 }

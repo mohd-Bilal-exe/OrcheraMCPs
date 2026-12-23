@@ -237,12 +237,32 @@ it('authors, reads, validates and asserts a connected graph through authenticate
     ).toMatchObject({ structuredContent: { revision: 2 } });
     expect(await call('validate_tool', { capabilityId, revision: 2 })).toMatchObject({
       structuredContent: {
-        valid: true,
+        valid: false,
         unusedInputs: ['city'],
+        issues: [
+          expect.objectContaining({
+            code: 'unused-input',
+            nodeId: 'input',
+            handleId: 'argument:city',
+          }),
+        ],
         publishable: false,
         requiresOwnerTest: true,
       },
     });
+    expect(await call('get_draft', { capabilityId, revision: 2 })).toMatchObject({
+      structuredContent: {
+        handles: expect.arrayContaining([
+          expect.objectContaining({ nodeId: 'request', inputs: [] }),
+        ]),
+        issues: expect.arrayContaining([
+          expect.objectContaining({ code: 'unused-input', handleId: 'argument:city' }),
+        ]),
+      },
+    });
+    expect(
+      await call('test_tool', { capabilityId, revision: 2, arguments: { city: 'Delhi' } })
+    ).toMatchObject({ isError: true });
     const corrected: GraphDefinition = {
       ...weather,
       nodes: weather.nodes.map(node =>
@@ -265,8 +285,32 @@ it('authors, reads, validates and asserts a connected graph through authenticate
       ],
     };
     expect(
-      await call('save_draft', { capabilityId, expectedRevision: 2, graph: corrected })
+      await call('apply_graph_patch', {
+        capabilityId,
+        expectedRevision: 2,
+        operations: [
+          { op: 'upsert_node', node: corrected.nodes.find(node => node.type === 'https-request') },
+          { op: 'upsert_edge', edge: corrected.edges.at(-1) },
+          {
+            op: 'set_canvas_ports',
+            nodeId: 'request',
+            ports: { inputs: [{ id: 'parameter:city', label: 'City' }], outputs: [] },
+          },
+        ],
+      })
     ).toMatchObject({ structuredContent: { revision: 3 } });
+    expect(await call('get_draft', { capabilityId, revision: 3 })).toMatchObject({
+      structuredContent: {
+        handles: expect.arrayContaining([
+          expect.objectContaining({
+            nodeId: 'request',
+            inputs: [{ id: 'parameter:city', type: 'string', required: true }],
+          }),
+        ]),
+        issues: [],
+        graph: { canvasPorts: { request: { inputs: [{ id: 'parameter:city', label: 'City' }] } } },
+      },
+    });
     expect(await call('validate_tool', { capabilityId, revision: 3 })).toMatchObject({
       structuredContent: {
         valid: true,
@@ -297,6 +341,59 @@ it('authors, reads, validates and asserts a connected graph through authenticate
       },
     });
     expect(unauthorized.statusCode).toBe(401);
+
+    const structuredSchema = {
+      type: 'object',
+      properties: { data: { type: 'object' } },
+      required: ['data'],
+      additionalProperties: false,
+    } as const;
+    const structured: GraphDefinition = {
+      id: capabilityId,
+      revision: 3,
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'input',
+          type: 'tool-input',
+          specVersion: 1,
+          operation: 'arguments',
+          config: { schema: structuredSchema },
+        },
+        {
+          id: 'output',
+          type: 'tool-output',
+          specVersion: 1,
+          operation: 'result',
+          config: { schema: structuredSchema },
+        },
+      ],
+      edges: [
+        {
+          id: 'data',
+          sourceNodeId: 'input',
+          sourceHandleId: 'argument:data',
+          targetNodeId: 'output',
+          targetHandleId: 'result:data',
+        },
+      ],
+    };
+    expect(
+      await call('save_draft', { capabilityId, expectedRevision: 3, graph: structured })
+    ).toMatchObject({ structuredContent: { revision: 4 } });
+    const data = { entries: [{ id: 2, active: true }] };
+    const nested = { capabilityId, revision: 4, arguments: { data } };
+    expect(
+      await call('test_tool', { ...nested, expectedOutput: { data }, returnOutput: true })
+    ).toMatchObject({
+      structuredContent: { success: true, assertion: 'matched', output: { data } },
+    });
+    expect(
+      await call('test_tool', {
+        ...nested,
+        expectedOutput: { data: { entries: [{ id: 1, active: true }] } },
+      })
+    ).toMatchObject({ structuredContent: { success: false, assertion: 'mismatch' } });
   } finally {
     await client.close();
     await app.close();

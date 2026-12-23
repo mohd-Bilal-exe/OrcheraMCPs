@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
-import { nodeHandles } from '@orchera/contracts';
+import { nodeHandles, urlFields, requestUrl } from '@orchera/contracts';
 import type { GraphDefinition } from '@orchera/contracts';
 import {
   canConnect,
+  compatibleNodeTypes,
   copyNode,
   graphEdges,
   isPrimaryPort,
@@ -11,6 +12,28 @@ import {
   replaceNodes,
   starterGraph,
 } from './model';
+
+it('turns a fixed HTTPS path into a configured typed graph input without changing its destination', () => {
+  const fields = urlFields('https://example.test/Lucknow?format=3');
+  fields.path[0] = { mode: 'input', value: 'city' };
+  const url = requestUrl(fields);
+  expect(url).toBe('https://example.test/{city}?format=3');
+  const node = {
+    id: 'request',
+    specVersion: 1,
+    type: 'https-request',
+    operation: 'request',
+    config: { method: 'GET', url: url!, retry: 'never' },
+  } as const;
+  expect(nodeHandles(node).inputs).toEqual([
+    { id: 'parameter:city', type: 'string', required: true },
+  ]);
+  expect(isPrimaryPort(node, 'outputs', 'body')).toBe(true);
+  expect(
+    compatibleNodeTypes(starterGraph('draft'), { id: 'city', type: 'string', required: true })
+  ).toEqual(expect.arrayContaining(['https-request', 'json-parse', 'json-map']));
+  expect(requestUrl({ ...fields, origin: 'https://example.test/path' })).toBeUndefined();
+});
 
 it('copies incoming edges and constants with fresh IDs and leaves downstream wiring in place', () => {
   const starter = starterGraph('draft');

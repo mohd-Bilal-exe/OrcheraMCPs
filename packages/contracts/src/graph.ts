@@ -1,10 +1,18 @@
 import type { CompiledTopology } from './graph-topology.js';
 
-export type HandleType = 'string' | 'number' | 'integer' | 'boolean' | 'object';
+export const handleTypes = ['string', 'number', 'integer', 'boolean', 'object', 'array'] as const;
+export type HandleType = (typeof handleTypes)[number];
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | { readonly [key: string]: JsonValue }
+  | readonly JsonValue[];
 
 export interface ObjectSchema {
   readonly type: 'object';
-  readonly properties: Readonly<Record<string, { readonly type: Exclude<HandleType, 'object'> }>>;
+  readonly properties: Readonly<Record<string, { readonly type: HandleType }>>;
   readonly required: readonly string[];
   readonly additionalProperties: false;
 }
@@ -37,6 +45,8 @@ export interface HttpsRequestConfig {
   readonly retry: 'never';
   readonly credentialId?: string | undefined;
   readonly connectionId?: string | undefined;
+  readonly responseType?: 'object' | 'array' | undefined;
+  readonly bodyType?: 'object' | 'array' | undefined;
 }
 
 export interface ResendEmailConfig {
@@ -239,7 +249,7 @@ export const builtInNodeSpecs = {
     category: 'Connectivity',
     defaultConfig: { method: 'GET', url: '', retry: 'never' },
     configuration:
-      'Set method, canonical URL or template, and retry: never. Path and query placeholders create parameter:<name> string inputs. POST/PUT/PATCH accept a text body. Use connectionId and the approved credentialId for privileged requests. Credentials hide the response body; public reads are policy-controlled.',
+      'Set method, canonical URL or template, and retry: never. Path and query placeholders create parameter:<name> string inputs. POST/PUT/PATCH accept a text body, or a typed JSON body with bodyType: object or array. For an unauthenticated response, responseType: object or array exposes a typed json output alongside body and status. HEAD and credentialed requests expose status only. Use connectionId and the approved credentialId for privileged requests.',
     effect: 'https',
     inputs: [{ id: 'body', type: 'string', required: true }],
     outputs: [
@@ -276,6 +286,52 @@ export const builtInNodeSpecs = {
       { id: 'content', type: 'string', required: true },
     ],
     outputs: [{ id: 'emailId', type: 'string', required: true }],
+  },
+  'json-parse': {
+    version: 1,
+    type: 'json-parse',
+    operation: 'parse',
+    name: 'Parse JSON',
+    category: 'Data',
+    effect: 'deterministic',
+    defaultConfig: { resultType: 'object' },
+    configuration:
+      'Parse the text input as a JSON object or array. Set resultType to object or array. Returns the typed value.',
+    inputs: [{ id: 'text', type: 'string', required: true }],
+    outputs: [],
+  },
+  'json-select': {
+    version: 1,
+    type: 'json-select',
+    operation: 'select',
+    name: 'Select JSON field',
+    category: 'Data',
+    effect: 'deterministic',
+    defaultConfig: { sourceType: 'object', path: '', resultType: 'string' },
+    configuration:
+      'Set sourceType to object or array, path to a JSON Pointer such as /items/0/name, and resultType to the expected type. Connect data to the source port, then wire value.',
+    inputs: [],
+    outputs: [],
+  },
+  'json-map': {
+    version: 1,
+    type: 'json-map',
+    operation: 'map',
+    name: 'Map JSON object',
+    category: 'Data',
+    effect: 'deterministic',
+    defaultConfig: {
+      schema: {
+        type: 'object',
+        properties: { value: { type: 'string' } },
+        required: ['value'],
+        additionalProperties: false,
+      },
+    },
+    configuration:
+      'Declare the object schema; bind field:<name> inputs to literals or compatible upstream outputs. The object output contains the mapped fields.',
+    inputs: [],
+    outputs: [{ id: 'object', type: 'object', required: true }],
   },
 } as const satisfies { [K in NodeInstance['type']]: NodeSpec<Extract<NodeInstance, { type: K }>> };
 
@@ -322,6 +378,25 @@ export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
       readonly operation: 'send';
       readonly config: ResendEmailConfig;
     }
+  | {
+      readonly type: 'json-parse';
+      readonly operation: 'parse';
+      readonly config: { readonly resultType: 'object' | 'array' };
+    }
+  | {
+      readonly type: 'json-select';
+      readonly operation: 'select';
+      readonly config: {
+        readonly sourceType: 'object' | 'array';
+        readonly path: string;
+        readonly resultType: HandleType;
+      };
+    }
+  | {
+      readonly type: 'json-map';
+      readonly operation: 'map';
+      readonly config: { readonly schema: ObjectSchema };
+    }
 );
 
 export function nodeHandles(node: NodeInstance): {
@@ -335,16 +410,47 @@ export function nodeHandles(node: NodeInstance): {
     const request = builtInNodeSpecs['https-request'];
     return {
       inputs: [
-        ...(httpsBodyMethods.includes(node.config.method) ? request.inputs : []),
+        ...(httpsBodyMethods.includes(node.config.method)
+          ? request.inputs.map(handle => ({ ...handle, type: node.config.bodyType ?? handle.type }))
+          : []),
         ...(httpsRequestParameters(node.config) ?? []).map(({ name }) => ({
           id: `parameter:${name}`,
           type: 'string' as const,
           required: true,
         })),
       ],
-      outputs: node.config.credentialId
-        ? request.outputs.filter(handle => handle.id === 'status')
-        : request.outputs,
+      outputs:
+        node.config.credentialId || node.config.method === 'HEAD'
+          ? request.outputs.filter(handle => handle.id === 'status')
+          : [
+              ...request.outputs,
+              ...(node.config.responseType
+                ? [{ id: 'json', type: node.config.responseType, required: true } as const]
+                : []),
+            ],
+    };
+  }
+  if (node.type === 'json-parse') {
+    return {
+      inputs: spec.inputs,
+      outputs: [{ id: 'value', type: node.config.resultType, required: true }],
+    };
+  }
+  if (node.type === 'json-select') {
+    return {
+      inputs: [{ id: 'source', type: node.config.sourceType, required: true }],
+      outputs: [{ id: 'value', type: node.config.resultType, required: true }],
+    };
+  }
+  if (node.type === 'json-map') {
+    const { schema } = node.config;
+    return {
+      inputs: Object.entries(schema.properties).map(([name, property]) => ({
+        id: `field:${name}`,
+        type: property.type,
+        required: schema.required.includes(name),
+      })),
+      outputs: spec.outputs,
     };
   }
   const isInput = node.type === 'tool-input';
@@ -367,7 +473,7 @@ export function handleConnectionIssue(source: NodeHandle, target: NodeHandle) {
   if (target.required && !source.required) return 'optional-output' as const;
 }
 
-export type LiteralValue = string | number | boolean;
+export type LiteralValue = Exclude<JsonValue, null>;
 
 export type BindingSource =
   | { readonly kind: 'literal'; readonly value: LiteralValue }
@@ -401,7 +507,7 @@ export interface NodeCanvasPorts {
 
 export interface GraphDefinition {
   readonly description?: string | undefined;
-  readonly bindings?: readonly GraphBinding[];
+  readonly bindings?: readonly GraphBinding[] | undefined;
   readonly positions?: Readonly<Record<string, Readonly<{ x: number; y: number }>>> | undefined;
   readonly canvasPorts?: Readonly<Record<string, NodeCanvasPorts>> | undefined;
   readonly schemaVersion: 1;

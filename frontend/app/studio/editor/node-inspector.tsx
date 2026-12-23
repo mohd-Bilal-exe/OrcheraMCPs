@@ -1,26 +1,31 @@
 'use client';
 
-import { StudioHelp } from '../studio-help';
 import {
+  handleTypes,
+  urlFields,
+  requestUrl,
+  httpsBodyMethods,
   httpsMethods,
   httpsRequestParameters,
-  isResendMailbox,
   nodeHandles,
+  isResendMailbox,
 } from '@orchera/contracts';
 import type {
   CanvasPort,
   GraphDefinition,
+  HandleType,
   HttpsRequestConfig,
   LiteralValue,
   NodeHandle,
   NodeInstance,
   ObjectSchema,
   ProjectConnection,
+  RequestFields,
+  RequestValue,
   ResendEmailConfig,
 } from '@orchera/contracts';
 import type { ProjectPinMetadata } from '../data';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import {
   canConnect,
   connectedPorts,
@@ -35,17 +40,162 @@ import {
   validLiteral,
 } from './model';
 import type { DraftEdge } from './model';
+import { StudioHelp } from '../studio-help';
 
-const fieldTypes = ['number', 'integer', 'string', 'boolean'] as const;
-type Field = { name: string; type: (typeof fieldTypes)[number]; required: boolean };
+type PendingFields = (key: string, invalid: boolean) => void;
+const uuidPattern = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+const validName = (name: string) =>
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
+  !['__proto__', 'constructor', 'prototype'].includes(name);
 
-function usePendingFields(pending: PendingFields, key: string, dirty: boolean) {
-  useEffect(() => {
-    pending(key, dirty);
-    return () => pending(key, false);
-  }, [pending, key, dirty]);
+function TypeSelect({
+  value,
+  change,
+  types = handleTypes,
+}: {
+  value: HandleType;
+  change: (type: HandleType) => void;
+  types?: readonly HandleType[];
+}) {
+  return (
+    <select
+      className="studio-field"
+      value={value}
+      onChange={event => change(event.target.value as HandleType)}
+    >
+      {types.map(type => (
+        <option key={type}>{type}</option>
+      ))}
+    </select>
+  );
 }
 
+type SchemaField = { name: string; type: HandleType; required: boolean };
+function SchemaFields({
+  schema,
+  apply,
+  pending,
+}: {
+  schema: ObjectSchema;
+  apply: (schema: ObjectSchema) => void;
+  pending: PendingFields;
+}) {
+  const [fields, setFields] = useState<SchemaField[]>(() =>
+    Object.entries(schema.properties).map(([name, property]) => ({
+      name,
+      type: property.type,
+      required: schema.required.includes(name),
+    }))
+  );
+  const [error, setError] = useState('');
+  function change(next: SchemaField[]) {
+    setFields(next);
+    const names = next.map(field => field.name);
+    const invalid = names.some(name => !validName(name)) || new Set(names).size !== names.length;
+    pending('schema', invalid);
+    setError(invalid ? 'Use unique field names containing letters, digits and underscores.' : '');
+    if (!invalid)
+      apply({
+        type: 'object',
+        properties: Object.fromEntries(next.map(field => [field.name, { type: field.type }])),
+        required: next.filter(field => field.required).map(field => field.name),
+        additionalProperties: false,
+      });
+  }
+  function update(index: number, patch: Partial<SchemaField>) {
+    change(fields.map((field, position) => (position === index ? { ...field, ...patch } : field)));
+  }
+  return (
+    <div className="grid gap-3">
+      {fields.map((field, index) => (
+        <div key={index} className="grid gap-2 border-b border-line pb-3">
+          <label className="grid gap-1 text-xs text-muted">
+            Field name
+            <input
+              value={field.name}
+              onChange={event => update(index, { name: event.target.value })}
+              className="studio-field font-mono"
+            />
+          </label>
+          <label className="grid gap-1 text-xs text-muted">
+            Type
+            <TypeSelect value={field.type} change={type => update(index, { type })} />
+          </label>
+          <div className="flex justify-between gap-2">
+            <label className="flex gap-2 text-xs text-muted">
+              <input
+                type="checkbox"
+                checked={field.required}
+                onChange={event => update(index, { required: event.target.checked })}
+              />
+              Required
+            </label>
+            <button
+              type="button"
+              className="text-xs text-muted hover:text-error"
+              onClick={() => change(fields.filter((_, position) => position !== index))}
+            >
+              Remove field
+            </button>
+          </div>
+        </div>
+      ))}
+      {error && (
+        <p role="alert" className="text-xs text-error">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        className="studio-button justify-self-start"
+        onClick={() => {
+          let index = fields.length + 1;
+          while (fields.some(field => field.name === `field_${index}`)) index++;
+          change([...fields, { name: `field_${index}`, type: 'string', required: true }]);
+        }}
+      >
+        Add field
+      </button>
+    </div>
+  );
+}
+
+function ValueEditor({
+  field,
+  change,
+  disabled,
+}: {
+  field: RequestValue;
+  change: (value: RequestValue) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="grid gap-1">
+      <select
+        aria-label="Value source"
+        disabled={disabled}
+        className="studio-field"
+        value={field.mode}
+        onChange={event =>
+          change({ mode: event.target.value === 'input' ? 'input' : 'fixed', value: field.value })
+        }
+      >
+        <option value="fixed">Fixed value</option>
+        <option value="input">Graph input</option>
+      </select>
+      <input
+        aria-label={field.mode === 'input' ? 'Handle name' : 'Fixed value'}
+        className="studio-field font-mono"
+        readOnly={disabled}
+        value={field.value}
+        maxLength={512}
+        onChange={event => change({ ...field, value: event.target.value })}
+        placeholder={field.mode === 'input' ? 'city' : 'value'}
+      />
+      {field.mode === 'input' && <span className="text-xs text-muted">Input handle · string</span>}
+    </div>
+  );
+}
 function HttpsRequestFields({
   config,
   apply,
@@ -57,72 +207,59 @@ function HttpsRequestFields({
   pending: PendingFields;
   connections: readonly ProjectConnection[];
 }) {
-  const [url, setUrl] = useState(config.url);
-  const [method, setMethod] = useState(config.method);
-  const [credentialId, setCredentialId] = useState(config.credentialId ?? '');
-  const [connectionId, setConnectionId] = useState(config.connectionId ?? '');
-  const approved = connections.filter(item => item.kind === 'https' && item.status === 'approved');
-  const selected = approved.find(item => item.id === connectionId);
+  const [fields, setFields] = useState(() => urlFields(config.url));
   const [error, setError] = useState('');
-  usePendingFields(
-    pending,
-    'request',
-    url !== config.url ||
-      method !== config.method ||
-      credentialId !== (config.credentialId ?? '') ||
-      connectionId !== (config.connectionId ?? '')
-  );
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const destination = url.trim();
-    const credential = credentialId.trim();
-    if (
-      credential &&
-      !/^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(credential)
-    ) {
-      setError('Enter a valid project credential ID.');
-      return;
-    }
-    const next: HttpsRequestConfig = {
-      url: destination,
-      method,
-      retry: 'never',
-      ...(credential ? { credentialId: credential } : {}),
-      ...(connectionId ? { connectionId } : {}),
-    };
-    if (!httpsRequestParameters(next)) {
-      setError('Enter a canonical HTTPS URL with optional whole path or query value parameters.');
-      return;
-    }
-    setError('');
-    setUrl(destination);
-    setCredentialId(credential);
-    apply(next);
+  const approved = connections.filter(item => item.kind === 'https' && item.status === 'approved');
+  const selected = approved.find(item => item.id === config.connectionId);
+  function updateFields(next: RequestFields) {
+    setFields(next);
+    const url = requestUrl(next);
+    pending('request', url === undefined);
+    setError(
+      url === undefined
+        ? 'Enter a valid fixed HTTPS origin, path and query values. Graph input names must begin with a letter.'
+        : ''
+    );
+    if (url !== undefined) apply({ ...config, url });
   }
-
   return (
-    <form className="grid gap-3" onSubmit={submit}>
+    <div className="grid gap-3">
       <label className="grid gap-1 text-xs text-muted">
         Project connection
         <select
           className="studio-field"
-          value={connectionId}
+          value={config.connectionId ?? ''}
           onChange={event => {
-            const id = event.target.value;
-            const connection = approved.find(item => item.id === id);
-            setConnectionId(id);
-            setCredentialId(connection?.credentialId ?? '');
-            if (connection) {
-              setUrl(connection.url);
-              const allowed = httpsMethods.filter(value => connection.operations.includes(value));
-              if (!allowed.includes(method)) setMethod(allowed[0] ?? 'GET');
-            }
+            const connection = approved.find(item => item.id === event.target.value);
+            const allowed = httpsMethods.filter(method => connection?.operations.includes(method));
+            const url = connection?.url ?? config.url;
+            setFields(urlFields(url));
+            setError('');
+            pending('request', false);
+            const method =
+              connection && !allowed.includes(config.method)
+                ? (allowed[0] ?? 'GET')
+                : config.method;
+            const next: HttpsRequestConfig = {
+              url,
+              method,
+              retry: 'never',
+              ...(config.bodyType && httpsBodyMethods.includes(method)
+                ? { bodyType: config.bodyType }
+                : {}),
+              ...(connection ? { connectionId: connection.id } : {}),
+              ...(connection?.credentialId
+                ? { credentialId: connection.credentialId }
+                : config.responseType && method !== 'HEAD'
+                  ? { responseType: config.responseType }
+                  : {}),
+            };
+            apply(next);
           }}
         >
           <option value="">Public HTTPS request</option>
-          {connectionId && !selected && (
-            <option value={connectionId}>Unavailable connection</option>
+          {config.connectionId && !selected && (
+            <option value={config.connectionId}>Unavailable connection</option>
           )}
           {approved.map(item => (
             <option key={item.id} value={item.id}>
@@ -135,199 +272,208 @@ function HttpsRequestFields({
         Method
         <select
           className="studio-field"
-          value={method}
+          value={config.method}
           onChange={event => {
-            const value = httpsMethods.find(item => item === event.target.value);
-            if (value) setMethod(value);
+            const method = httpsMethods.find(item => item === event.target.value);
+            if (method)
+              apply({
+                ...config,
+                method,
+                bodyType: httpsBodyMethods.includes(method) ? config.bodyType : undefined,
+                responseType: method === 'HEAD' ? undefined : config.responseType,
+              });
           }}
         >
           {httpsMethods
-            .filter(value => !selected || selected.operations.includes(value))
-            .map(value => (
-              <option key={value}>{value}</option>
+            .filter(method => !selected || selected.operations.includes(method))
+            .map(method => (
+              <option key={method}>{method}</option>
             ))}
         </select>
       </label>
       <label className="grid gap-1 text-xs text-muted">
-        Approved HTTPS URL or template
+        HTTPS origin (or paste an existing URL)
         <input
           className="studio-field font-mono"
-          type="text"
-          inputMode="url"
-          value={url}
-          required
+          value={fields.origin}
+          placeholder="https://api.example.com"
           readOnly={Boolean(selected)}
-          maxLength={2048}
-          onChange={event => setUrl(event.target.value)}
+          onChange={event => {
+            const value = event.target.value;
+            const imported = urlFields(value);
+            if (
+              imported.origin &&
+              httpsRequestParameters({ method: 'GET', url: value, retry: 'never' }) !== undefined
+            ) {
+              setFields(imported);
+              setError('');
+              pending('request', false);
+              apply({ ...config, url: value });
+            } else updateFields({ ...fields, origin: value });
+          }}
         />
       </label>
-      <p className="text-xs text-muted">
-        Use {'{parameter}'} in a whole path segment or query value, then connect the generated input
-        port. Public reads follow project policy. Other requests require an approved project
-        connection.
-      </p>
-      <label className="grid gap-1 text-xs text-muted">
-        Project credential ID (optional)
-        <input
-          className="studio-field font-mono"
-          value={credentialId}
-          maxLength={36}
-          readOnly={Boolean(selected)}
-          onChange={event => setCredentialId(event.target.value)}
-        />
-      </label>
-      {credentialId.trim() && (
-        <p className="text-xs text-muted">
-          A credentialed request exposes only the response status.
-        </p>
-      )}
-      {method !== 'GET' && method !== 'HEAD' && (
-        <p className="text-xs text-muted">
-          This operation may change external data. Draft tests require owner confirmation.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-error">
-          {error}
-        </p>
-      )}
-      <button className="studio-button justify-self-start" type="submit">
-        Stage request settings
-      </button>
-    </form>
-  );
-}
-
-function SchemaFields({
-  schema,
-  apply,
-  pending,
-}: {
-  schema: ObjectSchema;
-  apply: (schema: ObjectSchema) => void;
-  pending: PendingFields;
-}) {
-  const [fields, setFields] = useState<Field[]>(() =>
-    Object.entries(schema.properties).map(([name, property]) => ({
-      name,
-      type: property.type,
-      required: schema.required.includes(name),
-    }))
-  );
-  const [error, setError] = useState('');
-  usePendingFields(
-    pending,
-    'schema',
-    fields.length !== Object.keys(schema.properties).length ||
-      fields.some(
-        field =>
-          !Object.hasOwn(schema.properties, field.name) ||
-          schema.properties[field.name]?.type !== field.type ||
-          schema.required.includes(field.name) !== field.required
-      ) ||
-      new Set(fields.map(field => field.name)).size !== fields.length
-  );
-  function update(index: number, patch: Partial<Field>) {
-    setFields(previous =>
-      previous.map((field, position) => (position === index ? { ...field, ...patch } : field))
-    );
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const names = fields.map(field => field.name);
-    if (
-      new Set(names).size !== names.length ||
-      names.some(
-        name =>
-          !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
-          ['__proto__', 'constructor', 'prototype'].includes(name)
-      )
-    ) {
-      setError(
-        'Use unique field names made of letters, digits or underscores, starting with a letter or underscore.'
-      );
-      return;
-    }
-    setError('');
-    apply({
-      type: 'object',
-      properties: Object.fromEntries(fields.map(field => [field.name, { type: field.type }])),
-      required: fields.filter(field => field.required).map(field => field.name),
-      additionalProperties: false,
-    });
-  }
-
-  return (
-    <form onSubmit={submit} className="grid gap-3">
-      {fields.map((field, index) => (
-        <div key={index} className="grid gap-2 border-b border-line pb-3">
-          <label className="grid gap-1 text-xs text-muted">
-            Field {index + 1} name
-            <input
-              required
-              value={field.name}
-              onChange={event => update(index, { name: event.target.value })}
-              className="studio-field font-mono"
+      <section className="grid gap-2">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold">Path segments</h3>
+          <button
+            type="button"
+            className="text-xs text-accent"
+            disabled={Boolean(selected)}
+            onClick={() =>
+              updateFields({ ...fields, path: [...fields.path, { mode: 'fixed', value: '' }] })
+            }
+          >
+            + Add segment
+          </button>
+        </div>
+        {fields.path.map((field, index) => (
+          <div className="grid gap-1 border border-line p-2" key={index}>
+            <div className="flex justify-between text-xs text-muted">
+              <span>Segment {index + 1}</span>
+              <button
+                type="button"
+                disabled={Boolean(selected)}
+                onClick={() =>
+                  updateFields({ ...fields, path: fields.path.filter((_, i) => i !== index) })
+                }
+              >
+                Remove
+              </button>
+            </div>
+            <ValueEditor
+              field={field}
+              disabled={Boolean(selected)}
+              change={value =>
+                updateFields({
+                  ...fields,
+                  path: fields.path.map((part, i) => (i === index ? value : part)),
+                })
+              }
             />
-          </label>
-          <label className="grid gap-1 text-xs text-muted">
-            Field {index + 1} type
-            <select
-              value={field.type}
-              onChange={event => update(index, { type: event.target.value as Field['type'] })}
-              className="studio-field"
-            >
-              {fieldTypes.map(type => (
-                <option key={type}>{type}</option>
-              ))}
-            </select>
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 text-xs text-muted">
+          </div>
+        ))}
+      </section>
+      <section className="grid gap-2">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold">Query parameters</h3>
+          <button
+            type="button"
+            className="text-xs text-accent"
+            disabled={Boolean(selected)}
+            onClick={() =>
+              updateFields({
+                ...fields,
+                query: [...fields.query, { key: 'parameter', mode: 'fixed', value: '' }],
+              })
+            }
+          >
+            + Add parameter
+          </button>
+        </div>
+        {fields.query.map((field, index) => (
+          <div key={index} className="grid gap-1 border border-line p-2">
+            <label className="grid gap-1 text-xs text-muted">
+              Query key
               <input
-                type="checkbox"
-                checked={field.required}
-                onChange={event => update(index, { required: event.target.checked })}
-                className="accent-accent"
-              />{' '}
-              Required
+                className="studio-field font-mono"
+                value={field.key}
+                readOnly={Boolean(selected)}
+                onChange={event =>
+                  updateFields({
+                    ...fields,
+                    query: fields.query.map((part, i) =>
+                      i === index ? { ...part, key: event.target.value } : part
+                    ),
+                  })
+                }
+              />
             </label>
+            <ValueEditor
+              field={field}
+              disabled={Boolean(selected)}
+              change={value =>
+                updateFields({
+                  ...fields,
+                  query: fields.query.map((part, i) =>
+                    i === index ? { ...part, ...value } : part
+                  ),
+                })
+              }
+            />
             <button
-              className="text-xs text-muted hover:text-error"
               type="button"
+              disabled={Boolean(selected)}
+              className="justify-self-end text-xs text-muted"
               onClick={() =>
-                setFields(previous => previous.filter((_value, position) => index !== position))
+                updateFields({ ...fields, query: fields.query.filter((_, i) => i !== index) })
               }
             >
-              Remove field
+              Remove
             </button>
           </div>
-        </div>
-      ))}
+        ))}
+      </section>
+      <div className="grid gap-1 text-xs text-muted">
+        <span>Request preview</span>
+        <code className="break-all border border-line bg-deep p-2">
+          {selected ? config.url : (requestUrl(fields) ?? 'Invalid destination')}
+        </code>
+      </div>
+      {httpsBodyMethods.includes(config.method) && (
+        <label className="grid gap-1 text-xs text-muted">
+          Request body type
+          <select
+            className="studio-field"
+            value={config.bodyType ?? ''}
+            onChange={event =>
+              apply({
+                ...config,
+                bodyType:
+                  event.target.value === 'object' || event.target.value === 'array'
+                    ? event.target.value
+                    : undefined,
+              })
+            }
+          >
+            <option value="">Raw text</option>
+            <option value="object">JSON object</option>
+            <option value="array">JSON array</option>
+          </select>
+        </label>
+      )}
+      {config.credentialId || config.method === 'HEAD' ? (
+        <p className="text-xs text-muted">This request exposes response status only.</p>
+      ) : (
+        <label className="grid gap-1 text-xs text-muted">
+          Response output
+          <select
+            className="studio-field"
+            value={config.responseType ?? ''}
+            onChange={event =>
+              apply({
+                ...config,
+                responseType:
+                  event.target.value === 'object' || event.target.value === 'array'
+                    ? event.target.value
+                    : undefined,
+              })
+            }
+          >
+            <option value="">Status and raw text</option>
+            <option value="object">Status, raw text and JSON object</option>
+            <option value="array">Status, raw text and JSON array</option>
+          </select>
+        </label>
+      )}
       {error && (
-        <p role="alert" className="text-sm text-error">
+        <p role="alert" className="text-xs text-error">
           {error}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button
-          className="studio-button"
-          type="button"
-          onClick={() =>
-            setFields(previous => [...previous, { name: '', type: 'number', required: true }])
-          }
-        >
-          Add field
-        </button>
-        <button className="studio-button" type="submit">
-          Stage schema
-        </button>
-      </div>
-    </form>
+    </div>
   );
 }
-
 function InputSource({
   graph,
   node,
@@ -341,8 +487,8 @@ function InputSource({
   node: NodeInstance;
   handle: NodeHandle;
   connect: (edge: Omit<DraftEdge, 'id'>) => void;
-  clear: (handleId: string) => void;
-  literal: (handleId: string, value: LiteralValue) => void;
+  clear: () => void;
+  literal: (value: LiteralValue) => void;
   pending: PendingFields;
 }) {
   const candidates = graph.nodes.flatMap((source, index) =>
@@ -354,7 +500,7 @@ function InputSource({
         targetHandleId: handle.id,
       };
       return canConnect(graph, edge)
-        ? [{ edge, title: `${index + 1}. ${nodeLabels[source.type]} · ${output.id}` }]
+        ? [{ edge, title: `${index + 1}. ${nodeLabels[source.type]} · ${portLabel(output.id)}` }]
         : [];
     })
   );
@@ -364,90 +510,204 @@ function InputSource({
   const binding = graph.bindings?.find(
     item => item.targetNodeId === node.id && item.targetHandleId === handle.id
   );
-  const active =
-    edge &&
-    candidates.findIndex(
-      item =>
-        item.edge.sourceNodeId === edge.sourceNodeId &&
-        item.edge.sourceHandleId === edge.sourceHandleId
-    );
-  const constant = binding?.source.kind === 'literal' ? JSON.stringify(binding.source.value) : '';
-  const [value, setValue] = useState(constant);
+  const initialLiteral = binding?.source.kind === 'literal';
+  const [fixed, setFixed] = useState(initialLiteral);
+  const [value, setValue] = useState(
+    binding?.source.kind === 'literal'
+      ? handle.type === 'string'
+        ? String(binding.source.value)
+        : JSON.stringify(binding.source.value)
+      : ''
+  );
   const [error, setError] = useState('');
-  usePendingFields(pending, `constant:${handle.id}`, value !== constant);
-
-  function applyConstant(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const key = `constant:${handle.id}`;
+  useEffect(() => () => pending(key, false), [key, pending]);
+  const active = edge
+    ? candidates.findIndex(
+        item =>
+          item.edge.sourceNodeId === edge.sourceNodeId &&
+          item.edge.sourceHandleId === edge.sourceHandleId
+      )
+    : -1;
+  function changeValue(text: string) {
+    setValue(text);
     try {
-      const parsed: unknown = JSON.parse(value);
+      const parsed: unknown = handle.type === 'string' ? text : JSON.parse(text);
       if (!validLiteral(parsed, handle.type)) throw new Error();
-      literal(handle.id, parsed as LiteralValue);
-      setValue(JSON.stringify(parsed));
+      literal(parsed as LiteralValue);
+      pending(key, false);
       setError('');
     } catch {
-      setError(`Enter a JSON ${handle.type}.`);
+      pending(key, true);
+      setError(`Enter a JSON ${handle.type} value.`);
     }
   }
-
   return (
-    <div className="space-y-2 border-t border-line pt-3">
+    <div className="grid gap-2 border-t border-line pt-3">
       <label className="grid gap-1 text-xs text-muted">
-        {handle.id.replace('result:', '')} source
+        {portLabel(handle.id)} · {handle.type} {handle.required ? '· required' : ''}
         <select
           className="studio-field"
-          value={active !== undefined && active >= 0 ? active : constant ? 'literal' : ''}
+          value={fixed ? 'literal' : active >= 0 ? String(active) : ''}
           onChange={event => {
             const option = event.target.value;
-            if (option === 'literal') return;
-            setValue('');
+            setFixed(option === 'literal');
             setError('');
-            if (!option) clear(handle.id);
-            else {
-              const candidate = candidates[Number(option)];
-              if (candidate) connect(candidate.edge);
+            pending(key, false);
+            if (option === 'literal') {
+              clear();
+              changeValue(
+                value ||
+                  (handle.type === 'string'
+                    ? ''
+                    : handle.type === 'object'
+                      ? '{}'
+                      : handle.type === 'array'
+                        ? '[]'
+                        : handle.type === 'boolean'
+                          ? 'false'
+                          : '0')
+              );
+            } else {
+              setValue('');
+              if (option && candidates[Number(option)]) connect(candidates[Number(option)]!.edge);
+              else clear();
             }
           }}
         >
           <option value="">Unconnected</option>
-          {constant && <option value="literal">Constant {constant}</option>}
-          {candidates.map(({ edge: candidate, title }, index) => (
-            <option
-              key={JSON.stringify([candidate.sourceNodeId, candidate.sourceHandleId])}
-              value={index}
-            >
+          <option value="literal">Fixed value</option>
+          {candidates.map(({ edge, title }, index) => (
+            <option key={`${edge.sourceNodeId}:${edge.sourceHandleId}`} value={index}>
               {title}
             </option>
           ))}
         </select>
       </label>
-      {handle.type !== 'object' && (
-        <form onSubmit={applyConstant} className="space-y-2">
-          <label className="grid gap-1 text-xs text-muted">
-            {handle.id.replace('result:', '')} constant
-            <input
-              className="studio-field font-mono"
-              value={value}
-              onChange={event => setValue(event.target.value)}
-              placeholder={
-                handle.type === 'string' ? '"text"' : handle.type === 'boolean' ? 'true' : '0'
-              }
-            />
-          </label>
-          <button className="studio-button" type="submit" disabled={!value.trim()}>
-            Stage constant
-          </button>
-          {error && (
-            <p role="alert" className="text-xs text-error">
-              {error}
-            </p>
-          )}
-        </form>
+      {fixed && (
+        <textarea
+          className="studio-field min-h-14 font-mono"
+          aria-label={`${portLabel(handle.id)} fixed value`}
+          value={value}
+          onChange={event => changeValue(event.target.value)}
+        />
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-error">
+          {error}
+        </p>
       )}
     </div>
   );
 }
-
-type PendingFields = (key: string, dirty: boolean) => void;
+function ToolPinFields({
+  pinId,
+  pins,
+  apply,
+  pending,
+}: {
+  pinId: string;
+  pins: readonly ProjectPinMetadata[];
+  apply: (value: string) => void;
+  pending: PendingFields;
+}) {
+  const [value, setValue] = useState(pinId);
+  return (
+    <label className="grid gap-1 text-xs text-muted">
+      Project tool pin
+      <input
+        className="studio-field font-mono"
+        list="project-tool-pins"
+        value={value}
+        onChange={event => {
+          const next = event.target.value;
+          setValue(next);
+          const valid = !next || uuidPattern.test(next);
+          pending('pin', !valid);
+          if (valid) apply(next);
+        }}
+      />
+      <datalist id="project-tool-pins">
+        {pins.map(pin => (
+          <option key={pin.id} value={pin.id}>
+            {pin.snapshot.name}
+          </option>
+        ))}
+      </datalist>
+    </label>
+  );
+}
+function ResendFields({
+  config,
+  apply,
+  pending,
+}: {
+  config: ResendEmailConfig;
+  apply: (config: ResendEmailConfig) => void;
+  pending: PendingFields;
+}) {
+  const [sender, setSender] = useState(config.sender);
+  const [recipients, setRecipients] = useState(config.recipients.join('\n'));
+  const [credential, setCredential] = useState(config.credentialId);
+  function update(address: string, list: string, key: string, format: ResendEmailConfig['format']) {
+    setSender(address);
+    setRecipients(list);
+    setCredential(key);
+    const recipientsList = list
+      .split(/\r?\n/)
+      .map(value => value.trim())
+      .filter(Boolean);
+    const valid =
+      (!address || isResendMailbox(address)) &&
+      (!key || uuidPattern.test(key)) &&
+      recipientsList.length <= 32 &&
+      new Set(recipientsList).size === recipientsList.length &&
+      recipientsList.every(isResendMailbox);
+    pending('resend', !valid);
+    if (valid) apply({ sender: address, recipients: recipientsList, credentialId: key, format });
+  }
+  return (
+    <div className="grid gap-3">
+      <label className="grid gap-1 text-xs text-muted">
+        Sender email
+        <input
+          className="studio-field"
+          value={sender}
+          onChange={event => update(event.target.value, recipients, credential, config.format)}
+        />
+      </label>
+      <label className="grid gap-1 text-xs text-muted">
+        Recipient allowlist (one per line)
+        <textarea
+          className="studio-field min-h-20"
+          value={recipients}
+          onChange={event => update(sender, event.target.value, credential, config.format)}
+        />
+      </label>
+      <label className="grid gap-1 text-xs text-muted">
+        Project credential ID
+        <input
+          className="studio-field font-mono"
+          value={credential}
+          onChange={event => update(sender, recipients, event.target.value, config.format)}
+        />
+      </label>
+      <label className="grid gap-1 text-xs text-muted">
+        Content format
+        <select
+          className="studio-field"
+          value={config.format}
+          onChange={event =>
+            update(sender, recipients, credential, event.target.value === 'html' ? 'html' : 'text')
+          }
+        >
+          <option value="text">Plain text</option>
+          <option value="html">HTML</option>
+        </select>
+      </label>
+    </div>
+  );
+}
 
 export function NodeConfiguration({
   original,
@@ -464,395 +724,249 @@ export function NodeConfiguration({
   connections: readonly ProjectConnection[];
   pins: readonly ProjectPinMetadata[];
 }) {
-  const [graph, setGraph] = useState(original);
-  const [pendingFields, setPendingFields] = useState<ReadonlySet<string>>(() => new Set());
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [node, setNode] = useState(() => original.nodes.find(item => item.id === nodeId)!);
+  const inspector = useRef<HTMLElement>(null);
   useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
+    inspector.current?.focus({ preventScroll: true });
   }, []);
-
-  const reportPending = useCallback<PendingFields>((key, dirty) => {
-    setPendingFields(previous => {
-      if (previous.has(key) === dirty) return previous;
-      const next = new Set(previous);
-      if (dirty) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }, []);
-
-  const node = graph.nodes.find(item => item.id === nodeId);
-  if (!node) return null;
+  const [draft, setDraft] = useState(original);
+  const [pendingFields, setPendingFields] = useState<ReadonlySet<string>>(() => new Set());
+  const pending = useCallback<PendingFields>(
+    (key, invalid) =>
+      setPendingFields(previous => {
+        if (previous.has(key) === invalid) return previous;
+        const next = new Set(previous);
+        if (invalid) next.add(key);
+        else next.delete(key);
+        return next;
+      }),
+    []
+  );
+  const graph = replaceNodes(
+    draft,
+    draft.nodes.map(item => (item.id === nodeId ? node : item))
+  );
   const handles = nodeHandles(node);
-  const ports = savedCanvasPorts(graph, node.id);
-  const connected = connectedPorts(graph).get(node.id);
+  const ports = savedCanvasPorts(graph, nodeId);
+  const linked = connectedPorts(graph).get(nodeId);
   const targets = new Set(graph.edges.map(edge => edge.id));
   const bindings = new Set(graph.bindings?.map(binding => binding.id));
   const removals =
     original.edges.filter(edge => !targets.has(edge.id)).length +
     (original.bindings ?? []).filter(binding => !bindings.has(binding.id)).length;
-
-  function update(next: NodeInstance) {
-    setGraph(current =>
-      replaceNodes(
-        current,
-        current.nodes.map(item => (item.id === next.id ? next : item))
-      )
-    );
-  }
-
+  const changed = node !== original.nodes.find(item => item.id === nodeId) || draft !== original;
   return (
-    <dialog
-      ref={dialog}
+    <section
+      ref={inspector}
+      tabIndex={-1}
       aria-labelledby="node-configuration-title"
-      className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto border border-line bg-panel text-foreground backdrop:bg-black/65"
-      onCancel={event => {
-        event.preventDefault();
-        event.currentTarget.close();
-        close();
+      className="min-w-0 border border-line bg-panel xl:max-h-[78dvh] xl:overflow-y-auto"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !inspector.current?.querySelector(':popover-open')) {
+          event.preventDefault();
+          close();
+        }
       }}
     >
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-panel px-5 py-4">
-        <h2 id="node-configuration-title" className="text-lg font-semibold">
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-panel px-4 py-3">
+        <h2 id="node-configuration-title" className="font-semibold">
           Configure {nodeLabels[node.type]}
           <StudioHelp topic="Configure node">
-            Apply changes to update this node in the editor. Cancel discards the modal edits.
+            Inputs and ports preview as you edit. Apply saves the settings as a single undoable
+            change.
           </StudioHelp>
         </h2>
-        <button
-          type="button"
-          className="studio-button"
-          onClick={() => {
-            dialog.current?.close();
-            close();
-          }}
-        >
+        <button type="button" className="studio-button" onClick={close}>
           Cancel
         </button>
       </header>
-      <div className="space-y-5 p-5">
-        {(node.type === 'tool-input' || node.type === 'tool-output') && (
+      <div className="space-y-4 p-4">
+        {(node.type === 'tool-input' ||
+          node.type === 'tool-output' ||
+          node.type === 'json-map') && (
           <SchemaFields
-            key={JSON.stringify(node.config.schema)}
             schema={node.config.schema}
-            pending={reportPending}
-            apply={schema => update({ ...node, config: { schema } })}
+            pending={pending}
+            apply={schema => setNode({ ...node, config: { schema } })}
           />
         )}
         {node.type === 'https-request' && (
           <HttpsRequestFields
-            key={JSON.stringify(node.config)}
             config={node.config}
+            pending={pending}
             connections={connections}
-            pending={reportPending}
-            apply={config => update({ ...node, config })}
+            apply={config => setNode({ ...node, config })}
           />
         )}
         {node.type === 'external-mcp' && (
           <ToolPinFields
-            key={node.config.pinId}
             pinId={node.config.pinId}
+            pending={pending}
             pins={pins}
-            pending={reportPending}
-            apply={pinId => update({ ...node, config: { pinId } })}
+            apply={pinId => setNode({ ...node, config: { pinId } })}
           />
         )}
         {node.type === 'resend-email' && (
           <ResendFields
-            key={JSON.stringify(node.config)}
             config={node.config}
-            pending={reportPending}
-            apply={config => update({ ...node, config })}
+            pending={pending}
+            apply={config => setNode({ ...node, config })}
           />
         )}
-        {handles.inputs.map(handle => (
-          <InputSource
-            key={`${handle.id}:${handle.type}`}
-            graph={graph}
-            node={node}
-            handle={handle}
-            pending={reportPending}
-            connect={edge => {
-              if (!canConnect(graph, edge)) return;
-              const id = crypto.randomUUID();
-              setGraph(current => {
-                const next = disconnect(current, edge.targetNodeId, edge.targetHandleId);
-                return { ...next, edges: [...next.edges, { ...edge, id }] };
-              });
-            }}
-            clear={port => setGraph(current => disconnect(current, node.id, port))}
-            literal={(targetHandleId, value) => {
-              const id = crypto.randomUUID();
-              setGraph(current => {
-                const next = disconnect(current, node.id, targetHandleId);
-                return {
-                  ...next,
-                  bindings: [
-                    ...(next.bindings ?? []),
-                    {
-                      id,
-                      targetNodeId: node.id,
-                      targetHandleId,
-                      source: { kind: 'literal', value },
-                    },
-                  ],
-                };
-              });
-            }}
-          />
-        ))}
-        <section
-          aria-labelledby="node-port-exposure"
-          className="space-y-3 border-t border-line pt-4"
-        >
-          <h3 id="node-port-exposure" className="font-semibold">
-            Canvas ports
-          </h3>
+        {node.type === 'json-parse' && (
+          <label className="grid gap-1 text-xs text-muted">
+            Result type
+            <TypeSelect
+              types={['object', 'array']}
+              value={node.config.resultType}
+              change={type =>
+                setNode({ ...node, config: { resultType: type as 'object' | 'array' } })
+              }
+            />
+          </label>
+        )}
+        {node.type === 'json-select' && (
+          <div className="grid gap-3">
+            <label className="grid gap-1 text-xs text-muted">
+              Source type
+              <TypeSelect
+                types={['object', 'array']}
+                value={node.config.sourceType}
+                change={type =>
+                  setNode({
+                    ...node,
+                    config: { ...node.config, sourceType: type as 'object' | 'array' },
+                  })
+                }
+              />
+            </label>
+            <label className="grid gap-1 text-xs text-muted">
+              JSON Pointer
+              <input
+                className="studio-field font-mono"
+                value={node.config.path}
+                maxLength={1024}
+                onChange={event => {
+                  const path = event.target.value;
+                  pending('json-path', !/^(?:\/(?:[^~/]|~[01])*)*$/.test(path));
+                  setNode({ ...node, config: { ...node.config, path } });
+                }}
+                placeholder="/items/0/name"
+              />
+            </label>
+            <label className="grid gap-1 text-xs text-muted">
+              Expected field type
+              <TypeSelect
+                value={node.config.resultType}
+                change={resultType => setNode({ ...node, config: { ...node.config, resultType } })}
+              />
+            </label>
+          </div>
+        )}
+        <div className="grid gap-2 border-t border-line pt-3">
+          <h3 className="font-semibold text-sm">Input sources</h3>
+          {handles.inputs.map(handle => (
+            <InputSource
+              key={`${handle.id}:${handle.type}`}
+              graph={graph}
+              node={node}
+              handle={handle}
+              pending={pending}
+              connect={edge => {
+                if (!canConnect(graph, edge)) return;
+                setDraft(current => {
+                  const next = disconnect(current, nodeId, edge.targetHandleId);
+                  return { ...next, edges: [...next.edges, { ...edge, id: crypto.randomUUID() }] };
+                });
+              }}
+              clear={() => setDraft(current => disconnect(current, nodeId, handle.id))}
+              literal={value =>
+                setDraft(current => {
+                  const next = disconnect(current, nodeId, handle.id);
+                  return {
+                    ...next,
+                    bindings: [
+                      ...(next.bindings ?? []),
+                      {
+                        id: crypto.randomUUID(),
+                        targetNodeId: nodeId,
+                        targetHandleId: handle.id,
+                        source: { kind: 'literal', value },
+                      },
+                    ],
+                  };
+                })
+              }
+            />
+          ))}
+          {!handles.inputs.length && <p className="text-xs text-muted">No graph inputs yet.</p>}
+        </div>
+        <div className="grid gap-3 border-t border-line pt-3">
+          <h3 className="font-semibold text-sm">Handle preview</h3>
           {(['inputs', 'outputs'] as const).flatMap(direction =>
             handles[direction].map(handle => {
-              const port = ports[direction].find(item => item.id === handle.id);
+              const saved = ports[direction].find(item => item.id === handle.id);
               const primary = isPrimaryPort(node, direction, handle.id);
-              const linked = connected?.[direction].has(handle.id);
-              const title = `${direction === 'inputs' ? 'Input' : 'Output'} ${portLabel(handle.id)}`;
-              const modify = (patch: Partial<CanvasPort>) => {
-                const next = { ...port, id: handle.id, ...patch };
+              const connected = linked?.[direction].has(handle.id);
+              function modify(patch: Partial<CanvasPort>) {
+                const next = { ...saved, id: handle.id, ...patch };
                 const remaining = ports[direction].filter(item => item.id !== handle.id);
-                if (next.exposed || next.label?.trim()) remaining.push(next);
-                setGraph(current =>
-                  setCanvasPorts(current, node.id, { ...ports, [direction]: remaining })
+                if (next.exposed || next.label) remaining.push(next);
+                setDraft(current =>
+                  setCanvasPorts(current, nodeId, { ...ports, [direction]: remaining })
                 );
-              };
+              }
               return (
                 <div
                   key={`${direction}:${handle.id}`}
-                  className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+                  className="grid gap-1 border border-line p-2"
                 >
-                  <label className="flex flex-wrap items-center gap-2 text-xs">
+                  <label className="flex items-center gap-1 text-xs">
                     <input
                       type="checkbox"
-                      className="accent-accent"
-                      checked={Boolean(primary || linked || port?.exposed)}
-                      disabled={Boolean(primary || linked)}
+                      disabled={primary || connected}
+                      checked={Boolean(primary || connected || saved?.exposed)}
                       onChange={event => modify({ exposed: event.target.checked })}
                     />
                     <span>
-                      {title} · {handle.type}
+                      {direction === 'inputs' ? 'Input' : 'Output'} · {handle.type} ·{' '}
+                      {portLabel(handle.id)}
                     </span>
-                    {linked ? (
-                      <span className="text-muted">Connected</span>
-                    ) : (
-                      primary && <span className="text-muted">Primary</span>
-                    )}
                   </label>
-                  <label className="grid gap-1 text-xs text-muted">
-                    <span className="sr-only">{title} label</span>
-                    <input
-                      className="studio-field"
-                      placeholder={portLabel(handle.id)}
-                      maxLength={80}
-                      value={port?.label ?? ''}
-                      onChange={event => modify({ label: event.target.value })}
-                      onBlur={event => {
-                        const label = event.target.value.trim();
-                        if (label !== event.target.value) modify({ label: label || undefined });
-                      }}
-                    />
-                  </label>
+                  <input
+                    className="studio-field"
+                    aria-label={`${handle.id} label`}
+                    defaultValue={saved?.label ?? ''}
+                    placeholder="Custom label"
+                    maxLength={80}
+                    onBlur={event => modify({ label: event.target.value.trim() || undefined })}
+                  />
                 </div>
               );
             })
           )}
-          {!handles.inputs.length && !handles.outputs.length && (
-            <p className="text-sm text-muted">This node has no typed ports.</p>
-          )}
-        </section>
+        </div>
       </div>
-      <footer className="sticky bottom-0 grid gap-2 border-t border-line bg-panel px-5 py-4">
+      <footer className="sticky bottom-0 grid gap-2 border-t border-line bg-panel p-4">
         {pendingFields.size > 0 && (
-          <p className="text-xs text-muted" role="status">
-            Stage the settings or constants you changed to include them.
+          <p role="alert" className="text-xs text-error">
+            Fix invalid settings to apply changes.
           </p>
         )}
         {removals > 0 && (
-          <p className="text-sm text-error" role="status">
-            This edit replaces or removes {removals} existing{' '}
-            {removals === 1 ? 'connection or binding' : 'connections or bindings'}.
+          <p role="status" className="text-xs text-error">
+            Applying removes or replaces {removals} existing connections or bindings.
           </p>
         )}
         <button
           type="button"
-          className="studio-action justify-self-end"
-          disabled={graph === original || pendingFields.size > 0}
-          onClick={() => {
-            dialog.current?.close();
-            apply(graph);
-          }}
+          className="studio-action"
+          disabled={pendingFields.size > 0}
+          onClick={() => apply(changed ? graph : original)}
         >
-          {removals > 0 ? 'Apply and confirm changes' : 'Apply changes'}
+          {removals ? 'Apply and confirm changes' : 'Apply changes'}
         </button>
       </footer>
-    </dialog>
-  );
-}
-
-function ToolPinFields({
-  pinId,
-  pending,
-  apply,
-  pins,
-}: {
-  pinId: string;
-  pending: PendingFields;
-  apply: (pinId: string) => void;
-  pins: readonly ProjectPinMetadata[];
-}) {
-  const [value, setValue] = useState(pinId);
-  usePendingFields(pending, 'pin', value !== pinId);
-  return (
-    <form
-      className="grid gap-3"
-      onSubmit={event => {
-        event.preventDefault();
-        apply(value);
-      }}
-    >
-      <label className="grid gap-1 text-xs text-muted">
-        Project tool pin ID
-        <input
-          className="studio-field font-mono"
-          list="project-tool-pins"
-          value={value}
-          onChange={event => setValue(event.target.value)}
-          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
-          title="Use the UUID returned when the project tool was pinned."
-          required
-        />
-        <datalist id="project-tool-pins">
-          {pins.map(pin => (
-            <option key={pin.id} value={pin.id}>
-              {pin.snapshot.name}
-            </option>
-          ))}
-        </datalist>
-      </label>
-      <button className="studio-button justify-self-start" type="submit">
-        Stage tool pin
-      </button>
-    </form>
-  );
-}
-
-function ResendFields({
-  config,
-  pending,
-  apply,
-}: {
-  config: ResendEmailConfig;
-  pending: PendingFields;
-  apply: (config: ResendEmailConfig) => void;
-}) {
-  const [sender, setSender] = useState(config.sender);
-  const [recipients, setRecipients] = useState(config.recipients.join('\n'));
-  const [credential, setCredential] = useState(config.credentialId);
-  const [format, setFormat] = useState(config.format);
-  const [error, setError] = useState('');
-  usePendingFields(
-    pending,
-    'resend',
-    sender !== config.sender ||
-      recipients !== config.recipients.join('\n') ||
-      credential !== config.credentialId ||
-      format !== config.format
-  );
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const address = sender.trim();
-    const list = recipients
-      .split(/\r?\n/)
-      .map(item => item.trim())
-      .filter(Boolean);
-    const credentialId = credential.trim();
-    if (!isResendMailbox(address)) {
-      setError('Enter a valid sender email address.');
-      return;
-    }
-    if (
-      !list.length ||
-      list.length > 32 ||
-      !list.every(isResendMailbox) ||
-      new Set(list).size !== list.length
-    ) {
-      setError('Enter 1 to 32 unique recipient addresses, one per line.');
-      return;
-    }
-    if (
-      !/^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(credentialId)
-    ) {
-      setError('Enter the project credential ID for api.resend.com.');
-      return;
-    }
-    setError('');
-    setSender(address);
-    setRecipients(list.join('\n'));
-    setCredential(credentialId);
-    apply({ sender: address, recipients: list, credentialId, format });
-  }
-
-  return (
-    <form className="grid gap-3" onSubmit={submit}>
-      <label className="grid gap-1 text-xs text-muted">
-        Sender email
-        <input
-          className="studio-field"
-          type="email"
-          value={sender}
-          maxLength={254}
-          onChange={event => setSender(event.target.value)}
-          required
-        />
-      </label>
-      <label className="grid gap-1 text-xs text-muted">
-        Recipient allowlist (one address per line)
-        <textarea
-          className="studio-field min-h-20 py-2"
-          value={recipients}
-          maxLength={8160}
-          onChange={event => setRecipients(event.target.value)}
-          required
-        />
-      </label>
-      <label className="grid gap-1 text-xs text-muted">
-        Project credential ID
-        <input
-          className="studio-field font-mono"
-          value={credential}
-          maxLength={36}
-          onChange={event => setCredential(event.target.value)}
-          required
-        />
-      </label>
-      <label className="grid gap-1 text-xs text-muted">
-        Content format
-        <select
-          className="studio-field"
-          value={format}
-          onChange={event => setFormat(event.target.value === 'html' ? 'html' : 'text')}
-        >
-          <option value="text">Plain text</option>
-          <option value="html">HTML</option>
-        </select>
-      </label>
-      {error && (
-        <p role="alert" className="text-sm text-error">
-          {error}
-        </p>
-      )}
-      <button className="studio-button justify-self-start" type="submit">
-        Stage Resend settings
-      </button>
-    </form>
+    </section>
   );
 }

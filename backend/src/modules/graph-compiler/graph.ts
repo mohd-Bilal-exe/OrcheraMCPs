@@ -1,10 +1,13 @@
 import {
   builtInNodeSpecs,
   handleConnectionIssue,
+  handleTypes,
   httpsMethods,
+  httpsBodyMethods,
   httpsRequestParameters,
   isResendMailbox,
   nodeHandles,
+  unusedGraphInputs,
 } from '@orchera/contracts';
 import type {
   BindingSource,
@@ -26,10 +29,7 @@ const fieldName = z
 const objectSchema = z
   .strictObject({
     type: z.literal('object'),
-    properties: z.record(
-      fieldName,
-      z.strictObject({ type: z.enum(['string', 'number', 'integer', 'boolean']) })
-    ),
+    properties: z.record(fieldName, z.strictObject({ type: z.enum(handleTypes) })),
     required: z.array(fieldName),
     additionalProperties: z.literal(false),
   })
@@ -61,11 +61,21 @@ const httpsConfig = z
     retry: z.literal('never'),
     credentialId: z.uuid().optional(),
     connectionId: z.uuid().optional(),
+    responseType: z.enum(['object', 'array']).optional(),
+    bodyType: z.enum(['object', 'array']).optional(),
   })
   .refine(config => !config.url || httpsRequestParameters(config) !== undefined, {
     path: ['url'],
     message:
       'Use a canonical HTTPS URL or template with parameters in whole path segments or query values',
+  })
+  .refine(config => (!config.credentialId && config.method !== 'HEAD') || !config.responseType, {
+    path: ['responseType'],
+    message: 'Credentialed HTTPS and HEAD requests expose status only',
+  })
+  .refine(config => !config.bodyType || httpsBodyMethods.includes(config.method), {
+    path: ['bodyType'],
+    message: 'JSON body requires POST, PUT or PATCH',
   });
 const mailbox = z.string().refine(isResendMailbox, 'Use a valid email address');
 const resendConfig = z.strictObject({
@@ -117,6 +127,26 @@ export const graphSchema = z.strictObject({
       z.strictObject(nodeSchema(builtInNodeSpecs['resend-email'], resendConfig)),
       z.strictObject(
         nodeSchema(
+          builtInNodeSpecs['json-parse'],
+          z.strictObject({ resultType: z.enum(['object', 'array']) })
+        )
+      ),
+      z.strictObject(
+        nodeSchema(
+          builtInNodeSpecs['json-select'],
+          z.strictObject({
+            sourceType: z.enum(['object', 'array']),
+            path: z
+              .string()
+              .max(1024)
+              .regex(/^(?:\/(?:[^~/]|~[01])*)*$/),
+            resultType: z.enum(handleTypes),
+          })
+        )
+      ),
+      z.strictObject(nodeSchema(builtInNodeSpecs['json-map'], toolConfig)),
+      z.strictObject(
+        nodeSchema(
           builtInNodeSpecs['external-mcp'],
           z.strictObject({
             pinId: z.union([z.literal(''), z.uuid().transform(value => value.toLowerCase())]),
@@ -134,7 +164,13 @@ export const graphSchema = z.strictObject({
         source: z.discriminatedUnion('kind', [
           z.strictObject({
             kind: z.literal('literal'),
-            value: z.union([z.string(), z.number(), z.boolean()]),
+            value: z.union([
+              z.string(),
+              z.number(),
+              z.boolean(),
+              z.array(z.json()),
+              z.record(z.string(), z.json()),
+            ]),
           }),
           z.strictObject({ kind: z.literal('tool-argument'), name: fieldName }),
           z.strictObject({ kind: z.literal('upstream'), nodeId: id, handleId: id }),
@@ -321,6 +357,8 @@ export function compileGraph(value: unknown): GraphArtifact {
     entryNodeId,
     terminalNodeIds: terminals,
   });
+  const unused = unusedGraphInputs(graph);
+  if (unused.length) throw new GraphValidationError(`Unused tool arguments: ${unused.join(', ')}`);
   const indices = new Map(topology.nodeIds.map((nodeId, index) => [nodeId, index]));
   return {
     schemaVersion: 1,

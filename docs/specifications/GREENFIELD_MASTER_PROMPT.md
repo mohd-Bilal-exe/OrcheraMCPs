@@ -731,7 +731,7 @@ Reject invalid cycles, missing node references and impossible execution dependen
 
 ## 13. Handles and input/output system
 
-Distinguish the runtime operation schema, logical typed ports, and visible canvas handles. Show one primary typed input and one primary typed output by default where the operation has them. Show explicitly exposed ports and any ports with saved wire connections. Internal bindings can target logical ports independently of canvas visibility. Preserve structurally required ports for terminal, branch, and synchronization nodes. Retain stable port IDs across display-label changes. Keep exposure and labels in authoring metadata and compile data transfers through the existing compiler.
+Distinguish the runtime operation schema, logical typed ports, and visible canvas handles. Show required and primary typed ports by default. Offer an explicit expansion control for optional ports. Show explicitly exposed ports and any ports with saved wire connections or fixed input bindings. Internal bindings can target logical ports independently of canvas visibility. Preserve structurally required ports for terminal, branch, and synchronization nodes. Retain stable port IDs across display-label changes. Keep exposure and labels in authoring metadata and compile data transfers through the existing compiler. JSON objects and arrays are typed values in contracts, literals and graph transfers.
 
 Support:
 
@@ -2448,11 +2448,11 @@ Do not create a generic marketing-dashboard aesthetic for the editor.
 - Copy/paste.
 - Graph validation.
 - Execution highlighting.
-- Compact node summaries and a keyboard-accessible configuration modal.
+- Compact node summaries and a keyboard-accessible right-side configuration inspector.
 
 ### Node configuration
 
-Open the modal from the node. Stage edits locally, validate fields and show changes to exposed ports. Require explicit confirmation before removing connected ports. Cancel without editing the draft. Apply configuration, exposures, and any confirmed edge changes together as one undoable edit. Existing revisions must load with their bindings and connected handles intact.
+Open the inspector from the node. Stage edits locally, validate fields and preview the resulting typed ports. Configurable graph inputs appear as handles when the author selects a graph input instead of a fixed value. Require explicit confirmation before removing connected ports. Cancel without editing the draft. Apply configuration, exposures, and any confirmed edge changes together as one undoable edit. Existing revisions must load with their bindings and connected handles intact. Dragging an output onto the empty canvas offers compatible nodes and lets the author connect a target explicitly. Studio and Management MCP share diagnostics for missing required inputs, unused tool arguments, orphan nodes and invalid connections. Allow saving incomplete drafts and require a valid graph before testing or publication. Management agents can inspect and repair saved drafts with checked revisions.
 
 Support:
 
@@ -3448,4 +3448,4 @@ Build Orchera accordingly.
 
 ## What changed
 
-Orchera now defines capabilities as reusable, versioned contracts across harnesses. Graphs and direct mappings implement those contracts. Studio adopts progressive typed ports and atomic modal edits, and governed Resend is the first planned published outbound graph connector. See the [implementation plan](../IMPLEMENTATION_PLAN.md) for sequence and verification.
+Orchera defines capabilities as reusable, versioned contracts across harnesses. Graphs and direct mappings implement those contracts. Studio uses progressive typed ports, atomic inspector edits and shared graph diagnostics. Governed Resend is the first planned published outbound graph connector. See the [implementation plan](../IMPLEMENTATION_PLAN.md) for sequence and verification and [ADR-019](../decisions/ADR-019-shared-graph-authoring-and-json.md) for graph authoring and structured JSON.

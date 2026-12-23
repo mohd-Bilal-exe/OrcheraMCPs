@@ -1,4 +1,5 @@
 import type { GraphDefinition, ObjectSchema } from '@orchera/contracts';
+import { diagnoseGraph } from '@orchera/contracts';
 import { expect, it } from 'vitest';
 import { compileGraph } from '../src/modules/graph-compiler/index.ts';
 import { graphSchema } from '../src/modules/graph-compiler/graph.ts';
@@ -10,6 +11,86 @@ const schema = {
   required: ['value'],
   additionalProperties: false,
 } satisfies ObjectSchema;
+
+it('executes typed JSON selection and mapping with the same resolved handles as the editor', async () => {
+  const dataSchema = {
+    type: 'object',
+    properties: { name: { type: 'string' }, items: { type: 'array' } },
+    required: ['name', 'items'],
+    additionalProperties: false,
+  } as const;
+  const jsonGraph: GraphDefinition = {
+    schemaVersion: 1,
+    id: 'json',
+    revision: 1,
+    nodes: [
+      {
+        id: 'input',
+        type: 'tool-input',
+        specVersion: 1,
+        operation: 'arguments',
+        config: { schema: { ...schema, properties: { value: { type: 'string' } } } },
+      },
+      {
+        id: 'parse',
+        type: 'json-parse',
+        specVersion: 1,
+        operation: 'parse',
+        config: { resultType: 'object' },
+      },
+      {
+        id: 'name',
+        type: 'json-select',
+        specVersion: 1,
+        operation: 'select',
+        config: { sourceType: 'object', path: '/items/0/name', resultType: 'string' },
+      },
+      {
+        id: 'items',
+        type: 'json-select',
+        specVersion: 1,
+        operation: 'select',
+        config: { sourceType: 'object', path: '/items', resultType: 'array' },
+      },
+      {
+        id: 'map',
+        type: 'json-map',
+        specVersion: 1,
+        operation: 'map',
+        config: { schema: dataSchema },
+      },
+      {
+        id: 'output',
+        type: 'tool-output',
+        specVersion: 1,
+        operation: 'result',
+        config: { schema: { ...schema, properties: { value: { type: 'object' } } } },
+      },
+    ],
+    edges: [
+      ['input', 'argument:value', 'parse', 'text'],
+      ['parse', 'value', 'name', 'source'],
+      ['parse', 'value', 'items', 'source'],
+      ['name', 'value', 'map', 'field:name'],
+      ['items', 'value', 'map', 'field:items'],
+      ['map', 'object', 'output', 'result:value'],
+    ].map(([sourceNodeId, sourceHandleId, targetNodeId, targetHandleId], i) => ({
+      id: `edge-${i}`,
+      sourceNodeId: sourceNodeId!,
+      sourceHandleId: sourceHandleId!,
+      targetNodeId: targetNodeId!,
+      targetHandleId: targetHandleId!,
+    })),
+  };
+  expect(diagnoseGraph(jsonGraph)).toEqual([]);
+  const items = [{ name: 'one' }, { name: 'two' }];
+  await expect(runGraphDraft(jsonGraph, { value: JSON.stringify({ items }) })).resolves.toEqual({
+    value: { name: 'one', items },
+  });
+  await expect(
+    runGraphDraft(jsonGraph, { value: JSON.stringify({ items: [] }) })
+  ).rejects.toThrow();
+});
 
 const graph = {
   schemaVersion: 1,
@@ -86,6 +167,28 @@ it('rejects unknown handles, incompatible types, and missing required inputs', (
   expect(() => compileGraph({ ...graph, edges: rest })).toThrow('missing required input left');
 });
 
+it('reports all missing required ports, unused arguments and orphan nodes in an incomplete draft', () => {
+  const incomplete = { ...graph, edges: [] };
+  expect(diagnoseGraph(incomplete)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: 'missing-input', nodeId: 'sum', handleId: 'left' }),
+      expect.objectContaining({ code: 'missing-input', nodeId: 'sum', handleId: 'right' }),
+      expect.objectContaining({
+        code: 'missing-input',
+        nodeId: 'output',
+        handleId: 'result:value',
+      }),
+      expect.objectContaining({
+        code: 'unused-input',
+        nodeId: 'input',
+        handleId: 'argument:value',
+      }),
+      expect.objectContaining({ code: 'orphan-node', nodeId: 'sum' }),
+    ])
+  );
+  expect(() => compileGraph(incomplete)).toThrow();
+});
+
 const boundGraph = {
   ...graph,
   edges: [],
@@ -130,10 +233,25 @@ it('starts a literal-only node after tool input', async () => {
   const [argument, ...rest] = boundGraph.bindings;
   const literalGraph = {
     ...boundGraph,
-    bindings: [{ ...argument, source: { kind: 'literal', value: 3 } }, ...rest],
+    bindings: [{ ...argument!, source: { kind: 'literal', value: 3 } }, ...rest],
   };
-  expect(compileGraph(literalGraph).topology.dependencyCounts).toEqual([0, 1, 1]);
-  await expect(runGraphDraft(literalGraph, { value: 8 })).resolves.toEqual({ value: 5 });
+  expect(() => compileGraph(literalGraph)).toThrow('Unused tool arguments: value');
+  const noArguments: GraphDefinition = {
+    ...boundGraph,
+    bindings: [{ ...argument!, source: { kind: 'literal', value: 3 } }, ...rest],
+    nodes: boundGraph.nodes.map(node =>
+      node.type === 'tool-input'
+        ? {
+            ...node,
+            config: {
+              schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+            },
+          }
+        : node
+    ),
+  };
+  expect(compileGraph(noArguments).topology.dependencyCounts).toEqual([0, 1, 1]);
+  await expect(runGraphDraft(noArguments, {})).resolves.toEqual({ value: 5 });
 });
 
 it('rejects implicit cycles and conflicting writers', () => {

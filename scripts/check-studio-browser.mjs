@@ -37,14 +37,21 @@ try {
   await page.getByRole('link', { name: /Browser addition/ }).click();
 
   await page.getByRole('button', { name: 'Configure Add numbers' }).click();
-  const dialog = page.getByRole('dialog');
-  const left = dialog.getByLabel('left constant', { exact: true });
-  await left.fill('8');
-  await left.press('Enter');
-  await dialog.getByRole('button', { name: 'Apply and confirm changes', exact: true }).click();
-  await dialog.waitFor({ state: 'hidden' });
+  const inspector = page.getByRole('region', { name: /^Configure Add numbers/ });
+  await inspector.getByLabel(/^left · number/).selectOption('literal');
+  await inspector.getByLabel('left fixed value', { exact: true }).fill('8');
+  await inspector.getByRole('button', { name: 'Apply and confirm changes', exact: true }).click();
+  await inspector.waitFor({ state: 'hidden' });
+  await page.getByText('Tool argument left is unused.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Run saved draft' }).isDisabled(), true);
 
-  await page.getByLabel('Test arguments (JSON)').fill('{"left":4,"right":2}');
+  await page.getByRole('button', { name: 'Configure Tool Input', exact: true }).click();
+  const inputInspector = page.getByRole('region', { name: /^Configure Tool Input/ });
+  await inputInspector.getByRole('button', { name: 'Remove field' }).first().click();
+  await inputInspector.getByRole('button', { name: 'Apply changes', exact: true }).click();
+  await inputInspector.waitFor({ state: 'hidden' });
+
+  await page.getByLabel('Test arguments (JSON)').fill('{"right":2}');
   await page.getByRole('button', { name: 'Run saved draft' }).click();
   await page.getByText(/"sum":\s*10/).waitFor();
   await page.getByRole('button', { name: /^Approve revision \d+ for publishing$/ }).click();
@@ -146,8 +153,7 @@ try {
       );
       assert.ok((await client.listTools()).tools.some(tool => tool.name === 'browser_add'));
       assert.deepEqual(
-        (await client.callTool({ name: 'browser_add', arguments: { left: 4, right: 2 } }))
-          .structuredContent,
+        (await client.callTool({ name: 'browser_add', arguments: { right: 2 } })).structuredContent,
         { sum: 10 }
       );
     } finally {

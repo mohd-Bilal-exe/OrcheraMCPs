@@ -31,3 +31,7 @@
 .draft-canvas .react-flow__handle-right {
   right: -8px;
 }
+
+.draft-canvas .react-flow__handle.port-invalid {
+  background: var(--color-error);
+}

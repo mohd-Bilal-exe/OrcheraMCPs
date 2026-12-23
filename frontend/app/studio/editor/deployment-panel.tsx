@@ -14,6 +14,7 @@ export function DeploymentPanel({
   revision,
   initial,
   draftBusy = false,
+  draftInvalid = false,
   resend,
   httpsRequests = [],
 }: {
@@ -23,6 +24,7 @@ export function DeploymentPanel({
   revision: number;
   initial?: DeploymentRead | undefined;
   draftBusy?: boolean;
+  draftInvalid?: boolean;
   resend?: ResendEmailConfig | undefined;
   httpsRequests?: readonly HttpsRequestConfig[];
 }) {
@@ -245,6 +247,10 @@ export function DeploymentPanel({
                 Review latest draft
               </button>
             </div>
+          ) : draftInvalid ? (
+            <p className="text-sm text-error">
+              Resolve graph issues before approving or publishing this revision.
+            </p>
           ) : draftBusy ? (
             <p className="text-sm text-muted">
               Review the saved revision once the editor is ready.

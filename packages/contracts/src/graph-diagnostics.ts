@@ -5,6 +5,8 @@ import {
   isResendMailbox,
 } from './graph.js';
 import type { BindingSource, GraphDefinition, HandleType, NodeInstance } from './graph.js';
+import { parseMathExpression } from './math-expression.js';
+import { analyzeBranches } from './graph-branches.js';
 
 export interface GraphIssue {
   code: string;
@@ -82,6 +84,29 @@ export function diagnoseGraph(graph: GraphDefinition): GraphIssue[] {
         code: 'configuration',
         nodeId: node.id,
         message: 'Select a project tool pin.',
+      });
+    if (node.type === 'math-expression') {
+      try {
+        parseMathExpression(node.config.expression);
+      } catch (error) {
+        issues.push({
+          code: 'configuration',
+          nodeId: node.id,
+          message: error instanceof Error ? error.message : 'Invalid mathematical expression',
+        });
+      }
+    }
+    if (
+      node.type === 'db-query' &&
+      (!node.config.connectionId ||
+        (['update', 'delete'].includes(node.config.action) &&
+          !Object.keys(node.config.filters).length))
+    )
+      issues.push({
+        code: 'configuration',
+        nodeId: node.id,
+        message:
+          'Select an approved database connection and provide a filter for updates or deletes.',
       });
     if (
       node.type === 'resend-email' &&
@@ -186,7 +211,10 @@ export function diagnoseGraph(graph: GraphDefinition): GraphIssue[] {
       entry &&
       node.id !== entry.id &&
       !incoming.get(node.id)?.size &&
-      (node.type === 'https-request' || connected.get(node.id)?.size)
+      (node.type === 'https-request' ||
+        node.type === 'db-query' ||
+        node.type === 'math-expression' ||
+        connected.get(node.id)?.size)
     )
       dependency(entry.id, node.id);
   }
@@ -231,5 +259,6 @@ export function diagnoseGraph(graph: GraphDefinition): GraphIssue[] {
   }
   if (ready.length !== nodes.size)
     issues.push({ code: 'cycle', message: 'Graph contains a dependency cycle.' });
+  if (!issues.length) issues.push(...analyzeBranches(graph).issues);
   return issues;
 }

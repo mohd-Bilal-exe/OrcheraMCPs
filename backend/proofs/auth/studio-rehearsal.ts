@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { DatabaseConnections } from '../../src/modules/database-query/index.ts';
 import { registerAuthoringRoutes } from '../../src/apps/control-plane/app.ts';
 import { registerManagement } from '../../src/apps/control-plane/management.ts';
 import { registerExecutionRoutes } from '../../src/apps/execution-plane/app.ts';
@@ -65,10 +66,9 @@ export function registerStudioRehearsal(
   const repository = new AuthoringRepository(pool);
   const httpsTargets = readHttpsTargets(process.env.HTTPS_REQUEST_TARGETS);
   const connections = new ProjectConnections(pool);
-  const vault = new CredentialVault(
-    pool,
-    readCredentialKeys(process.env) ?? deriveRehearsalCredentialKeys(config.secret)
-  );
+  const keys = readCredentialKeys(process.env) ?? deriveRehearsalCredentialKeys(config.secret);
+  const vault = new CredentialVault(pool, keys);
+  const databases = new DatabaseConnections(pool, keys);
   const externalMcp = new ExternalMcp(
     readExternalMcpTargets(process.env.EXTERNAL_MCP_TARGETS),
     vault,
@@ -219,6 +219,7 @@ export function registerStudioRehearsal(
   };
   registerAuthoringRoutes(app, {
     repository,
+    databases,
     deployments,
     httpsTargets,
     projectConnections: connections,
@@ -274,6 +275,7 @@ export function registerStudioRehearsal(
     issuer: config.issuer,
     grants: new Map(),
     deployments,
+    databases,
     upstream: externalMcp,
     connections,
     vault,
@@ -306,6 +308,7 @@ export function registerStudioRehearsal(
       allowed: new Set(),
       tools: new ManagementTools(repository, deployments, httpsTargets, {
         connections,
+        databases,
         externalMcp,
         pins,
         studioOrigin: config.origin.origin,

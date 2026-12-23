@@ -3,6 +3,7 @@ import { createRemoteJWKSet } from 'jose';
 import { Pool } from 'pg';
 import { listen } from '../../config/listen.ts';
 import { CredentialVault, readCredentialKeys } from '../../modules/credential-vault/index.ts';
+import { DatabaseConnections } from '../../modules/database-query/index.ts';
 import { ArtifactCache, DirectToolDeployments } from '../../modules/deployments/index.ts';
 import { ExternalMcp, readExternalMcpTargets } from '../../modules/external-mcp/index.ts';
 import { readHttpsTargets } from '../../modules/https-request/index.ts';
@@ -52,6 +53,7 @@ try {
               createRemoteJWKSet(config.jwks, { timeoutDuration: 2500 })
             ),
             deployments,
+            databases: new DatabaseConnections(pool, keys),
             httpsTargets: readHttpsTargets(process.env.HTTPS_REQUEST_TARGETS),
             upstream: new ExternalMcp(targets, vault, connections),
             ...(connections ? { connections } : {}),

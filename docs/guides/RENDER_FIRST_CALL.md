@@ -34,7 +34,7 @@ Keep the existing `DATABASE_URL`, `AUTH_PROOF_SECRET`, `AUTH_PROOF_INTROSPECTION
 
 ## 3. Publish and grant the tool
 
-Create a project, then a capability named **Add numbers** with tool name `add_numbers`. Save the starter addition graph. Run the saved draft with `{"left":4,"right":2}` and check for `{"sum":6}`. Approve the revision and select **Publish approved revision**. In the project's **MCP permissions**, grant your account **Run Add numbers**. Select **Copy URL to run tools**.
+Create a project, then a capability named **Add numbers** with tool name `add_numbers`. Select **Load addition example** in the new blank graph and save it. Run the saved draft with `{"left":4,"right":2}` and check for `{"sum":6}`. Approve the revision and select **Publish approved revision**. In the project's **MCP permissions**, grant your account **Run Add numbers**. Select **Copy URL to run tools**.
 
 With Studio awake, run the public readiness check from your local checkout. Replace the origin and UUID with the values from the copied execution URL.
 
@@ -50,7 +50,7 @@ Open **Plugins → + → Add custom MCP server** in a workspace that permits cus
 
 In the project’s **MCP permissions**, grant your account **Create and edit drafts via MCP**. Select **Copy URL to create drafts** and add it to ChatGPT as a second OAuth with CIMD connection. The agent can discover the node catalog, configure nodes, wire their typed ports, arrange the canvas, validate and test exact revisions. To delegate safe publication, enable **Allow owner’s management agent to publish tested safe capabilities** under **Connections and execution policy**. Otherwise ask the agent to request review, approve and publish the revision in Studio and grant run access. Refresh your execution connection to discover the new capability.
 
-The project has two default connections under **MCP permissions**. Use the execution URL for every published capability your account can run. Use the authoring URL for agent draft work. Optional profile URLs under **Advanced connections** narrow discovery to a chosen subset of those run grants. Management initialization includes graph-authoring instructions; the built-in arithmetic operation currently supports addition.
+The project has two default connections under **MCP permissions**. Use the execution URL for every published capability your account can run. Use the authoring URL for agent draft work. Optional profile URLs under **Advanced connections** narrow discovery to a chosen subset of those run grants. Management initialization includes graph-authoring instructions for Mathematical Expression, If / Else, Merge and DB Query as well as the existing nodes.
 
 ### Create a weather capability
 
@@ -65,3 +65,15 @@ Open the saved revision in Studio to inspect both wires. The request configurati
 Ask the management agent to propose the API connection with the exact URL or template, permitted methods and credential requirement. Open the returned Studio link, select an existing origin-bound credential or securely enter a new bearer token, and approve. The agent can reuse the approved connection on any capability in the project. Test privileged operations in Studio before publishing. Revocation disables dependent connector calls immediately. Keep API keys and bearer tokens in the credential vault.
 
 The same workflow applies to external MCP connections. Approve the endpoint and its permitted tool names, discover and pin the upstream tool, then compose the pin in a graph. Existing execution URLs and capability profiles continue to apply.
+
+### Create a mathematical or conditional capability
+
+Ask the management agent to create `multiply_numbers` using a Mathematical Expression node configured with `{{left}} * {{right}}`, connect both named numeric arguments to the generated variable handles and connect the result to Tool Output. Ask it to test 3 and 4 with expected output 12 before publication. For a conditional graph, connect the typed true and false paths to a Merge node, and ask the agent to test both sides of the condition.
+
+### Use a database capability
+
+In your project, open **Databases → Add database connection**. Select **Orchera managed table**, enter a name such as People, a table name `people`, and column types `{"id":"integer","name":"string"}`. Enable select and insert, then save the approved connection. The database stores the records in your project's PostgreSQL storage.
+
+Ask the Management MCP agent to list approved database connections and create `insert_person` using DB Query with the insert operation and values `{"id":"{{id}}","name":"{{name}}"}`. The expected output can be an affected-row count of one. Request a separate `get_person` capability with select, a filter `{"id":"{{id}}"}` and the rows output. Review and publish these drafts in Studio, grant execution access, then refresh the existing execution MCP in ChatGPT.
+
+For external connections, select PostgreSQL, MySQL, MongoDB, uploaded SQLite or remote libSQL / Turso. Enter the database connection details and permitted columns and operations in Studio. Network connections require a publicly reachable TLS endpoint. SQLite uploads are capped at 512 KiB and persisted in PostgreSQL for the free Render filesystem. Each DB Query uses a specific approved table or collection and structured CRUD operations. Credentials are entered only in Studio and use the existing encryption key. Additional per-connection environment variables are unnecessary. The Render startup migration adds the database tables automatically.

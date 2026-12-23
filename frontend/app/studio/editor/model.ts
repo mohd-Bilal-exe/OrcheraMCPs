@@ -48,6 +48,10 @@ export function isPrimaryPort(node: NodeInstance, direction: keyof NodeCanvasPor
     node.type === 'tool-output' ||
     (node.type === 'tool-input' && id !== 'arguments') ||
     node.type === 'arithmetic' ||
+    node.type === 'math-expression' ||
+    node.type === 'if-else' ||
+    node.type === 'merge' ||
+    node.type === 'db-query' ||
     node.type === 'external-mcp' ||
     (node.type === 'resend-email' && (direction === 'outputs' || id === 'recipient')) ||
     (node.type === 'https-request' &&
@@ -59,7 +63,7 @@ export function isPrimaryPort(node: NodeInstance, direction: keyof NodeCanvasPor
 }
 
 export function portLabel(id: string) {
-  return id.replace(/^(argument|result|parameter|field):/, '');
+  return id.replace(/^(argument|result|parameter|field|variable):/, '');
 }
 
 export function compatibleNodeTypes(graph: GraphDefinition, source: NodeHandle) {
@@ -69,7 +73,7 @@ export function compatibleNodeTypes(graph: GraphDefinition, source: NodeHandle) 
       if (!canAddNode(graph, type) || type === 'tool-input') return false;
       const handles = nodeHandles(createGraphNode(type, 'candidate')).inputs;
       if (handles.some(input => !handleConnectionIssue(source, input))) return true;
-      if (type === 'tool-output' || type === 'json-map') return true;
+      if (type === 'tool-output' || type === 'json-map' || type === 'db-query') return true;
       if (type === 'https-request') return source.type === 'string' && source.required;
       return (
         type === 'json-select' &&
@@ -105,6 +109,10 @@ export function canAddNode(graph: GraphDefinition, type: NodeInstance['type']) {
   return (
     graph.nodes.length < 256 &&
     (type === 'arithmetic' ||
+      type === 'math-expression' ||
+      type === 'if-else' ||
+      type === 'merge' ||
+      type === 'db-query' ||
       type === 'https-request' ||
       type === 'external-mcp' ||
       type === 'json-parse' ||
@@ -151,6 +159,23 @@ export function savedPosition(graph: GraphDefinition, nodeId: string) {
     : undefined;
 }
 
+export function nextNodePosition(graph: GraphDefinition) {
+  const occupied = graph.nodes.map(
+    (node, index) =>
+      savedPosition(graph, node.id) ?? { x: (index % 3) * 245, y: Math.floor(index / 3) * 200 }
+  );
+  for (let index = 0; index <= graph.nodes.length * 4; index++) {
+    const position = { x: (index % 3) * 245, y: Math.floor(index / 3) * 200 };
+    if (
+      occupied.every(
+        other => Math.abs(other.x - position.x) >= 200 || Math.abs(other.y - position.y) >= 200
+      )
+    )
+      return position;
+  }
+  return { x: 0, y: (graph.nodes.length + 1) * 200 };
+}
+
 export function toolSchema(names: string[]): ObjectSchema {
   return {
     type: 'object',
@@ -160,7 +185,7 @@ export function toolSchema(names: string[]): ObjectSchema {
   };
 }
 
-export function starterGraph(id: string): GraphDefinition {
+export function starterGraph(id: string, legacy = false): GraphDefinition {
   return {
     schemaVersion: 1,
     id,
@@ -173,7 +198,15 @@ export function starterGraph(id: string): GraphDefinition {
         specVersion: 1,
         config: { schema: toolSchema(['left', 'right']) },
       },
-      { id: 'add', type: 'arithmetic', operation: 'add', specVersion: 1, config: {} },
+      legacy
+        ? { id: 'add', type: 'arithmetic', operation: 'add', specVersion: 1, config: {} }
+        : {
+            id: 'add',
+            type: 'math-expression',
+            operation: 'calculate',
+            specVersion: 1,
+            config: { expression: '{{left}} + {{right}}' },
+          },
       {
         id: 'output',
         type: 'tool-output',
@@ -188,23 +221,34 @@ export function starterGraph(id: string): GraphDefinition {
         sourceNodeId: 'input',
         sourceHandleId: 'argument:left',
         targetNodeId: 'add',
-        targetHandleId: 'left',
+        targetHandleId: legacy ? 'left' : 'variable:left',
       },
       {
         id: 'right',
         sourceNodeId: 'input',
         sourceHandleId: 'argument:right',
         targetNodeId: 'add',
-        targetHandleId: 'right',
+        targetHandleId: legacy ? 'right' : 'variable:right',
       },
       {
         id: 'sum',
         sourceNodeId: 'add',
-        sourceHandleId: 'sum',
+        sourceHandleId: legacy ? 'sum' : 'result',
         targetNodeId: 'output',
         targetHandleId: 'result:sum',
       },
     ],
+  };
+}
+
+export function emptyStarterGraph(id: string): GraphDefinition {
+  return {
+    schemaVersion: 1,
+    id,
+    revision: 1,
+    nodes: [createGraphNode('tool-input', 'input'), createGraphNode('tool-output', 'output')],
+    edges: [],
+    positions: { input: { x: 0, y: 0 }, output: { x: 490, y: 0 } },
   };
 }
 

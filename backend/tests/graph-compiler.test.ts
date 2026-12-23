@@ -1,9 +1,90 @@
 import type { GraphDefinition, ObjectSchema } from '@orchera/contracts';
-import { diagnoseGraph } from '@orchera/contracts';
+import {
+  createGraphNode,
+  diagnoseGraph,
+  evaluateMathExpression,
+  parseMathExpression,
+} from '@orchera/contracts';
 import { expect, it } from 'vitest';
 import { compileGraph } from '../src/modules/graph-compiler/index.ts';
 import { graphSchema } from '../src/modules/graph-compiler/graph.ts';
-import { runGraphDraft } from '../src/modules/graph-draft/index.ts';
+import { inspectGraphDraft, runGraphDraft } from '../src/modules/graph-draft/index.ts';
+
+it('evaluates mathematical expressions with bounded BODMAS, powers and functions', () => {
+  const calculate = (expression: string) =>
+    evaluateMathExpression(parseMathExpression(expression), { 'variable:x': 3 });
+  expect(calculate('2 + {{x}} * (4 + 1)')).toBe(17);
+  expect(calculate('-2^2 + 2^3^2')).toBe(508);
+  expect(calculate('max(sqrt(81), abs(-4)) + round(1.8) + 7 % 4')).toBe(14);
+  expect(() => calculate('1 / 0')).toThrow('finite');
+  expect(() => calculate('process.exit(0)')).toThrow();
+});
+
+it('executes only the selected branch and merges its result', async () => {
+  const input = {
+    ...createGraphNode('tool-input', 'input'),
+    config: { schema },
+  } as GraphDefinition['nodes'][number];
+  const output = {
+    ...createGraphNode('tool-output', 'output'),
+    config: { schema },
+  } as GraphDefinition['nodes'][number];
+  const conditional: GraphDefinition = {
+    id: 'branch',
+    revision: 1,
+    schemaVersion: 1,
+    nodes: [
+      input,
+      createGraphNode('if-else', 'condition'),
+      {
+        ...createGraphNode('math-expression', 'yes'),
+        config: { expression: '{{x}} * 2' },
+      } as GraphDefinition['nodes'][number],
+      {
+        ...createGraphNode('math-expression', 'no'),
+        config: { expression: '{{x}} + 1' },
+      } as GraphDefinition['nodes'][number],
+      createGraphNode('merge', 'merge'),
+      output,
+    ],
+    edges: [
+      ['input', 'argument:value', 'condition', 'left'],
+      ['input', 'argument:value', 'condition', 'value'],
+      ['condition', 'true', 'yes', 'variable:x'],
+      ['condition', 'false', 'no', 'variable:x'],
+      ['yes', 'result', 'merge', 'true'],
+      ['no', 'result', 'merge', 'false'],
+      ['merge', 'value', 'output', 'result:value'],
+    ].map(([sourceNodeId, sourceHandleId, targetNodeId, targetHandleId], index) => ({
+      id: `edge-${index}`,
+      sourceNodeId: sourceNodeId!,
+      sourceHandleId: sourceHandleId!,
+      targetNodeId: targetNodeId!,
+      targetHandleId: targetHandleId!,
+    })),
+    bindings: [
+      {
+        id: 'threshold',
+        targetNodeId: 'condition',
+        targetHandleId: 'right',
+        source: { kind: 'literal', value: 10 },
+      },
+    ],
+  };
+  expect(diagnoseGraph(conditional)).toEqual([]);
+  const yes = await inspectGraphDraft(conditional, { value: 12 });
+  expect(yes).toMatchObject({ success: true, output: { value: 24 } });
+  expect(yes.nodes).toContainEqual({ nodeId: 'no', status: 'skipped' });
+  const no = await inspectGraphDraft(conditional, { value: 8 });
+  expect(no).toMatchObject({ success: true, output: { value: 9 } });
+  expect(no.nodes).toContainEqual({ nodeId: 'yes', status: 'skipped' });
+  expect(() =>
+    compileGraph({
+      ...conditional,
+      edges: conditional.edges.filter(edge => edge.targetHandleId !== 'false'),
+    })
+  ).toThrow();
+});
 
 const schema = {
   type: 'object',

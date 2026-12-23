@@ -1,10 +1,11 @@
 'use client';
 
 import { StudioHelp } from './studio-help';
-import { ArrowUpRight, Cube, FolderSimple, MagnifyingGlass } from '@phosphor-icons/react';
+import { ArrowUpRight, Cube, FolderSimple, MagnifyingGlass, Archive } from '@phosphor-icons/react';
 import { motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import type { Capability, Project } from './data';
 
 type CollectionProps =
@@ -14,6 +15,31 @@ type CollectionProps =
 export function Collection(props: CollectionProps) {
   const { kind, items } = props;
   const [filter, setFilter] = useState('');
+  const [archiving, setArchiving] = useState<string>();
+  const [archiveError, setArchiveError] = useState('');
+  const router = useRouter();
+  async function archive(item: Capability) {
+    if (
+      props.kind !== 'capabilities' ||
+      archiving ||
+      !window.confirm(`Archive ${item.title}? Its MCP tool will become unavailable.`)
+    )
+      return;
+    setArchiving(item.id);
+    setArchiveError('');
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(props.projectId)}/capabilities/${encodeURIComponent(item.id)}`,
+        { method: 'DELETE' }
+      );
+      if (!response.ok) throw new Error('Archive failed');
+      router.refresh();
+    } catch {
+      setArchiveError('Could not archive the capability.');
+    } finally {
+      setArchiving(undefined);
+    }
+  }
   const reduceMotion = useReducedMotion();
   const query = filter.trim().toLowerCase();
   const filtered: (Project | Capability)[] = items.filter((item: Project | Capability) =>
@@ -26,6 +52,11 @@ export function Collection(props: CollectionProps) {
       className="min-w-0 border border-line bg-panel"
       aria-label={kind === 'projects' ? 'Projects' : 'Capabilities'}
     >
+      {archiveError && (
+        <p role="alert" className="p-3 text-error">
+          {archiveError}
+        </p>
+      )}
       {items.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4 sm:px-5">
           <label className="relative w-full sm:w-auto">
@@ -69,24 +100,35 @@ export function Collection(props: CollectionProps) {
               }}
             >
               {'title' in item && props.kind === 'capabilities' ? (
-                <Link
-                  href={`/studio/projects/${encodeURIComponent(props.projectId)}/capabilities/${encodeURIComponent(item.id)}`}
-                  className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-4 transition-colors hover:bg-accent/5 focus-visible:outline-offset-[-2px] sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:px-5"
-                >
-                  <Icon size={20} className="text-accent" aria-hidden="true" />
-                  <div className="min-w-0 break-words">
-                    <p className="font-medium">{item.title}</p>
-                    <code className="text-xs text-muted">{item.name}</code>
-                  </div>
-                  <span className="studio-meta col-start-2 row-start-2 font-normal text-muted sm:col-start-auto sm:row-start-auto">
-                    {item.headRevision > 0 ? `Draft r${item.headRevision}` : 'No draft yet'}
-                  </span>
-                  <ArrowUpRight
-                    size={16}
-                    className="col-start-3 row-start-1 text-muted group-hover:text-accent sm:col-start-auto sm:row-start-auto"
-                    aria-hidden="true"
-                  />
-                </Link>
+                <div className="flex items-center">
+                  <Link
+                    href={`/studio/projects/${encodeURIComponent(props.projectId)}/capabilities/${encodeURIComponent(item.id)}`}
+                    className="group grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-4 transition-colors hover:bg-accent/5 focus-visible:outline-offset-[-2px] sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:px-5"
+                  >
+                    <Icon size={20} className="text-accent" aria-hidden="true" />
+                    <div className="min-w-0 break-words">
+                      <p className="font-medium">{item.title}</p>
+                      <code className="text-xs text-muted">{item.name}</code>
+                    </div>
+                    <span className="studio-meta col-start-2 row-start-2 font-normal text-muted sm:col-start-auto sm:row-start-auto">
+                      {item.headRevision > 0 ? `Draft r${item.headRevision}` : 'No draft yet'}
+                    </span>
+                    <ArrowUpRight
+                      size={16}
+                      className="col-start-3 row-start-1 text-muted group-hover:text-accent sm:col-start-auto sm:row-start-auto"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                  <button
+                    type="button"
+                    className="studio-button mr-3"
+                    disabled={Boolean(archiving)}
+                    onClick={() => void archive(item)}
+                    aria-label={`Archive ${item.title}`}
+                  >
+                    <Archive size={15} /> Archive
+                  </button>
+                </div>
               ) : (
                 <Link
                   href={`/studio/projects/${encodeURIComponent(item.id)}`}

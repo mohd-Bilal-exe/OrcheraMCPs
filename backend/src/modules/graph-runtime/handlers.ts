@@ -1,9 +1,11 @@
-import type { NodeInstance, ObjectSchema } from '@orchera/contracts';
+import { evaluateMathExpression, parseMathExpression } from '@orchera/contracts';
+import type { MathExpression, NodeInstance, ObjectSchema } from '@orchera/contracts';
 import { matchesHandleType } from '../../shared/graph-values.ts';
 
 export interface NodeExecutionContext {
   readonly arguments: Readonly<Record<string, unknown>>;
   readonly signal: AbortSignal;
+  readonly mathPrograms?: Readonly<Record<string, MathExpression>> | undefined;
 }
 
 export type NodeValues = Readonly<Record<string, unknown>>;
@@ -76,6 +78,48 @@ export function executeNode(node: NodeInstance, inputs: NodeValues, context: Nod
       return toolInput(node, inputs, context);
     case 'arithmetic':
       return add(node, inputs, context);
+    case 'math-expression': {
+      try {
+        return {
+          result: evaluateMathExpression(
+            context.mathPrograms?.[node.id] ?? parseMathExpression(node.config.expression),
+            inputs
+          ),
+        };
+      } catch (error) {
+        throw new GraphExecutionError(
+          error instanceof Error ? error.message : 'Invalid mathematical expression'
+        );
+      }
+    }
+    case 'if-else': {
+      const { left, right, value } = inputs;
+      const compare =
+        typeof left === 'number' && typeof right === 'number'
+          ? left - right
+          : typeof left === 'string' && typeof right === 'string'
+            ? left === right
+              ? 0
+              : left < right
+                ? -1
+                : 1
+            : NaN;
+      const choice = {
+        equal: left === right,
+        'not-equal': left !== right,
+        'greater-than': compare > 0,
+        'greater-or-equal': compare >= 0,
+        'less-than': compare < 0,
+        'less-or-equal': compare <= 0,
+      }[node.config.operator];
+      return { [choice ? 'true' : 'false']: value };
+    }
+    case 'merge': {
+      const active = ['true', 'false'].filter(id => Object.hasOwn(inputs, id));
+      if (active.length !== 1)
+        throw new GraphExecutionError('Merge requires exactly one active branch');
+      return { value: inputs[active[0]!] };
+    }
     case 'json-parse': {
       let parsed: unknown;
       try {
@@ -121,5 +165,7 @@ export function executeNode(node: NodeInstance, inputs: NodeValues, context: Nod
       throw new GraphExecutionError('External MCP calls are disabled for this invocation');
     case 'resend-email':
       throw new GraphExecutionError('Resend Email is disabled for this invocation');
+    case 'db-query':
+      throw new GraphExecutionError('Database queries are disabled for this invocation');
   }
 }

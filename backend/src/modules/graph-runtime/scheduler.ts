@@ -115,7 +115,12 @@ export async function executeGraphArtifact(
 
   const controller = new AbortController();
   const dispatch = options.dispatch ?? executeNode;
-  const context = { arguments: input, signal: controller.signal };
+  const context = {
+    arguments: input,
+    signal: controller.signal,
+    mathPrograms: artifact.mathPrograms,
+  };
+  const branchChoices = new Map<string, 'true' | 'false'>();
   const outputs: unknown[][] = [];
   const remaining = [...topology.dependencyCounts];
   const states: ExecutionNodeState['status'][] = artifact.nodes.map(() => 'pending');
@@ -161,6 +166,17 @@ export async function executeGraphArtifact(
       finish({ code: 'DEADLINE_EXCEEDED', message: 'Execution deadline exceeded' });
     }
 
+    function release(index: number) {
+      completed++;
+      for (const dependent of topology.dependents[index]!) {
+        remaining[dependent] = remaining[dependent]! - 1;
+        if (remaining[dependent] === 0) {
+          states[dependent] = 'ready';
+          ready.push(dependent);
+        }
+      }
+    }
+
     function start(index: number) {
       const node = artifact.nodes[index]!;
       const nodeDeadline = performance.now() + limits.maxNodeDurationMs;
@@ -186,7 +202,13 @@ export async function executeGraphArtifact(
             if (value !== undefined) inputs.set(handle.id, value);
           }
           const values = Object.fromEntries(inputs);
-          validatePorts(artifact.inputHandles[index]!, values, 'input');
+          validatePorts(
+            node.type === 'merge'
+              ? artifact.inputHandles[index]!.filter(handle => Object.hasOwn(values, handle.id))
+              : artifact.inputHandles[index]!,
+            values,
+            'input'
+          );
           return dispatch(node, values, context);
         })
         .then(output => {
@@ -194,7 +216,17 @@ export async function executeGraphArtifact(
           if (performance.now() >= deadline) return expire();
           if (performance.now() >= nodeDeadline) return expireNode();
 
-          validatePorts(artifact.outputHandles[index]!, output, 'output');
+          if (node.type === 'if-else') {
+            const active = ['true', 'false'].filter(id => Object.hasOwn(output, id));
+            if (active.length !== 1)
+              throw new GraphExecutionError('If / Else requires exactly one active branch');
+            validatePorts(
+              artifact.outputHandles[index]!.filter(handle => handle.id === active[0]),
+              output,
+              'output'
+            );
+            branchChoices.set(node.id, active[0] as 'true' | 'false');
+          } else validatePorts(artifact.outputHandles[index]!, output, 'output');
           if (node.type === 'tool-output') validateArguments(output, node.config.schema);
 
           const bytes = jsonBytes(output);
@@ -218,15 +250,8 @@ export async function executeGraphArtifact(
           clearTimeout(timers.get(index));
           timers.delete(index);
           states[index] = 'completed';
-          completed++;
           running--;
-          for (const dependent of topology.dependents[index]!) {
-            remaining[dependent] = remaining[dependent]! - 1;
-            if (remaining[dependent] === 0) {
-              states[dependent] = 'ready';
-              ready.push(dependent);
-            }
-          }
+          release(index);
           pump();
         })
         .catch((error: unknown) => {
@@ -247,8 +272,16 @@ export async function executeGraphArtifact(
       if (performance.now() >= deadline) return expire();
       if (completed === artifact.nodes.length) return finish();
       while (running < limits.maxConcurrency && cursor < ready.length) {
-        start(ready[cursor++]!);
+        const index = ready[cursor++]!;
+        const node = artifact.nodes[index]!;
+        const scope = artifact.branchScopes?.[node.id] ?? {};
+        if (Object.entries(scope).some(([id, choice]) => branchChoices.get(id) !== choice)) {
+          states[index] = 'skipped';
+          outputs[index] = [];
+          release(index);
+        } else start(index);
       }
+      if (completed === artifact.nodes.length) return finish();
       if (running === 0) {
         finish({ code: 'INVALID_ARTIFACT', message: 'Graph dependencies cannot be scheduled' });
       }

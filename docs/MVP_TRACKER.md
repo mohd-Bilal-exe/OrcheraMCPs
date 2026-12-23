@@ -10,6 +10,8 @@ Use this file to pick the next unblocked item and track it through verification.
 
 Use the [requirements index](REQUIREMENTS.md) to locate the master acceptance criteria and the [product goals](PRODUCT_GOALS.md) for release intent. The [master specification](specifications/GREENFIELD_MASTER_PROMPT.md) defines the complete product. The [implementation plan](IMPLEMENTATION_PLAN.md) retains its phase sequence.
 
+The owner-approved graph editor expansion adds expressions, conditional branches, database CRUD and capability restoration under the existing graph authoring and deployment boundaries. Local runtime and database integration verification has passed. External database connectivity and the refreshed hosted Studio and ChatGPT walkthrough remain part of acceptance. [ADR-020](decisions/ADR-020-graph-expressions-branches-and-databases.md)
+
 ## Verified work
 
 | Area                        | Completed                                                                                                                                                                                                                  | Evidence                                                                                                         |

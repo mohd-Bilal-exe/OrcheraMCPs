@@ -1,17 +1,26 @@
 import { expect, it } from 'vitest';
-import { nodeHandles, urlFields, requestUrl } from '@orchera/contracts';
+import { nodeHandles, urlFields, requestUrl, resolveHttpsRequestUrl } from '@orchera/contracts';
 import type { GraphDefinition } from '@orchera/contracts';
 import {
   canConnect,
   compatibleNodeTypes,
   copyNode,
   graphEdges,
+  emptyStarterGraph,
+  nextNodePosition,
   isPrimaryPort,
   pasteNode,
   portLabel,
   replaceNodes,
   starterGraph,
 } from './model';
+
+it('starts with only input and output and finds an uncrowded position for the next node', () => {
+  const graph = emptyStarterGraph('new');
+  expect(graph.nodes.map(node => node.type)).toEqual(['tool-input', 'tool-output']);
+  expect(nextNodePosition(graph)).toEqual({ x: 245, y: 0 });
+  expect(graph.edges).toEqual([]);
+});
 
 it('turns a fixed HTTPS path into a configured typed graph input without changing its destination', () => {
   const fields = urlFields('https://example.test/Lucknow?format=3');
@@ -30,13 +39,40 @@ it('turns a fixed HTTPS path into a configured typed graph input without changin
   ]);
   expect(isPrimaryPort(node, 'outputs', 'body')).toBe(true);
   expect(
-    compatibleNodeTypes(starterGraph('draft'), { id: 'city', type: 'string', required: true })
+    compatibleNodeTypes(starterGraph('draft', true), { id: 'city', type: 'string', required: true })
   ).toEqual(expect.arrayContaining(['https-request', 'json-parse', 'json-map']));
   expect(requestUrl({ ...fields, origin: 'https://example.test/path' })).toBeUndefined();
 });
 
+it('resolves double-brace HTTPS variables with scalar types and safe URL encoding', () => {
+  const config = {
+    method: 'GET',
+    url: 'https://example.test/posts/{{id}}?city={{city}}',
+    retry: 'never',
+    parameterTypes: { id: 'integer' },
+  } as const;
+  expect(
+    nodeHandles({
+      id: 'request',
+      type: 'https-request',
+      specVersion: 1,
+      operation: 'request',
+      config,
+    }).inputs
+  ).toEqual([
+    { id: 'parameter:id', type: 'integer', required: true },
+    { id: 'parameter:city', type: 'string', required: true },
+  ]);
+  expect(
+    resolveHttpsRequestUrl(config, { 'parameter:id': 2, 'parameter:city': 'New York' })?.href
+  ).toBe('https://example.test/posts/2?city=New%20York');
+  expect(
+    resolveHttpsRequestUrl(config, { 'parameter:id': '2', 'parameter:city': 'New York' })
+  ).toBeUndefined();
+});
+
 it('copies incoming edges and constants with fresh IDs and leaves downstream wiring in place', () => {
-  const starter = starterGraph('draft');
+  const starter = starterGraph('draft', true);
   const node = starter.nodes.find(item => item.type === 'arithmetic')!;
   const graph = {
     ...starter,
@@ -65,7 +101,7 @@ it('copies incoming edges and constants with fresh IDs and leaves downstream wir
 });
 
 it('drops incoming connections whose sources no longer exist when a node is pasted', () => {
-  const graph = starterGraph('draft');
+  const graph = starterGraph('draft', true);
   const node = graph.nodes.find(item => item.type === 'arithmetic')!;
   const copy = copyNode(graph, node);
   const withoutInput = replaceNodes(

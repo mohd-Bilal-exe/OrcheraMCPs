@@ -30,6 +30,7 @@ import { GraphExecutionError } from '../../src/modules/graph-runtime/index.ts';
 import { ManagementTools } from '../../src/modules/management/index.ts';
 import { McpGrants } from '../../src/modules/mcp-grants/index.ts';
 import { ProjectConnections } from '../../src/modules/project-connections/index.ts';
+import { DatabaseConnections } from '../../src/modules/database-query/index.ts';
 
 async function measureLatency(run: () => Promise<unknown>) {
   for (let sample = 0; sample < 10; sample++) await run();
@@ -72,6 +73,7 @@ async function withAuthoringSchema(
       '20261207000300_project_mcp_enabled',
       '20261207000400_capability_profiles',
       '20261222000100_project_connections',
+      '20261223000100_database_connections',
     ]) {
       if (migration === '20261207000100_user_identities') await beforeIdentityBackfill?.(pool);
       await pool.query(
@@ -91,6 +93,254 @@ async function withAuthoringSchema(
     }
   }
 }
+
+it('supports approved project-managed database operations and archive restoration', async () => {
+  await withAuthoringSchema(async pool => {
+    const repo = new AuthoringRepository(pool);
+    const owner = await repo.ensureUser('test', 'db-owner');
+    const outsider = await repo.ensureUser('test', 'db-outsider');
+    const { id: projectId } = await repo.createProject(owner, 'Database project');
+    const { id: foreignProject } = await repo.createProject(outsider, 'Foreign project');
+    const databases = new DatabaseConnections(
+      pool,
+      deriveRehearsalCredentialKeys('synthetic-db-vault-key')
+    );
+    const connection = (await databases.create(projectId, owner, {
+      name: 'People',
+      engine: 'orchera',
+      table: 'people',
+      columns: { id: 'integer', name: 'string' },
+      operations: ['select', 'insert', 'update'],
+    }))!;
+    const config = {
+      connectionId: connection.id,
+      action: 'insert' as const,
+      filters: {},
+      values: { id: '{{id}}', name: '{{name}}' },
+      parameterTypes: { id: 'integer' as const, name: 'string' as const },
+      limit: 5,
+    };
+    const query = (
+      action: 'select' | 'update' | 'delete',
+      filters: Record<string, number>,
+      values: Record<string, string> = {}
+    ) => ({ ...config, action, filters, values });
+    const signal = () => AbortSignal.timeout(3000);
+    expect(
+      await databases.create(projectId, outsider, {
+        name: 'Forbidden',
+        engine: 'orchera',
+        table: 'people',
+        columns: { id: 'integer' },
+        operations: ['select'],
+      })
+    ).toBeUndefined();
+    expect(await databases.list(foreignProject, outsider)).toEqual([]);
+    const external = (await databases.create(projectId, owner, {
+      name: 'External fixture',
+      engine: 'postgresql',
+      table: 'people',
+      columns: { id: 'integer' },
+      operations: ['select'],
+      host: 'database.example.test',
+      database: 'fixture',
+      username: 'fixture-user',
+      password: 'synthetic-db-password',
+    }))!;
+    expect(external).not.toHaveProperty('password');
+    expect(external).not.toHaveProperty('ciphertext');
+    const stored = await pool.query<{ ciphertext: Buffer; nonce: Buffer; tag: Buffer }>(
+      'SELECT ciphertext,nonce,tag FROM "DatabaseConnection" WHERE "projectId"=$1 AND id=$2',
+      [projectId, external.id]
+    );
+    expect(stored.rows[0]?.ciphertext.includes(Buffer.from('synthetic-db-password'))).toBe(false);
+    expect(stored.rows[0]?.nonce.length).toBe(12);
+    expect(stored.rows[0]?.tag.length).toBe(16);
+    await expect(
+      databases.execute(
+        projectId,
+        outsider,
+        config,
+        { 'variable:id': 1, 'variable:name': 'A' },
+        signal()
+      )
+    ).rejects.toThrow('unavailable');
+    expect(
+      await databases.execute(
+        projectId,
+        owner,
+        config,
+        { 'variable:id': 1, 'variable:name': 'A' },
+        signal()
+      )
+    ).toEqual({ rows: [], affected: 1 });
+    expect(
+      await databases.execute(
+        projectId,
+        owner,
+        query('update', { id: 1 }, { name: 'B' }),
+        {},
+        signal()
+      )
+    ).toEqual({ rows: [], affected: 1 });
+    expect(
+      await databases.execute(projectId, owner, query('select', { id: 1 }), {}, signal())
+    ).toEqual({ rows: [{ id: 1, name: 'B' }], affected: 0 });
+    await expect(
+      databases.execute(projectId, owner, query('delete', { id: 1 }), {}, signal())
+    ).rejects.toThrow('unavailable');
+    const capability = (await repo.createCapability(owner, projectId, 'archivable', 'Archivable'))!;
+    const graph: GraphDefinition = {
+      id: capability.id,
+      revision: 1,
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'input',
+          type: 'tool-input',
+          operation: 'arguments',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { id: { type: 'integer' } },
+              required: ['id'],
+              additionalProperties: false,
+            },
+          },
+        },
+        {
+          id: 'query',
+          type: 'db-query',
+          operation: 'query',
+          specVersion: 1,
+          config: { ...config, action: 'select', filters: { id: '{{id}}' }, values: {} },
+        },
+        {
+          id: 'output',
+          type: 'tool-output',
+          operation: 'result',
+          specVersion: 1,
+          config: {
+            schema: {
+              type: 'object',
+              properties: { rows: { type: 'array' } },
+              required: ['rows'],
+              additionalProperties: false,
+            },
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'id',
+          sourceNodeId: 'input',
+          sourceHandleId: 'argument:id',
+          targetNodeId: 'query',
+          targetHandleId: 'variable:id',
+        },
+        {
+          id: 'rows',
+          sourceNodeId: 'query',
+          sourceHandleId: 'rows',
+          targetNodeId: 'output',
+          targetHandleId: 'result:rows',
+        },
+      ],
+    };
+    expect((await repo.saveRevision(owner, projectId, capability.id, 0, graph)).status).toBe(
+      'saved'
+    );
+    const deployments = new DirectToolDeployments(pool, new ArtifactCache(), new Set(), true);
+    const approval = (await deployments.approve(owner, projectId, capability.id, 1, 'archivable'))!;
+    expect(
+      await deployments.publish(owner, projectId, capability.id, approval.id, null)
+    ).toMatchObject({ status: 'activated' });
+    const grants = new McpGrants(pool);
+    await grants.setGrant(projectId, owner, owner, true, capability.id);
+    const origin = new URL('https://database-execution.example.test');
+    const execution = buildExecutionApp({
+      origin,
+      issuer: 'test',
+      grants: new Map([[grantKey(projectId, 'db-owner'), [capability.id]]]),
+      verify: async () => ({ subject: 'db-owner', hasScope: true }),
+      deployments,
+      connections: new ProjectConnections(pool),
+      databases,
+      upstream: {
+        isTargetApproved: () => false,
+        testPinned: async () => {
+          throw new Error('unexpected upstream');
+        },
+      },
+    });
+    const rpc = async (method: string, params?: object) => {
+      const response = await execution.inject({
+        method: 'POST',
+        url: '/mcp/projects/' + projectId,
+        headers: {
+          host: origin.host,
+          authorization: 'Bearer synthetic',
+          accept: 'application/json, text/event-stream',
+        },
+        payload: { id: 1, jsonrpc: '2.0', method, params },
+      });
+      expect(response.statusCode).toBe(200);
+      const event = response.body.split('\n').find(line => line.startsWith('data: '));
+      return event ? JSON.parse(event.slice(6)) : response.json();
+    };
+    try {
+      expect(await rpc('tools/list')).toMatchObject({
+        result: { tools: [{ name: 'archivable' }] },
+      });
+      expect(await rpc('tools/call', { name: 'archivable', arguments: { id: 1 } })).toMatchObject({
+        result: { structuredContent: { rows: [{ id: 1, name: 'B' }] } },
+      });
+      const pendingApproval = (await deployments.approve(
+        owner,
+        projectId,
+        capability.id,
+        1,
+        'archivable'
+      ))!;
+      expect(await repo.archiveCapability(owner, projectId, capability.id)).toBe(true);
+      expect(await rpc('tools/list')).toMatchObject({ result: { tools: [] } });
+      expect(
+        (await repo.listArchivedCapabilities(owner, projectId)).map(item => item.id)
+      ).toContain(capability.id);
+      expect(await repo.restoreCapability(outsider, projectId, capability.id)).toBe(false);
+      expect(await repo.restoreCapability(owner, projectId, capability.id)).toBe(true);
+      expect(await deployments.getHead(owner, projectId, capability.id)).toMatchObject({
+        pendingApproval: null,
+      });
+      expect(
+        await deployments.publish(owner, projectId, capability.id, pendingApproval.id, null)
+      ).not.toMatchObject({ status: 'activated' });
+      expect(await repo.listArchivedCapabilities(owner, projectId)).toEqual([]);
+      expect(await rpc('tools/list')).toMatchObject({ result: { tools: [] } });
+      const restoredApproval = (await deployments.approve(
+        owner,
+        projectId,
+        capability.id,
+        1,
+        'archivable'
+      ))!;
+      expect(
+        await deployments.publish(owner, projectId, capability.id, restoredApproval.id, null)
+      ).toMatchObject({ status: 'activated' });
+      expect(await rpc('tools/list')).toMatchObject({
+        result: { tools: [{ name: 'archivable' }] },
+      });
+      expect(await databases.revoke(projectId, owner, connection.id)).toBe(true);
+      expect(await rpc('tools/list')).toMatchObject({ result: { tools: [] } });
+      await expect(
+        databases.execute(projectId, owner, query('select', {}), {}, signal())
+      ).rejects.toThrow('unavailable');
+    } finally {
+      await execution.close();
+    }
+  });
+});
 
 it('preserves project ownership and accepts only identities linked to the same user UUID', async () => {
   const legacy = 'https://legacy.example.test/';
@@ -1943,10 +2193,14 @@ it('lets a scoped management agent test a draft and request review without any p
       expect(list.tools.map((tool: { name: string }) => tool.name)).toEqual([
         'create_tool',
         'list_capabilities',
+        'list_archived_capabilities',
+        'archive_capability',
+        'restore_capability',
         'get_node_catalog',
         'get_node_spec',
         'resolve_node_handles',
         'list_connections',
+        'list_database_connections',
         'list_credentials',
         'propose_connection',
         'list_tool_pins',

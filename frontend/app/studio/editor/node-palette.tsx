@@ -6,7 +6,7 @@ import { Plus } from '@phosphor-icons/react';
 import { useId, useState } from 'react';
 import { canAddNode, compatibleNodeTypes, nodeLabels } from './model';
 
-const specs = Object.values(builtInNodeSpecs);
+const specs = Object.values(builtInNodeSpecs).filter(spec => spec.type !== 'arithmetic');
 const categories = [...new Set(specs.map(spec => spec.category))].map(name => ({
   name,
   types: specs.filter(spec => spec.category === name).map(spec => spec.type),

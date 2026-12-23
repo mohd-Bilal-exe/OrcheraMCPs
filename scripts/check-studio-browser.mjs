@@ -35,9 +35,10 @@ try {
   await page.getByLabel(/^Tool name/).fill('browser_add');
   await page.getByRole('button', { name: 'Create capability' }).click();
   await page.getByRole('link', { name: /Browser addition/ }).click();
+  await page.getByRole('button', { name: 'Load addition example' }).click();
 
-  await page.getByRole('button', { name: 'Configure Add numbers' }).click();
-  const inspector = page.getByRole('region', { name: /^Configure Add numbers/ });
+  await page.getByRole('button', { name: 'Configure Mathematical Expression' }).click();
+  const inspector = page.getByRole('region', { name: /^Configure Mathematical Expression/ });
   await inspector.getByLabel(/^left · number/).selectOption('literal');
   await inspector.getByLabel('left fixed value', { exact: true }).fill('8');
   await inspector.getByRole('button', { name: 'Apply and confirm changes', exact: true }).click();
@@ -51,6 +52,7 @@ try {
   await inputInspector.getByRole('button', { name: 'Apply changes', exact: true }).click();
   await inputInspector.waitFor({ state: 'hidden' });
 
+  await page.getByRole('button', { name: 'Advanced JSON' }).click();
   await page.getByLabel('Test arguments (JSON)').fill('{"right":2}');
   await page.getByRole('button', { name: 'Run saved draft' }).click();
   await page.getByText(/"sum":\s*10/).waitFor();

@@ -1,4 +1,9 @@
 import type { CompiledTopology } from './graph-topology.js';
+import { variableNames } from './math-expression.js';
+import type { MathExpression } from './math-expression.js';
+import type { BranchScope } from './graph-branches.js';
+import { databaseParameters } from './database.js';
+import type { DatabaseQueryConfig } from './database.js';
 
 export const handleTypes = ['string', 'number', 'integer', 'boolean', 'object', 'array'] as const;
 export type HandleType = (typeof handleTypes)[number];
@@ -47,6 +52,9 @@ export interface HttpsRequestConfig {
   readonly connectionId?: string | undefined;
   readonly responseType?: 'object' | 'array' | undefined;
   readonly bodyType?: 'object' | 'array' | undefined;
+  readonly parameterTypes?:
+    | Readonly<Record<string, 'string' | 'number' | 'integer' | 'boolean'>>
+    | undefined;
 }
 
 export const resendApiOrigin = 'https://api.resend.com';
@@ -80,7 +88,9 @@ export function parseHttpsTarget(value: string) {
   }
 }
 
-const httpsParameter = /^\{([A-Za-z][A-Za-z0-9_-]{0,63})\}$/;
+const httpsParameter =
+  /^(?:\{\{([A-Za-z][A-Za-z0-9_-]{0,63})\}\}|\{([A-Za-z][A-Za-z0-9_-]{0,63})\})$/;
+const httpsPlaceholder = /\{\{([A-Za-z][A-Za-z0-9_-]{0,63})\}\}|\{([A-Za-z][A-Za-z0-9_-]{0,63})\}/g;
 
 /** Only entire path segments and query values may be supplied by a graph. */
 export function parseHttpsTemplate(value: string) {
@@ -92,7 +102,7 @@ export function parseHttpsTemplate(value: string) {
   function check(component: string, isPath: boolean) {
     const match = httpsParameter.exec(component);
     if (match) {
-      const name = match[1]!;
+      const name = (match[1] ?? match[2])!;
       parameters.set(name, { path: isPath || parameters.get(name)?.path === true });
       return true;
     }
@@ -111,7 +121,7 @@ export function parseHttpsTemplate(value: string) {
     })
   )
     return;
-  const sample = value.replaceAll(/\{[A-Za-z][A-Za-z0-9_-]{0,63}\}/g, 'orchera-parameter');
+  const sample = value.replaceAll(httpsPlaceholder, 'orchera-parameter');
   const url = URL.parse(sample);
   if (
     !url ||
@@ -150,7 +160,19 @@ export function resolveHttpsRequestUrl(
   if (!template) return;
   const encoded = new Map<string, string>();
   for (const { name, path } of template.parameters) {
-    const value = inputs[`parameter:${name}`];
+    const raw = inputs[`parameter:${name}`];
+    const type = config.parameterTypes?.[name] ?? 'string';
+    if (
+      type === 'string'
+        ? typeof raw !== 'string'
+        : type === 'boolean'
+          ? typeof raw !== 'boolean'
+          : typeof raw !== 'number' ||
+            !Number.isFinite(raw) ||
+            (type === 'integer' && !Number.isInteger(raw))
+    )
+      return;
+    const value = String(raw);
     if (
       typeof value !== 'string' ||
       !value.trim() ||
@@ -176,8 +198,8 @@ export function resolveHttpsRequestUrl(
     }
   }
   const resolved = config.url.replaceAll(
-    /\{([A-Za-z][A-Za-z0-9_-]{0,63})\}/g,
-    (_, name: string) => encoded.get(name)!
+    httpsPlaceholder,
+    (_, double: string | undefined, single: string | undefined) => encoded.get((double ?? single)!)!
   );
   const url = URL.parse(resolved);
   if (url && url.href === resolved && url.origin === template.origin && resolved.length <= 2048)
@@ -235,13 +257,68 @@ export const builtInNodeSpecs = {
     category: 'Computation',
     defaultConfig: {},
     configuration:
-      'Add two numeric inputs left and right with config: {}. The result is sum. Other arithmetic operations are unsupported.',
+      'Legacy addition node. Add two numeric inputs left and right with config: {}. The result is sum. Use math-expression for new arithmetic graphs.',
     effect: 'deterministic',
     inputs: [
       { id: 'left', type: 'number', required: true },
       { id: 'right', type: 'number', required: true },
     ],
     outputs: [{ id: 'sum', type: 'number', required: true }],
+  },
+  'math-expression': {
+    version: 1,
+    type: 'math-expression',
+    operation: 'calculate',
+    name: 'Mathematical Expression',
+    category: 'Computation',
+    defaultConfig: { expression: '{{a}} + {{b}}' },
+    effect: 'deterministic',
+    inputs: [],
+    outputs: [{ id: 'result', type: 'number', required: true }],
+    configuration:
+      'Configure a BODMAS expression with {{variable}} inputs. Supports arithmetic, powers (^), modulo, sqrt, round, abs, min and max. Bind variable:<name> numeric inputs and connect result.',
+  },
+  'if-else': {
+    version: 1,
+    type: 'if-else',
+    operation: 'branch',
+    name: 'If / Else',
+    category: 'Control flow',
+    defaultConfig: { operator: 'greater-than', comparisonType: 'number', valueType: 'number' },
+    effect: 'deterministic',
+    inputs: [],
+    outputs: [],
+    configuration:
+      'Compare left and right using operator (equal, not-equal, greater-than, greater-or-equal, less-than, less-or-equal). Wire the value to pass through the selected true or false output. Rejoin opposite branches using Merge.',
+  },
+  merge: {
+    version: 1,
+    type: 'merge',
+    operation: 'merge',
+    name: 'Merge',
+    category: 'Control flow',
+    defaultConfig: { valueType: 'number' },
+    effect: 'deterministic',
+    inputs: [],
+    outputs: [],
+    configuration:
+      'Connect the true and false mutually exclusive branch results of the same If / Else. The output value is the active result.',
+  },
+  'db-query': {
+    version: 1,
+    type: 'db-query',
+    operation: 'query',
+    name: 'DB Query',
+    category: 'Connectivity',
+    effect: 'write',
+    defaultConfig: { connectionId: '', action: 'select', filters: {}, values: {}, limit: 20 },
+    inputs: [],
+    outputs: [
+      { id: 'rows', type: 'array', required: true },
+      { id: 'affected', type: 'integer', required: true },
+    ],
+    configuration:
+      'Choose an approved database connection and permitted select/insert/update/delete action. Use filters as equality constraints, values for insert/update, columns for projection, and a bounded limit. Dynamic {{name}} values produce typed variable:<name> inputs. Credentials are resolved server-side. Outputs are rows and affected.',
   },
   'https-request': {
     version: 1,
@@ -251,7 +328,7 @@ export const builtInNodeSpecs = {
     category: 'Connectivity',
     defaultConfig: { method: 'GET', url: '', retry: 'never' },
     configuration:
-      'Set method, canonical URL or template, and retry: never. Path and query placeholders create parameter:<name> string inputs. POST/PUT/PATCH accept a text body, or a typed JSON body with bodyType: object or array. For an unauthenticated response, responseType: object or array exposes a typed json output alongside body and status. HEAD and credentialed requests expose status only. Use connectionId and the approved credentialId for privileged requests.',
+      'Set method, canonical URL or template, and retry: never. Path and query {{name}} placeholders create parameter:<name> inputs (string by default, configurable via parameterTypes). Existing {name} templates remain valid. POST/PUT/PATCH accept a text body, or a typed JSON body with bodyType: object or array. For an unauthenticated response, responseType: object or array exposes a typed json output alongside body and status. HEAD and credentialed requests expose status only. Use connectionId and the approved credentialId for privileged requests.',
     effect: 'https',
     inputs: [{ id: 'body', type: 'string', required: true }],
     outputs: [
@@ -350,6 +427,35 @@ export function createGraphNode(type: NodeInstance['type'], id: string): NodeIns
 }
 
 export type NodeInstance = { readonly id: string; readonly specVersion: 1 } & (
+  | { readonly type: 'db-query'; readonly operation: 'query'; readonly config: DatabaseQueryConfig }
+  | {
+      readonly type: 'math-expression';
+      readonly operation: 'calculate';
+      readonly config: {
+        readonly expression: string;
+        readonly variableTypes?: Readonly<Record<string, 'number' | 'integer'>> | undefined;
+      };
+    }
+  | {
+      readonly type: 'if-else';
+      readonly operation: 'branch';
+      readonly config: {
+        readonly operator:
+          | 'equal'
+          | 'not-equal'
+          | 'greater-than'
+          | 'greater-or-equal'
+          | 'less-than'
+          | 'less-or-equal';
+        readonly comparisonType: 'number' | 'integer' | 'string' | 'boolean';
+        readonly valueType: HandleType;
+      };
+    }
+  | {
+      readonly type: 'merge';
+      readonly operation: 'merge';
+      readonly config: { readonly valueType: HandleType };
+    }
   | {
       readonly type: 'tool-input';
       readonly operation: 'arguments';
@@ -408,6 +514,31 @@ export function nodeHandles(node: NodeInstance): {
   const spec = builtInNodeSpecs[node.type];
   if (node.type === 'arithmetic' || node.type === 'external-mcp' || node.type === 'resend-email')
     return spec;
+  if (node.type === 'math-expression')
+    return {
+      inputs: variableNames(node.config.expression).map(name => ({
+        id: `variable:${name}`,
+        type: node.config.variableTypes?.[name] ?? 'number',
+        required: true,
+      })),
+      outputs: spec.outputs,
+    };
+  if (node.type === 'if-else')
+    return {
+      inputs: [
+        { id: 'left', type: node.config.comparisonType, required: true },
+        { id: 'right', type: node.config.comparisonType, required: true },
+        { id: 'value', type: node.config.valueType, required: true },
+      ],
+      outputs: ['true', 'false'].map(id => ({ id, type: node.config.valueType, required: true })),
+    };
+  if (node.type === 'merge')
+    return {
+      inputs: ['true', 'false'].map(id => ({ id, type: node.config.valueType, required: true })),
+      outputs: [{ id: 'value', type: node.config.valueType, required: true }],
+    };
+  if (node.type === 'db-query')
+    return { inputs: databaseParameters(node.config), outputs: spec.outputs };
   if (node.type === 'https-request') {
     const request = builtInNodeSpecs['https-request'];
     return {
@@ -417,7 +548,7 @@ export function nodeHandles(node: NodeInstance): {
           : []),
         ...(httpsRequestParameters(node.config) ?? []).map(({ name }) => ({
           id: `parameter:${name}`,
-          type: 'string' as const,
+          type: node.config.parameterTypes?.[name] ?? 'string',
           required: true,
         })),
       ],
@@ -537,6 +668,8 @@ export interface GraphArtifact {
   readonly topology: CompiledTopology;
   /** Indexed in the same order as the compiled topology. */
   readonly nodes: readonly NodeInstance[];
+  readonly mathPrograms?: Readonly<Record<string, MathExpression>>;
+  readonly branchScopes?: Readonly<Record<string, BranchScope>>;
   readonly inputHandles: readonly (readonly NodeHandle[])[];
   readonly outputHandles: readonly (readonly NodeHandle[])[];
   readonly transfers: readonly (readonly CompiledTransfer[])[];

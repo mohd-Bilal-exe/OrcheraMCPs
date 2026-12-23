@@ -12,6 +12,14 @@ Local verification passed 80 unit tests, 12 disposable PostgreSQL authoring inte
 
 The subsequent node audit verifies the shared configured handles for every installed node and enforces required and typed inputs and outputs at runtime using the compiled artifact. The Resend API key section stores keys in the existing encrypted project vault, the inspector selects matching credentials by name, and owner-authorized Management MCP exposes only credential metadata and the secure setup link. Local verification passed 81 unit and 12 PostgreSQL integration tests, lint, type checks, production build and a synthetic Chrome key-entry and graph-reference check. The provider's real mail delivery remains unverified without an authorized credential and recipient.
 
+## Graph editor, expressions, branches and databases
+
+New capability drafts contain only Tool Input and Tool Output, with an optional mathematical addition example. Existing addition graphs retain their saved semantics. Studio exposes node configuration and deletion directly on the canvas, schema-adaptive test arguments, and archive/restore controls. Mathematical expressions produce typed variable handles, and If / Else and Merge provide selected-branch-only execution. HTTPS path/query variables support double braces and scalar type overrides. Management MCP advertises these node specifications, exact handles and mathematical wiring examples.
+
+DB Query nodes reference owner-approved project connections for managed tables, PostgreSQL, MySQL, MongoDB, uploaded SQLite and remote libSQL. Connections declare a table or collection, allowed CRUD operations and column types. The reusable approval is checked during publication and execution. Database credentials are encrypted using the existing vault keyring. The new database migration is necessary to store connections and managed records. See [ADR-020](decisions/ADR-020-graph-expressions-branches-and-databases.md).
+
+Local PostgreSQL and Redis integration checks include project isolation, approved operations, managed row persistence, published database calls through execution MCP, archive and restore, and live connection revocation. SQLite file persistence and bounded SQL parameter binding passed local tests. Live external database server connections and the new hosted ChatGPT flow remain to be verified.
+
 ## Verified Docker self-hosting
 
 The isolated Render startup supports explicit administrator credential recovery using the existing account and database. A disposable PostgreSQL check verified the new Better Auth login, invalidated old sessions and OAuth tokens, retained the original Orchera UUID, project, saved graph, grant and encrypted credential, and confirmed that repeating the same recovery is idempotent. Hosted recovery awaits the operator's flag and successful sign-in. [Recovery walkthrough](guides/RENDER_FIRST_CALL.md#change-or-recover-an-existing-administrator-login)

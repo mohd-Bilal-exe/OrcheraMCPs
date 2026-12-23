@@ -16,7 +16,7 @@ const authTagLength = 16;
 export interface CredentialIdentity {
   readonly projectId: string;
   readonly id: string;
-  readonly kind: 'https-bearer';
+  readonly kind: 'https-bearer' | 'database-connection';
   readonly origin: string;
 }
 

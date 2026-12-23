@@ -5575,3 +5575,99 @@ Deploy the recovery commit and follow the Render guide's recovery section. Remov
 ### Evidence references
 
 [Render administrator recovery](docs/guides/RENDER_FIRST_CALL.md#change-or-recover-an-existing-administrator-login) · [Isolated authentication ADR](docs/decisions/ADR-016-self-hosted-authentication.md)
+
+## CODEX-0080 — Plan graph editor fixes and expanded node catalog
+
+Date: 2026-12-23
+Agent/tool: Codex
+Git branch: main
+Starting commit: 82b5c85
+Resulting commit: Recorded in the graph editor and node expansion task commit.
+Status: Complete
+Prompt fidelity: Summarized
+
+### User prompt
+
+User reported that node gear controls are unclickable, node deletion is inaccessible, HTTPS appears by default and lacks inputs, and requested capability deletion, dynamic `{{}}` variable handles, If/Else, DB Query (Orchera and external databases), deterministic BODMAS math, and singleton/JSON input. Invoked the plan skill and asked to continue.
+
+### User intent
+
+Establish a reusable graph-authoring experience across Studio and Management MCP, with correct typed node wiring, safe data access and invocation through the published capability contract.
+
+### Initial repository state
+
+Clean main at 82b5c85, synchronized with origin/main. UI issues are user-reported; their exact hosted reproduction remains pending.
+
+### Context consulted
+
+Product goals, requirements, stack, architecture, tracker, implementation plan/status, security policy, Studio canvas and model, inspector controls, authoring archive route, execution MCP schemas and master specification business logic requirements.
+
+### Implementation approach
+
+Use the plan skill to work through consequential choices. Preserve existing revisions and published contracts, reuse shared NodeSpecs and the encrypted credential vault, and plan branch scheduling, deterministic math, and database connector authorization explicitly.
+
+### Decisions
+
+A fresh planning brief was created. Database scope and permitted operations are the first unresolved decision. Propose a project-owned managed data boundary and separately approved external connections.
+
+### Changes made
+
+Created the planning Page [Orchera graph editor and node expansion](https://chatgpt.com/space/page_f0d560131ee88191bb9b5d11b2e96316). No application code changes.
+
+### Verification
+
+Source review confirms new starter graph is currently Tool Input, Add Numbers, and Tool Output, so reported extra HTTPS node requires hosted reproduction. Canvas gear and inspector removal exist, backend archive API exists, and current MCP argument schema is an object. Master specification requires selected-branch-only If/Else execution.
+
+### Issues encountered
+
+The delegated researcher was unavailable due to the usage limit; continued with direct repository inspection. Hosted behavior remains unverified.
+
+### Corrections and iterations
+
+Avoid treating a reported gear failure as diagnosed before browser reproduction. Clarify internal database data boundary and write permissions before technical design.
+
+### Outcome
+
+Planning brief initialized with in-scope behavior and open choices. Implementation awaits an accepted plan and explicit instruction to proceed.
+
+### Next steps
+
+Resolve database scope, then confirm dynamic inputs, branch and expression semantics, deletion, and MCP invocation contracts. Present ordered milestones and verification criteria for approval.
+
+### Evidence references
+
+[Planning brief](https://chatgpt.com/space/page_f0d560131ee88191bb9b5d11b2e96316) · [Shared authoring decision](docs/decisions/ADR-019-shared-graph-authoring-and-json.md) · [Control flow specification](docs/specifications/GREENFIELD_MASTER_PROMPT.md#24-business-logic-and-control-flow)
+
+### Follow-up — database scope
+
+The user selected project-owned Orchera tables and approved external database connections with read/write support. Recorded the choice in the planning brief. Remaining DB decisions include the first supported external database engines and write approval semantics; no implementation started.
+
+The user selected PostgreSQL, MySQL, MongoDB and SQLite as the external database engines. Recorded this in the plan. SQLite connectivity and durable storage are the next choices, given the free Render service's runtime filesystem.
+
+The user selected both durable uploaded SQLite files and remote libSQL/Turso connections. Recorded both in the plan. Database write approval is the next decision.
+
+The user approved reusable owner-approved connections and permitted operations, with agents executing within those permissions. Normal publication, invocation grants and live policy checks remain applicable. Next clarify named variable type inference and exposed handles.
+
+User approved dynamic variable type inference from node configuration with manual overrides. Recorded field-aware typed handle derivation and preserved legacy template behavior. Next decision concerns If/Else branch merging.
+
+User approved separate True and False branch handles with an explicit Merge node. Record selected-branch-only scheduling, typed merge and skipped state behavior in the plan. Next settle the deterministic mathematical expression feature set.
+
+User approved BODMAS arithmetic, powers, modulo, sqrt, round, abs, min and max. Recorded deterministic bounded parsing, numeric handles, and backward compatibility of existing addition nodes. Next settle singleton versus JSON authoring and invocation UX.
+
+User approved schema-adaptive singleton and structured JSON input with advanced JSON editor. Preserve standard MCP object arguments with named scalar/object/array fields. Next clarify capability deletion semantics.
+
+User approved archiving a capability, immediately disabling MCP access, with restoration later. Recorded the full ordered implementation plan and acceptance criteria in the planning Page, including database adapters, variable handles, math, conditional scheduling, restoration and published MCP verification. Proposed restoration as a saved capability requiring explicit publication to expose again. The plan is ready for user review; implementation has not started.
+
+### Follow-up — approved implementation and verification
+
+The user explicitly answered “Yes, implement the full plan” and later asked to continue. Implemented the approved graph editor and node expansion. The changed application includes a blank Tool Input/Tool Output starter, optional mathematical addition example, non-overlapping placement for new nodes, direct canvas gear and remove controls, adaptive draft argument fields with an advanced JSON editor, and project capability archive and owner-only restoration. Existing numeric addition artifacts and saved graphs retain their operation. Restoration removes the active deployment and stale review request and creates a new approval epoch to invalidate earlier approval requests while retaining append-only approval and deployment history.
+
+The shared NodeSpec registry and graph compiler now expose Mathematical Expression, If / Else, Merge and DB Query. Compiled expression syntax trees support bounded arithmetic and the approved common functions. Conditional scopes ensure only the chosen branch is dispatched, with explicit merge validation. HTTPS dynamic path/query variables recognize both double and single braces and permit scalar type overrides. Database filters and values resolve typed variables, and Studio infers exact placeholder types from declared connection columns with overrides. Management MCP exposes the new specs, configured ports, archive tools, database connection metadata and secure Studio setup link. The mathematical example uses the expression node and the agent instructions describe multiplication, conditional wiring, testing and publication rules.
+
+Added owner-managed database connection and record storage, a Prisma migration, a Studio connection form and DB Query inspector, and scoped parameterized CRUD adapters for managed PostgreSQL-backed records, external PostgreSQL, MySQL, MongoDB, uploaded SQLite and remote libSQL/Turso. Approval specifies table or collection, column types and operations. Revocation is live at discovery and invocation. Database credentials use the existing keyring with connection-specific authenticated encryption. Network adapters use validated public destinations and TLS, and uploaded SQLite files persist in PostgreSQL with a 512 KiB limit. MongoDB accepts an explicit authentication database, MySQL write operations require transactional tables, and the non-default network drivers load on demand. The pinned driver dependencies passed pnpm supply-chain and frozen-lockfile validation. No API-specific environment settings were added. SQL is built from approved identifiers and bound values, rather than accepting arbitrary SQL text. Database graphs use the existing owner publication and MCP run-grant policy.
+
+The original live gear failure was user-reported; local browser verification also revealed that a new node could overlap Tool Output on the clean starter canvas. Corrected node placement and pointer handling. Headless Chrome with the production-built frontend and synthetic loopback API verified the clean canvas, adding an HTTPS node, double-brace city handle, opening its gear, deleting it, adding a DB Query node, selecting an approved connection, inferring an integer handle from the configured field, opening its gear and deleting the node. The CI browser proof now explicitly loads the mathematical addition sample and selects Advanced JSON before accessing the JSON argument editor.
+
+The first complete integration run passed 16 tests on disposable loopback PostgreSQL 17.12 and Redis. An extended targeted test passed published database execution, archive, restore, republish and revocation via the actual execution MCP route. The follow-up attempt to expire old approvals directly triggered the existing append-only protection. Corrected the design using an approval epoch on capability and approval records, with unchanged history and stale-approval rejection. The final full PostgreSQL and Redis run passed all 16 tests, including encrypted connection storage and the new owner-approved managed database lifecycle, cross-project and operation restrictions, published tool discovery/call, warm artifact archive and revocation, restore with no active deployment, rejection of a pre-restore approval and fresh publication. Prisma schema validation passed. Test databases and Redis processes were stopped and the generated temporary PostgreSQL directory was removed.
+
+Final local checks passed 87 unit tests across 16 files, workspace type checks, ESLint, the frontend and backend production builds, native Node syntax checks, frozen install, and the graph editor model and HTTPS template regressions. SQLite tests wrote a real file, read the persisted data, checked parameter binding and rejected oversized writes with rollback. Existing graph, management, authentication and execution tests passed. Documented the decisions in ADR-020, architecture, implementation status, tracker and Render walkthrough. The remaining live acceptance is external PostgreSQL/MySQL/MongoDB/libSQL connectivity using operator-provided test credentials, Render redeployment and the refreshed ChatGPT connection. No hosted service, hosted database or existing project was modified during implementation.

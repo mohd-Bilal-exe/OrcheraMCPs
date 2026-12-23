@@ -3,6 +3,7 @@ import * as oidc from 'openid-client';
 import { Pool } from 'pg';
 import { AuthoringRepository } from '../../modules/authoring/index.ts';
 import { CredentialVault, readCredentialKeys } from '../../modules/credential-vault/index.ts';
+import { DatabaseConnections } from '../../modules/database-query/index.ts';
 import type { CredentialKeys } from '../../modules/credential-vault/index.ts';
 import { DirectToolDeployments } from '../../modules/deployments/index.ts';
 import {
@@ -95,6 +96,7 @@ export async function discoverDashboardProvider(settings: DashboardConfig) {
 export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Configuration) {
   const pool = new Pool({ connectionString: settings.databaseUrl, connectionTimeoutMillis: 5000 });
   const repository = new AuthoringRepository(pool);
+  const databases = new DatabaseConnections(pool, settings.credentialKeys);
   const connections = new ProjectConnections(pool);
   const grants = new McpGrants(pool);
   const deployments = new DirectToolDeployments(pool, undefined, settings.httpsTargets, true);
@@ -113,6 +115,7 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
   const app = buildControlApp(
     {
       repository,
+      databases,
       deployments,
       projectConnections: connections,
       projectMcpAccess: repository,
@@ -131,6 +134,7 @@ export function buildDashboardApp(settings: DashboardConfig, provider: oidc.Conf
       ...settings.management,
       tools: new ManagementTools(repository, deployments, settings.httpsTargets, {
         connections,
+        databases,
         externalMcp,
         pins: externalMcpPins,
         studioOrigin: settings.origin,

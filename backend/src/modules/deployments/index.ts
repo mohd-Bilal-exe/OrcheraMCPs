@@ -6,6 +6,7 @@ import type { ExternalToolSnapshot } from '../external-mcp/index.ts';
 import { ExternalMcpPins } from '../external-mcp/pins.ts';
 import type { ToolPin } from '../external-mcp/pins.ts';
 import { ProjectConnections } from '../project-connections/index.ts';
+import { DatabaseConnections } from '../database-query/index.ts';
 import { compileGraph, GraphValidationError } from '../graph-compiler/index.ts';
 import { executionLimits } from '../graph-runtime/index.ts';
 import { isPublishedHttpsApproved } from '../https-request/index.ts';
@@ -47,6 +48,8 @@ export function compilePublishedGraph(
   httpsTargets: ReadonlySet<string> = new Set()
 ): PublishedGraphArtifact {
   const graph = compileGraph(source);
+  if (graph.nodes.some(node => node.type === 'db-query'))
+    throw new GraphValidationError('Database publication requires approved project connections.');
   if (graph.nodes.some(node => node.type === 'external-mcp')) {
     throw new GraphValidationError(
       'External MCP nodes cannot be published inside graphs; use a direct re-export.'
@@ -111,7 +114,8 @@ export async function compileProjectGraph(
   source: unknown,
   projectId: string,
   connections: Pick<ProjectConnections, 'authorizeHttps' | 'externalTarget'>,
-  pins: Pick<ExternalMcpPins, 'findPins'>
+  pins: Pick<ExternalMcpPins, 'findPins'>,
+  authorizeDatabase?: (config: import('@orchera/contracts').DatabaseQueryConfig) => Promise<boolean>
 ) {
   const graph = compileGraph(source);
   if (
@@ -119,6 +123,7 @@ export async function compileProjectGraph(
     graph.nodes.some(
       node =>
         node.type === 'external-mcp' ||
+        (node.type === 'db-query' && node.config.action !== 'select') ||
         (node.type === 'https-request' && !isPublicHttpsRead(node.config))
     )
   ) {
@@ -127,6 +132,10 @@ export async function compileProjectGraph(
     );
   }
   for (const node of graph.nodes) {
+    if (node.type === 'db-query' && !(await authorizeDatabase?.(node.config)))
+      throw new GraphValidationError(
+        `Database node ${node.id} needs an approved connection and operation.`
+      );
     if (
       node.type === 'https-request' &&
       !(await connections.authorizeHttps(projectId, node.config))
@@ -211,7 +220,8 @@ export class DirectToolDeployments {
           source,
           projectId,
           new ProjectConnections(database),
-          new ExternalMcpPins(database)
+          new ExternalMcpPins(database),
+          config => DatabaseConnections.authorize(database, projectId, config)
         )
       : compilePublishedGraph(source, this.httpsTargets);
   }
@@ -228,8 +238,8 @@ export class DirectToolDeployments {
   ) {
     const database = transaction ?? this.pool;
     const scope = [actorId, projectId, capabilityId, revision, reviewedName];
-    const draft = await database.query<{ graph: unknown }>(
-      `SELECT r."graph" ${currentDraft}`,
+    const draft = await database.query<{ graph: unknown; approvalEpoch: number }>(
+      `SELECT r."graph", c."approvalEpoch" ${currentDraft}`,
       scope
     );
     if (!draft.rows[0]) return;
@@ -244,13 +254,14 @@ export class DirectToolDeployments {
     // The immutable revision is still the one reviewed, even if the head moved during validation.
     const { rows } = await database.query<{ id: string; expiresAt: Date }>(
       `INSERT INTO "DeploymentApproval"
-         ("projectId", "capabilityId", "id", "revision", "name", "approvedBy", "expiresAt")
+         ("projectId", "capabilityId", "id", "revision", "name", "approvedBy", "expiresAt", "approvalEpoch")
        SELECT c."projectId", c."id", $6, r."revision", c."name", m."userId",
-              CURRENT_TIMESTAMP + INTERVAL '15 minutes'
+              CURRENT_TIMESTAMP + INTERVAL '15 minutes', c."approvalEpoch"
        ${currentDraft}
+       AND c."approvalEpoch" = $7
        FOR SHARE OF c, m
        RETURNING "id", "expiresAt"`,
-      [...scope, randomUUID()]
+      [...scope, randomUUID(), draft.rows[0].approvalEpoch]
     );
     return rows[0];
   }
@@ -286,6 +297,7 @@ export class DirectToolDeployments {
          LEFT JOIN "ExternalMcpToolPin" p ON p."projectId" = r."projectId" AND p."id" = r."externalMcpPinId"
          WHERE a."projectId" = $2 AND a."capabilityId" = $3 AND a."id" = $4
            AND a."approvedBy" = $1 AND a."expiresAt" > clock_timestamp()
+           AND a."approvalEpoch" = c."approvalEpoch"
            AND c."archivedAt" IS NULL AND c."headRevision" = a."revision" AND c."name" = a."name"
            AND NOT EXISTS (SELECT 1 FROM "PublishedDeployment" d
              WHERE d."projectId" = a."projectId" AND d."capabilityId" = a."capabilityId" AND d."id" = a."id")
@@ -537,6 +549,7 @@ export class DirectToolDeployments {
                 SELECT a."id", a."expiresAt" FROM "DeploymentApproval" a
                 WHERE a."projectId" = c."projectId" AND a."capabilityId" = c."id"
                   AND a."approvedBy" = m."userId" AND a."expiresAt" > clock_timestamp()
+                  AND a."approvalEpoch" = c."approvalEpoch"
                   AND a."revision" = c."headRevision" AND a."name" = c."name"
                   AND NOT EXISTS (
                     SELECT 1 FROM "PublishedDeployment" d WHERE d."projectId" = a."projectId"

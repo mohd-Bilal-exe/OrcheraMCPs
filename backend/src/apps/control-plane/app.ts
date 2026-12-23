@@ -23,6 +23,8 @@ import {
   GraphValidationError,
 } from '../../modules/graph-compiler/index.ts';
 import { inspectGraphDraft } from '../../modules/graph-draft/index.ts';
+import { databaseConnectionInput } from '../../modules/database-query/index.ts';
+import type { DatabaseConnections } from '../../modules/database-query/index.ts';
 import { resendEventId, sendResendEmail } from '../../modules/resend/index.ts';
 import { buildHealthApp } from '../../shared/health-app.ts';
 
@@ -40,11 +42,13 @@ interface AuthoringOptions {
     | 'saveRevision'
     | 'saveExternalRevision'
     | 'updateCapability'
-  >;
+  > &
+    Partial<Pick<AuthoringRepository, 'listArchivedCapabilities' | 'restoreCapability'>>;
   readonly dashboardOrigin: string;
   readonly credentialVault?: CredentialVault;
   readonly httpsTargets?: ReadonlySet<string>;
   readonly projectConnections?: ProjectConnections;
+  readonly databases?: DatabaseConnections;
   readonly externalMcp?: ExternalMcp;
   readonly externalMcpPins?: Pick<ExternalMcpPins, 'save' | 'get' | 'getMany'> &
     Partial<Pick<ExternalMcpPins, 'listForMember'>>;
@@ -128,12 +132,13 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
   function route(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
-    handler: AuthoringHandler
+    handler: AuthoringHandler,
+    bodyLimit = 256 * 1024
   ) {
     app.route({
       method,
       url: '/api' + url,
-      bodyLimit: 256 * 1024,
+      bodyLimit,
       async handler(request, reply) {
         reply.header('Cache-Control', 'no-store');
         try {
@@ -500,6 +505,50 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
   }
 
   const capabilities = '/projects/:projectId/capabilities';
+  if (options.databases) {
+    const databases = options.databases;
+    const path = '/projects/:projectId/database-connections';
+    const params = projectParams.extend({ databaseId: z.uuid() });
+    route('GET', path, async (actor, request, reply) => {
+      const { projectId } = projectParams.parse(request.params);
+      if (!(await repo.getProjectRole(actor, projectId))) return notFound(reply);
+      return databases.list(projectId, actor);
+    });
+    route(
+      'POST',
+      path,
+      async (actor, request, reply) => {
+        const { projectId } = projectParams.parse(request.params);
+        if ((await repo.getProjectRole(actor, projectId)) !== 'owner') return notFound(reply);
+        const input = databaseConnectionInput.safeParse(request.body);
+        if (!input.success)
+          return reply.code(400).send({
+            error: 'INVALID_DATABASE_CONNECTION',
+            message: input.error.issues.map(issue => issue.message).join(' '),
+          });
+        const created = await databases.create(projectId, actor, input.data);
+        return created ? reply.code(201).send(created) : notFound(reply);
+      },
+      768 * 1024
+    );
+    route('DELETE', path + '/:databaseId', async (actor, request, reply) => {
+      const { projectId, databaseId } = params.parse(request.params);
+      return (await databases.revoke(projectId, actor, databaseId))
+        ? reply.code(204).send()
+        : notFound(reply);
+    });
+    route('POST', path + '/:databaseId/preview', async (actor, request, reply) => {
+      const { projectId, databaseId } = params.parse(request.params);
+      if ((await repo.getProjectRole(actor, projectId)) !== 'owner') return notFound(reply);
+      return databases.execute(
+        projectId,
+        actor,
+        { connectionId: databaseId, action: 'select', filters: {}, values: {}, limit: 5 },
+        {},
+        request.signal
+      );
+    });
+  }
   const capability = capabilities + '/:capabilityId';
   if (vault) {
     route('GET', capability + '/resend-grants', async (actor, request, reply) => {
@@ -618,6 +667,18 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
     const { projectId } = projectParams.parse(request.params);
     if (!(await repo.getProjectRole(actor, projectId))) return notFound(reply);
     return repo.listCapabilities(actor, projectId);
+  });
+  route('GET', capabilities + '/archived', async (actor, request, reply) => {
+    const { projectId } = projectParams.parse(request.params);
+    if ((await repo.getProjectRole(actor, projectId)) !== 'owner' || !repo.listArchivedCapabilities)
+      return notFound(reply);
+    return repo.listArchivedCapabilities(actor, projectId);
+  });
+  route('POST', capability + '/restore', async (actor, request, reply) => {
+    const { projectId, capabilityId } = capabilityParams.parse(request.params);
+    return (await repo.restoreCapability?.(actor, projectId, capabilityId))
+      ? reply.code(204).send()
+      : notFound(reply);
   });
   route('POST', capabilities, async (actor, request, reply) => {
     const { projectId } = projectParams.parse(request.params);
@@ -761,6 +822,12 @@ export function registerAuthoringRoutes(app: FastifyInstance, options: Authoring
       }
       const eventId = body.resendEventId;
       return await inspectGraphDraft(draft.graph, body.arguments, request.signal, {
+        ...(options.databases
+          ? {
+              queryDatabase: (config, values, signal) =>
+                options.databases!.execute(projectId, actor, config, values, signal),
+            }
+          : {}),
         ...(approvedTargets || connections
           ? {
               https: {

@@ -1,7 +1,7 @@
 'use client';
 
 import { nodeHandles } from '@orchera/contracts';
-import { GearSix } from '@phosphor-icons/react';
+import { GearSix, Trash } from '@phosphor-icons/react';
 import type {
   ExecutionNodeState,
   GraphDefinition,
@@ -45,6 +45,7 @@ type StudioNode = Node<
     hiddenCount: number;
     togglePorts: (id: string) => void;
     configure: (id: string, trigger: HTMLButtonElement) => void;
+    remove: (id: string) => void;
     busy: boolean;
   },
   'studio'
@@ -81,15 +82,29 @@ function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
         )}
         <button
           type="button"
-          className="nodrag nopan shrink-0 p-1 text-muted hover:text-foreground"
+          className="nodrag nopan pointer-events-auto shrink-0 p-1 text-muted hover:text-foreground"
           aria-label={`Configure ${nodeLabels[instance.type]}`}
           disabled={data.busy}
+          onPointerDown={event => event.stopPropagation()}
           onClick={event => {
             event.stopPropagation();
             data.configure(id, event.currentTarget);
           }}
         >
           <GearSix size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="nodrag nopan pointer-events-auto shrink-0 p-1 text-muted hover:text-error"
+          aria-label={`Remove ${nodeLabels[instance.type]}`}
+          disabled={data.busy}
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => {
+            event.stopPropagation();
+            data.remove(id);
+          }}
+        >
+          <Trash size={15} aria-hidden="true" />
         </button>
       </div>
       <div className="space-y-1 p-2">
@@ -181,6 +196,7 @@ export function DraftCanvas({
   issues,
   suggest,
   removeConnection,
+  removeNode,
 }: {
   graph: GraphDefinition;
   selected: string | undefined;
@@ -194,6 +210,7 @@ export function DraftCanvas({
   issues: readonly GraphIssue[];
   suggest: (source: NodeHandle, position: XYPosition) => void;
   removeConnection: (id: string) => void;
+  removeNode: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const nodePorts = useMemo(() => {
@@ -252,6 +269,7 @@ export function DraftCanvas({
                 return next;
               }),
             configure,
+            remove: removeNode,
             busy,
           },
           position: savedPosition(graph, instance.id) ?? {
@@ -261,7 +279,7 @@ export function DraftCanvas({
           ariaLabel: `${nodeLabels[instance.type]} node`,
         })
       ),
-    [graph, nodePorts, selected, states, configure, busy]
+    [graph, nodePorts, selected, states, configure, busy, removeNode]
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<StudioNode>(renderedNodes);
   useEffect(() => {

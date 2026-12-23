@@ -72,7 +72,7 @@ export function pinnedHttpsRequest<T>(
   method: HttpsRequestConfig['method'],
   signal: AbortSignal,
   headers: OutgoingHttpHeaders,
-  body: string | undefined,
+  body: string | Buffer | undefined,
   receive: (response: IncomingMessage) => Promise<T>
 ) {
   signal.throwIfAborted();

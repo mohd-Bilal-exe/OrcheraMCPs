@@ -8,6 +8,8 @@ import {
   isResendMailbox,
   nodeHandles,
   unusedGraphInputs,
+  parseMathExpression,
+  analyzeBranches,
 } from '@orchera/contracts';
 import type {
   BindingSource,
@@ -20,6 +22,7 @@ import type {
 import { z } from 'zod';
 import { matchesHandleType } from '../../shared/graph-values.ts';
 import { compileTopology } from './topology.ts';
+import { databaseQuerySchema } from '../database-query/schema.ts';
 
 const id = z.string().trim().min(1);
 const fieldName = z
@@ -63,6 +66,12 @@ const httpsConfig = z
     connectionId: z.uuid().optional(),
     responseType: z.enum(['object', 'array']).optional(),
     bodyType: z.enum(['object', 'array']).optional(),
+    parameterTypes: z
+      .record(
+        z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
+        z.enum(['string', 'number', 'integer', 'boolean'])
+      )
+      .optional(),
   })
   .refine(config => !config.url || httpsRequestParameters(config) !== undefined, {
     path: ['url'],
@@ -123,6 +132,49 @@ export const graphSchema = z.strictObject({
       z.strictObject(nodeSchema(builtInNodeSpecs['tool-input'], toolConfig)),
       z.strictObject(nodeSchema(builtInNodeSpecs['tool-output'], toolConfig)),
       z.strictObject(nodeSchema(builtInNodeSpecs.arithmetic, z.strictObject({}))),
+      z.strictObject(
+        nodeSchema(
+          builtInNodeSpecs['math-expression'],
+          z.strictObject({
+            expression: z.string().max(2048),
+            variableTypes: z
+              .record(
+                z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
+                z.enum(['number', 'integer'])
+              )
+              .optional(),
+          })
+        )
+      ),
+      z.strictObject(
+        nodeSchema(
+          builtInNodeSpecs['if-else'],
+          z
+            .strictObject({
+              operator: z.enum([
+                'equal',
+                'not-equal',
+                'greater-than',
+                'greater-or-equal',
+                'less-than',
+                'less-or-equal',
+              ]),
+              comparisonType: z.enum(['number', 'integer', 'string', 'boolean']),
+              valueType: z.enum(handleTypes),
+            })
+            .refine(
+              config =>
+                config.comparisonType !== 'boolean' ||
+                config.operator === 'equal' ||
+                config.operator === 'not-equal',
+              'Boolean comparisons support equality only'
+            )
+        )
+      ),
+      z.strictObject(
+        nodeSchema(builtInNodeSpecs.merge, z.strictObject({ valueType: z.enum(handleTypes) }))
+      ),
+      z.strictObject(nodeSchema(builtInNodeSpecs['db-query'], databaseQuerySchema)),
       z.strictObject(nodeSchema(builtInNodeSpecs['https-request'], httpsConfig)),
       z.strictObject(nodeSchema(builtInNodeSpecs['resend-email'], resendConfig)),
       z.strictObject(
@@ -331,6 +383,14 @@ export function compileGraph(value: unknown): GraphArtifact {
     if (node.type === 'external-mcp' && !node.config.pinId) {
       throw new GraphValidationError(`Node ${nodeId} needs an external MCP tool pin`);
     }
+    if (node.type === 'db-query' && !node.config.connectionId)
+      throw new GraphValidationError(`Node ${nodeId} needs an approved database connection`);
+    if (
+      node.type === 'db-query' &&
+      ['update', 'delete'].includes(node.config.action) &&
+      !Object.keys(node.config.filters).length
+    )
+      throw new GraphValidationError(`Node ${nodeId} requires a bounded write filter`);
     if (
       node.type === 'resend-email' &&
       (!node.config.sender || !node.config.credentialId || !node.config.recipients.length)
@@ -345,7 +405,10 @@ export function compileGraph(value: unknown): GraphArtifact {
       }
     }
     // Literal-only and unbound HTTPS nodes start after the invocation's entry node.
-    if ((incoming?.size || isHttps) && !dependentNodes.has(nodeId)) {
+    if (
+      (incoming?.size || isHttps || node.type === 'db-query' || node.type === 'math-expression') &&
+      !dependentNodes.has(nodeId)
+    ) {
       dependencies.push({ sourceNodeId: entryNodeId, targetNodeId: nodeId });
     }
   }
@@ -359,6 +422,21 @@ export function compileGraph(value: unknown): GraphArtifact {
   });
   const unused = unusedGraphInputs(graph);
   if (unused.length) throw new GraphValidationError(`Unused tool arguments: ${unused.join(', ')}`);
+  const { issues: branchIssues, scopes } = analyzeBranches(graph);
+  if (branchIssues.length)
+    throw new GraphValidationError(branchIssues.map(issue => issue.message).join(' '));
+  const mathPrograms = Object.fromEntries(
+    graph.nodes.flatMap(node => {
+      if (node.type !== 'math-expression') return [];
+      try {
+        return [[node.id, parseMathExpression(node.config.expression)]];
+      } catch (error) {
+        throw new GraphValidationError(
+          error instanceof Error ? error.message : 'Invalid expression'
+        );
+      }
+    })
+  );
   const indices = new Map(topology.nodeIds.map((nodeId, index) => [nodeId, index]));
   return {
     schemaVersion: 1,
@@ -366,6 +444,8 @@ export function compileGraph(value: unknown): GraphArtifact {
     ...(graph.description ? { description: graph.description } : {}),
     revision: graph.revision,
     topology,
+    ...(Object.keys(mathPrograms).length ? { mathPrograms } : {}),
+    ...(Object.keys(scopes).length ? { branchScopes: scopes } : {}),
     nodes: topology.nodeIds.map(nodeId => nodes.get(nodeId)!),
     inputHandles: topology.nodeIds.map(nodeId =>
       [...inputHandles.get(nodeId)!.values()].map(({ handle }) => handle)

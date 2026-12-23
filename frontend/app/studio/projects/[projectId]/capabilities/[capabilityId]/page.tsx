@@ -11,7 +11,7 @@ import {
 } from '../../../../data';
 import { DraftEditor } from '../../../../editor/draft-editor';
 import { ExternalDraft } from '../../../../editor/external-draft';
-import { starterGraph } from '../../../../editor/model';
+import { emptyStarterGraph } from '../../../../editor/model';
 import { StudioEntry } from '../../../../entry';
 
 export default async function CapabilityPage({
@@ -70,7 +70,7 @@ export default async function CapabilityPage({
               projectId={projectId}
               showMcpLinks={Boolean(process.env.ORCHERA_STUDIO_PUBLIC_ORIGIN)}
               capability={capability}
-              initialGraph={draft?.value.graph ?? starterGraph(capability.id)}
+              initialGraph={draft?.value.graph ?? emptyStarterGraph(capability.id)}
               deployment={deployment}
               connections={connections?.status === 'ready' ? connections.value.connections : []}
               pins={pins?.status === 'ready' ? pins.value.pins : []}

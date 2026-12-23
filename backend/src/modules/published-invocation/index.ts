@@ -11,6 +11,7 @@ import {
 import { isPublishedHttpsApproved } from '../https-request/index.ts';
 import { graphDispatch } from '../graph-draft/index.ts';
 import type { GraphOutboundAccess } from '../graph-draft/index.ts';
+import type { DatabaseConnections } from '../database-query/index.ts';
 import type { ProjectConnections } from '../project-connections/index.ts';
 import type { HttpsRequestConfig } from '@orchera/contracts';
 import { resendEventId, sendResendEmail } from '../resend/index.ts';
@@ -27,6 +28,7 @@ export interface PublishedInvocationDependencies {
   httpsTargets?: ReadonlySet<string>;
   connections?: Pick<ProjectConnections, 'authorizeHttps' | 'liveRun' | 'externalTarget'>;
   connectionVault?: Pick<CredentialVault, 'resolvePublishedConnectionBearer'>;
+  databases?: Pick<DatabaseConnections, 'authorize' | 'execute'>;
 }
 
 type ProjectMember = NonNullable<
@@ -49,6 +51,7 @@ export function publishedInvocations(
     httpsTargets = new Set(),
     connections,
     connectionVault,
+    databases,
   }: PublishedInvocationDependencies,
   projectId: string,
   member: ProjectMember,
@@ -98,6 +101,13 @@ export function publishedInvocations(
         ): Promise<{ tool: PublishedTool; resend?: PublishedResendScope } | undefined> => {
           const { artifact, capabilityId } = tool;
           if (artifact.type === 'graph') {
+            for (const node of artifact.graph.nodes)
+              if (
+                node.type === 'db-query' &&
+                (!(await databases?.authorize(projectId, node.config)) ||
+                  !(await connections?.liveRun(scopeFor(tool))))
+              )
+                return;
             const requests = artifact.graph.nodes.filter(node => node.type === 'https-request');
             for (const node of requests) {
               if (!(await authorizeHttp(tool, node.config))) return;
@@ -208,6 +218,12 @@ export function publishedInvocations(
 
       let graphArgs = args;
       const outbound: GraphOutboundAccess = {
+        ...(databases
+          ? {
+              queryDatabase: (config, values, signal) =>
+                databases.execute(projectId, member.id, config, values, signal, scopeFor(tool)),
+            }
+          : {}),
         https: {
           approvedTargets: config => authorizeHttp(tool, config),
           resolveBearer: (id, destination, config) =>

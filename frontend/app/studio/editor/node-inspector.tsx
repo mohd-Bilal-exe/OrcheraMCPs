@@ -10,6 +10,8 @@ import {
   nodeHandles,
   isResendMailbox,
   resendApiOrigin,
+  parseMathExpression,
+  variableNames,
 } from '@orchera/contracts';
 import type {
   CanvasPort,
@@ -42,6 +44,7 @@ import {
 } from './model';
 import type { DraftEdge } from './model';
 import { StudioHelp } from '../studio-help';
+import { DatabaseQueryFields } from './db-query-fields';
 
 type PendingFields = (key: string, invalid: boolean) => void;
 const uuidPattern = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
@@ -190,7 +193,11 @@ function ValueEditor({
         readOnly={disabled}
         value={field.value}
         maxLength={512}
-        onChange={event => change({ ...field, value: event.target.value })}
+        onChange={event => {
+          const value = event.target.value;
+          const token = /^\{\{([A-Za-z][A-Za-z0-9_-]{0,63})\}\}$/.exec(value);
+          change(token ? { mode: 'input', value: token[1]! } : { ...field, value });
+        }}
         placeholder={field.mode === 'input' ? 'city' : 'value'}
       />
       {field.mode === 'input' && <span className="text-xs text-muted">Input handle · string</span>}
@@ -421,6 +428,24 @@ function HttpsRequestFields({
           {selected ? config.url : (requestUrl(fields) ?? 'Invalid destination')}
         </code>
       </div>
+      {(httpsRequestParameters(config) ?? []).map(({ name }) => (
+        <label className="grid gap-1 text-xs text-muted" key={name}>
+          Input type for {name}
+          <TypeSelect
+            types={['string', 'number', 'integer', 'boolean']}
+            value={config.parameterTypes?.[name] ?? 'string'}
+            change={type =>
+              apply({
+                ...config,
+                parameterTypes: {
+                  ...config.parameterTypes,
+                  [name]: type as 'string' | 'number' | 'integer' | 'boolean',
+                },
+              })
+            }
+          />
+        </label>
+      ))}
       {httpsBodyMethods.includes(config.method) && (
         <label className="grid gap-1 text-xs text-muted">
           Request body type
@@ -876,6 +901,131 @@ export function NodeConfiguration({
             config={node.config}
             pending={pending}
             projectId={projectId}
+            apply={config => setNode({ ...node, config })}
+          />
+        )}
+        {node.type === 'math-expression' && (
+          <div className="grid gap-3">
+            <label className="grid gap-1 text-xs text-muted">
+              Expression{' '}
+              <textarea
+                className="studio-field font-mono"
+                value={node.config.expression}
+                maxLength={2048}
+                onChange={event => {
+                  const expression = event.target.value;
+                  try {
+                    parseMathExpression(expression);
+                    pending('math', false);
+                  } catch {
+                    pending('math', true);
+                  }
+                  setNode({ ...node, config: { ...node.config, expression } });
+                }}
+              />
+            </label>
+            <p className="text-xs text-muted">
+              Use {'{{name}}'} to create a numeric input. Supports +, −, *, /, ^, %, sqrt, round,
+              abs, min and max.
+            </p>
+            {variableNames(node.config.expression).map(name => (
+              <label key={name} className="grid gap-1 text-xs text-muted">
+                {name} type
+                <TypeSelect
+                  types={['number', 'integer']}
+                  value={node.config.variableTypes?.[name] ?? 'number'}
+                  change={type =>
+                    setNode({
+                      ...node,
+                      config: {
+                        ...node.config,
+                        variableTypes: {
+                          ...node.config.variableTypes,
+                          [name]: type as 'number' | 'integer',
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        )}
+        {node.type === 'if-else' && (
+          <div className="grid gap-3">
+            <label className="grid gap-1 text-xs text-muted">
+              Comparison type
+              <TypeSelect
+                types={['number', 'integer', 'string', 'boolean']}
+                value={node.config.comparisonType}
+                change={type =>
+                  setNode({
+                    ...node,
+                    config: {
+                      ...node.config,
+                      comparisonType: type as 'number' | 'integer' | 'string' | 'boolean',
+                      ...(type === 'boolean' ? { operator: 'equal' as const } : {}),
+                    },
+                  })
+                }
+              />
+            </label>
+            <label className="grid gap-1 text-xs text-muted">
+              Comparison
+              <select
+                className="studio-field"
+                value={node.config.operator}
+                onChange={event =>
+                  setNode({
+                    ...node,
+                    config: {
+                      ...node.config,
+                      operator: event.target.value as typeof node.config.operator,
+                    },
+                  })
+                }
+              >
+                {(node.config.comparisonType === 'boolean'
+                  ? ['equal', 'not-equal']
+                  : [
+                      'equal',
+                      'not-equal',
+                      'greater-than',
+                      'greater-or-equal',
+                      'less-than',
+                      'less-or-equal',
+                    ]
+                ).map(operator => (
+                  <option key={operator}>{operator}</option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs text-muted">
+              Branch value type
+              <TypeSelect
+                value={node.config.valueType}
+                change={valueType => setNode({ ...node, config: { ...node.config, valueType } })}
+              />
+            </label>
+            <p className="text-xs text-muted">
+              Only the selected branch receives the value. Join the two paths using Merge.
+            </p>
+          </div>
+        )}
+        {node.type === 'merge' && (
+          <label className="grid gap-1 text-xs text-muted">
+            Merged value type
+            <TypeSelect
+              value={node.config.valueType}
+              change={valueType => setNode({ ...node, config: { valueType } })}
+            />
+          </label>
+        )}
+        {node.type === 'db-query' && (
+          <DatabaseQueryFields
+            projectId={projectId}
+            config={node.config}
+            pending={pending}
             apply={config => setNode({ ...node, config })}
           />
         )}

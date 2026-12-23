@@ -1,10 +1,19 @@
-import type { HttpsRequestConfig, ResendEmailConfig } from '@orchera/contracts';
+import type {
+  DatabaseQueryConfig,
+  HttpsRequestConfig,
+  ResendEmailConfig,
+} from '@orchera/contracts';
 import { compileGraph } from '../graph-compiler/index.ts';
 import { executeGraphArtifact, executeNode, GraphExecutionError } from '../graph-runtime/index.ts';
 import type { ExecutionOptions } from '../graph-runtime/index.ts';
 import { executeHttpsRequest } from '../https-request/index.ts';
 
 export interface GraphOutboundAccess {
+  queryDatabase?: (
+    config: DatabaseQueryConfig,
+    inputs: Readonly<Record<string, unknown>>,
+    signal: AbortSignal
+  ) => Promise<{ rows: unknown[]; affected: number }>;
   https?: {
     approvedTargets: ReadonlySet<string> | ((config: HttpsRequestConfig) => Promise<boolean>);
     resolveBearer: (
@@ -25,6 +34,8 @@ export function graphDispatch(
   outbound?: GraphOutboundAccess
 ): NonNullable<ExecutionOptions['dispatch']> {
   return async (node, inputs, context) => {
+    if (node.type === 'db-query' && outbound?.queryDatabase)
+      return outbound.queryDatabase(node.config, inputs, context.signal);
     const { https, callExternal } = outbound ?? {};
     if (node.type === 'https-request' && https) {
       return executeHttpsRequest(

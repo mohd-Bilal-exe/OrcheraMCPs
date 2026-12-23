@@ -22,8 +22,10 @@ import {
   disconnect,
   graphEdges,
   nodeLabels,
+  nextNodePosition,
   pasteNode,
   replaceNodes,
+  starterGraph,
 } from './model';
 import type { DraftEdge, NodeCopy } from './model';
 import { NodeConfiguration } from './node-inspector';
@@ -114,6 +116,9 @@ export function DraftEditor({
   const [configuringId, setConfiguringId] = useState<string>();
   const configurationTrigger = useRef<HTMLButtonElement>(null);
   const [args, setArgs] = useState(() => initialArguments(initialGraph));
+  const [advancedArgs, setAdvancedArgs] = useState(false);
+  const [structuredText, setStructuredText] = useState<Record<string, string>>({});
+  const [invalidStructured, setInvalidStructured] = useState<ReadonlySet<string>>(() => new Set());
   const [draftEventId, setDraftEventId] = useState('');
   const [run, setRun] = useState<{ revision: number; result: GraphExecutionResult }>();
   const selected = graph.nodes.find(node => node.id === selectedId) ?? graph.nodes[0];
@@ -127,6 +132,8 @@ export function DraftEditor({
       dispatch({ kind: 'load', graph: replacement });
       setSelectedId(replacement.nodes[0]?.id);
       setArgs(initialArguments(replacement));
+      setStructuredText({});
+      setInvalidStructured(new Set());
       setDraftEventId('');
       setRun(undefined);
       setError('');
@@ -167,6 +174,21 @@ export function DraftEditor({
     }));
   }
 
+  function removeNode(id: string) {
+    if (editorBusy) return;
+    const linked =
+      graphEdges(graph).some(edge => edge.sourceNodeId === id || edge.targetNodeId === id) ||
+      graph.bindings?.some(binding => binding.targetNodeId === id);
+    if (linked && !window.confirm('Remove this node and its connected wires and bindings?')) return;
+    edit(current =>
+      replaceNodes(
+        current,
+        current.nodes.filter(node => node.id !== id)
+      )
+    );
+    if (selectedId === id) setSelectedId(undefined);
+  }
+
   const configure = useCallback((id: string, trigger: HTMLButtonElement) => {
     configurationTrigger.current = trigger;
     setSelectedId(id);
@@ -182,23 +204,19 @@ export function DraftEditor({
   function add(type: NodeInstance['type']) {
     if (editorBusy || !canAddNode(graph, type)) return;
     const node = createGraphNode(type, crypto.randomUUID());
-    const position = suggestion?.position;
+    const position = suggestion?.position ?? nextNodePosition(graph);
     edit(current =>
       canAddNode(current, type)
         ? {
             ...current,
             nodes: [...current.nodes, node],
-            ...(position
-              ? {
-                  positions: {
-                    ...current.positions,
-                    [node.id]: {
-                      x: Math.max(-100_000, Math.min(100_000, position.x)),
-                      y: Math.max(-100_000, Math.min(100_000, position.y)),
-                    },
-                  },
-                }
-              : {}),
+            positions: {
+              ...current.positions,
+              [node.id]: {
+                x: Math.max(-100_000, Math.min(100_000, position.x)),
+                y: Math.max(-100_000, Math.min(100_000, position.y)),
+              },
+            },
           }
         : current
     );
@@ -236,6 +254,16 @@ export function DraftEditor({
     let input: unknown;
     try {
       input = JSON.parse(args);
+      if (!advancedArgs && input && typeof input === 'object' && !Array.isArray(input)) {
+        const defaults = JSON.parse(initialArguments(graph)) as Record<string, unknown>;
+        const values = input as Record<string, unknown>;
+        input = Object.fromEntries(
+          Object.entries(defaults).map(([key, value]) => [
+            key,
+            Object.hasOwn(values, key) ? values[key] : value,
+          ])
+        );
+      }
     } catch {
       setError('Test arguments must be valid JSON.');
       return;
@@ -433,6 +461,20 @@ export function DraftEditor({
                 source={suggestion?.source}
                 dismiss={() => setSuggestion(undefined)}
               />
+              {graph.nodes.length === 2 && graph.edges.length === 0 && revision === 0 && (
+                <button
+                  type="button"
+                  className="studio-button"
+                  onClick={() => {
+                    const sample = starterGraph(graph.id);
+                    edit(() => sample);
+                    setArgs(initialArguments(sample));
+                    setSelectedId(sample.nodes[0]?.id);
+                  }}
+                >
+                  Load addition example
+                </button>
+              )}
               <div className="flex flex-wrap gap-2">
                 <button
                   className="studio-button"
@@ -478,6 +520,7 @@ export function DraftEditor({
               issues={issues}
               suggest={(source, position) => setSuggestion({ source, position })}
               removeConnection={removeConnection}
+              removeNode={removeNode}
               move={(id, position) =>
                 edit(current => ({
                   ...current,
@@ -540,15 +583,141 @@ export function DraftEditor({
             </h2>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               <div>
-                <label className="grid gap-2 text-sm">
-                  Test arguments (JSON)
-                  <textarea
-                    value={args}
-                    onChange={event => setArgs(event.target.value)}
-                    className="studio-field min-h-28 py-2 font-mono"
-                    spellCheck={false}
-                  />
-                </label>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium">Test arguments</span>
+                  <button
+                    type="button"
+                    className="studio-button"
+                    onClick={() => {
+                      setStructuredText({});
+                      setInvalidStructured(new Set());
+                      setAdvancedArgs(value => !value);
+                    }}
+                  >
+                    {advancedArgs ? 'Use typed fields' : 'Advanced JSON'}
+                  </button>
+                </div>
+                {!advancedArgs &&
+                  (() => {
+                    const schema = graph.nodes.find(node => node.type === 'tool-input')?.config
+                      .schema;
+                    let values: Record<string, unknown> = {};
+                    try {
+                      const parsed = JSON.parse(args);
+                      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+                        values = parsed;
+                    } catch {
+                      return (
+                        <p className="text-error text-xs">Correct the JSON in Advanced JSON.</p>
+                      );
+                    }
+                    const fields = Object.entries(schema?.properties ?? {});
+                    function update(name: string, value: unknown) {
+                      const next = Object.fromEntries(
+                        fields
+                          .filter(([key]) => Object.hasOwn(values, key))
+                          .map(([key]) => [key, values[key]])
+                      );
+                      setArgs(JSON.stringify({ ...next, [name]: value }, null, 2));
+                    }
+                    return fields.length ? (
+                      <div className="grid gap-2">
+                        {fields.map(([name, field]) => (
+                          <label className="grid gap-1 text-xs text-muted" key={name}>
+                            {name} · {field.type}
+                            {schema?.required.includes(name) ? ' · required' : ''}
+                            {field.type === 'boolean' ? (
+                              <select
+                                className="studio-field"
+                                value={String(values[name] ?? false)}
+                                onChange={event => update(name, event.target.value === 'true')}
+                              >
+                                <option value="true">True</option>
+                                <option value="false">False</option>
+                              </select>
+                            ) : field.type === 'object' || field.type === 'array' ? (
+                              <>
+                                <textarea
+                                  className="studio-field font-mono"
+                                  value={
+                                    structuredText[name] ??
+                                    JSON.stringify(
+                                      values[name] ?? (field.type === 'object' ? {} : []),
+                                      null,
+                                      2
+                                    )
+                                  }
+                                  aria-invalid={invalidStructured.has(name)}
+                                  onChange={event => {
+                                    const text = event.target.value;
+                                    setStructuredText(previous => ({ ...previous, [name]: text }));
+                                    let invalid = false;
+                                    try {
+                                      const parsed: unknown = JSON.parse(text);
+                                      if (
+                                        field.type === 'array'
+                                          ? !Array.isArray(parsed)
+                                          : !parsed ||
+                                            typeof parsed !== 'object' ||
+                                            Array.isArray(parsed)
+                                      )
+                                        throw new Error('Incorrect type');
+                                      update(name, parsed);
+                                    } catch {
+                                      invalid = true;
+                                    }
+                                    setInvalidStructured(previous => {
+                                      const next = new Set(previous);
+                                      if (invalid) next.add(name);
+                                      else next.delete(name);
+                                      return next;
+                                    });
+                                  }}
+                                />
+                                {invalidStructured.has(name) && (
+                                  <span className="text-error">Enter valid JSON {field.type}.</span>
+                                )}
+                              </>
+                            ) : (
+                              <input
+                                className="studio-field"
+                                type={
+                                  field.type === 'number' || field.type === 'integer'
+                                    ? 'number'
+                                    : 'text'
+                                }
+                                value={String(values[name] ?? (field.type === 'string' ? '' : 0))}
+                                step={field.type === 'integer' ? 1 : 'any'}
+                                onChange={event =>
+                                  update(
+                                    name,
+                                    field.type === 'string'
+                                      ? event.target.value
+                                      : event.target.value === ''
+                                        ? null
+                                        : Number(event.target.value)
+                                  )
+                                }
+                              />
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted">This capability has no input arguments.</p>
+                    );
+                  })()}
+                {advancedArgs && (
+                  <label className="grid gap-2 text-sm">
+                    Test arguments (JSON)
+                    <textarea
+                      value={args}
+                      onChange={event => setArgs(event.target.value)}
+                      className="studio-field min-h-28 py-2 font-mono"
+                      spellCheck={false}
+                    />
+                  </label>
+                )}
                 {resendNode && (
                   <label className="mt-3 grid gap-2 text-sm">
                     Resend event ID
@@ -569,7 +738,13 @@ export function DraftEditor({
                     className="studio-button"
                     type="button"
                     disabled={
-                      editorBusy || saving || dirty || !revision || conflict || issues.length > 0
+                      editorBusy ||
+                      saving ||
+                      dirty ||
+                      !revision ||
+                      conflict ||
+                      issues.length > 0 ||
+                      (!advancedArgs && invalidStructured.size > 0)
                     }
                     onClick={execute}
                   >
@@ -579,7 +754,11 @@ export function DraftEditor({
                     className="studio-button"
                     type="button"
                     disabled={Boolean(busy)}
-                    onClick={() => setArgs(initialArguments(graph))}
+                    onClick={() => {
+                      setArgs(initialArguments(graph));
+                      setStructuredText({});
+                      setInvalidStructured(new Set());
+                    }}
                   >
                     Reset arguments
                   </button>
@@ -636,6 +815,10 @@ export function DraftEditor({
               close={closeConfiguration}
               apply={staged => {
                 edit(current => (current === graph ? staged : current));
+                if (graph.nodes.find(node => node.id === configuringId)?.type === 'tool-input') {
+                  setStructuredText({});
+                  setInvalidStructured(new Set());
+                }
                 closeConfiguration();
               }}
             />
@@ -703,25 +886,7 @@ export function DraftEditor({
                     <button
                       type="button"
                       className="studio-button hover:text-error"
-                      onClick={() => {
-                        const linked =
-                          graphEdges(graph).some(
-                            edge =>
-                              edge.sourceNodeId === selected.id || edge.targetNodeId === selected.id
-                          ) ||
-                          graph.bindings?.some(binding => binding.targetNodeId === selected.id);
-                        if (
-                          linked &&
-                          !window.confirm('Remove this node and its connected wires and bindings?')
-                        )
-                          return;
-                        edit(current =>
-                          replaceNodes(
-                            current,
-                            current.nodes.filter(node => node.id !== selected.id)
-                          )
-                        );
-                      }}
+                      onClick={() => removeNode(selected.id)}
                     >
                       Remove node
                     </button>

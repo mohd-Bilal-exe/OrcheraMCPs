@@ -17,6 +17,7 @@ import { ProjectMcpAccess } from '../../project-mcp-access';
 import { ProjectMcpGrants } from '../../project-mcp-grants';
 import { ProjectProfiles } from '../../project-profiles';
 import { ProjectConnectionsPanel } from '../../project-connections';
+import { DatabaseConnectionsPanel } from '../../database-connections';
 
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
@@ -102,6 +103,12 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
             projectId={project.id}
             initial={connections.value}
             initialCredentials={credentials?.status === 'ready' ? credentials.value : undefined}
+          />
+        )}
+        {connections.status === 'ready' && (
+          <DatabaseConnectionsPanel
+            projectId={project.id}
+            owner={connections.value.role === 'owner'}
           />
         )}
         {profiles.status === 'ready' && (

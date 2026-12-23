@@ -227,6 +227,36 @@ export class AuthoringRepository {
     return rowCount === 1;
   }
 
+  async listArchivedCapabilities(actorId: string, projectId: string): Promise<Capability[]> {
+    const { rows } = await this.pool.query<Capability>(
+      `SELECT c."id", c."projectId", c."name", c."title", c."headRevision"
+       FROM "Capability" c WHERE c."projectId" = $2 AND c."archivedAt" IS NOT NULL
+       AND EXISTS (${owner}) ORDER BY c."name", c."id"`,
+      [actorId, projectId]
+    );
+    return rows;
+  }
+
+  async restoreCapability(
+    actorId: string,
+    projectId: string,
+    capabilityId: string
+  ): Promise<boolean> {
+    const { rows } = await this.pool.query<{ restored: boolean }>(
+      `WITH restored AS (
+         UPDATE "Capability" SET "archivedAt" = NULL, "approvalEpoch" = "approvalEpoch" + 1
+         WHERE "projectId" = $2 AND id = $3 AND "archivedAt" IS NOT NULL AND EXISTS (${owner})
+         RETURNING id
+       ), deactivated AS (
+         DELETE FROM "ActiveDeployment" WHERE "projectId" = $2 AND "capabilityId" IN (SELECT id FROM restored)
+       ), cleared_reviews AS (
+         DELETE FROM "DeploymentReviewRequest" WHERE "projectId" = $2 AND "capabilityId" IN (SELECT id FROM restored)
+       ) SELECT EXISTS (SELECT 1 FROM restored) AS restored`,
+      [actorId, projectId, capabilityId]
+    );
+    return rows[0]?.restored === true;
+  }
+
   async getRevision(
     actorId: string,
     projectId: string,

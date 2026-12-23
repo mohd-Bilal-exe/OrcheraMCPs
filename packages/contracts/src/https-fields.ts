@@ -11,9 +11,10 @@ function decodePart(value: string) {
   }
 }
 function decodeRequestValue(value: string): RequestValue {
-  const parameter = /^\{([A-Za-z][A-Za-z0-9_-]{0,63})\}$/.exec(value);
+  const parameter =
+    /^(?:\{\{([A-Za-z][A-Za-z0-9_-]{0,63})\}\}|\{([A-Za-z][A-Za-z0-9_-]{0,63})\})$/.exec(value);
   return parameter
-    ? { mode: 'input', value: parameter[1]! }
+    ? { mode: 'input', value: (parameter[1] ?? parameter[2])! }
     : { mode: 'fixed', value: decodePart(value) };
 }
 export function urlFields(value: string): RequestFields {

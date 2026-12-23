@@ -5671,3 +5671,65 @@ The original live gear failure was user-reported; local browser verification als
 The first complete integration run passed 16 tests on disposable loopback PostgreSQL 17.12 and Redis. An extended targeted test passed published database execution, archive, restore, republish and revocation via the actual execution MCP route. The follow-up attempt to expire old approvals directly triggered the existing append-only protection. Corrected the design using an approval epoch on capability and approval records, with unchanged history and stale-approval rejection. The final full PostgreSQL and Redis run passed all 16 tests, including encrypted connection storage and the new owner-approved managed database lifecycle, cross-project and operation restrictions, published tool discovery/call, warm artifact archive and revocation, restore with no active deployment, rejection of a pre-restore approval and fresh publication. Prisma schema validation passed. Test databases and Redis processes were stopped and the generated temporary PostgreSQL directory was removed.
 
 Final local checks passed 87 unit tests across 16 files, workspace type checks, ESLint, the frontend and backend production builds, native Node syntax checks, frozen install, and the graph editor model and HTTPS template regressions. SQLite tests wrote a real file, read the persisted data, checked parameter binding and rejected oversized writes with rollback. Existing graph, management, authentication and execution tests passed. Documented the decisions in ADR-020, architecture, implementation status, tracker and Render walkthrough. The remaining live acceptance is external PostgreSQL/MySQL/MongoDB/libSQL connectivity using operator-provided test credentials, Render redeployment and the refreshed ChatGPT connection. No hosted service, hosted database or existing project was modified during implementation.
+
+## CODEX-0081 — Deploy expanded graph authoring and verify hosted catalog
+
+Date: 2026-12-23
+Agent/tool: Codex
+Git branch: main
+Starting commit: 5ecedf5
+Resulting commit: 5ecedf5 deployed; evidence-only follow-up recorded in Git history.
+Status: Complete
+Prompt fidelity: Exact
+
+### User prompt
+
+Push the changes to main so Render can redeploy, and tell me exactly how to test the new nodes using Studio and Management MCP in ChatGPT.
+
+### User intent
+
+Deploy the locally verified expansion and provide practical manual Studio and agent-driven tests using the existing MCP connections.
+
+### Initial repository state
+
+Clean local main at 5ecedf5, remote main at 82b5c85.
+
+### Context consulted
+
+CODEX-0080, Render walkthrough, configured node specs and inspector controls, local branch and remote, hosted Management and Execution MCP connections, and current Render and ChatGPT connection documentation.
+
+### Implementation approach
+
+Push the verified application commit to the existing linked branch. Poll the authenticated hosted node catalog to distinguish the old and new servers. Verify an existing execution capability and provide exact test instructions for the new nodes.
+
+### Decisions
+
+Use the existing two project MCP connection URLs and the current owner permissions. Keep the live verification read-only except for a deterministic addition invocation. Additional test capabilities and database writes are left to the user's requested walkthrough.
+
+### Changes made
+
+Pushed 82b5c85..5ecedf5 to origin/main. No application changes in this follow-up. The evidence records remote activation and the test instructions.
+
+### Verification
+
+The first hosted Management catalog returned the older node registry. After Render redeployed, the authenticated catalog returned math-expression, if-else, merge and db-query alongside the existing nodes. The hosted get_node_spec call for db-query returned the new configuration schema. Existing Execution MCP add_numbers with left 3 and right 4 returned structuredContent {"sum":7}. GitHub Actions CI run 51373515307 was in progress at the catalog verification time.
+
+### Issues encountered
+
+Both connected MCP plugins needed authentication refresh. The retry after authentication succeeded. The Render dashboard logs and exact active deployment SHA were not directly available; the live catalog change confirms the new application behavior.
+
+### Corrections and iterations
+
+Waited for the live catalog to change before reporting the release active. Use ChatGPT plugin metadata Refresh after deployment and after each new published capability.
+
+### Outcome
+
+Expanded graph authoring is live and the existing addition execution still works. The user has instructions for testing manual and management-authored math, conditional, HTTPS and managed database graphs. Live tests of the new capabilities and external database endpoints remain pending.
+
+### Next steps
+
+Follow the Studio and ChatGPT walkthrough, verify actual tool results and conditional trace states, then test additional approved external database connections.
+
+### Evidence references
+
+[Application commit](https://github.com/mohd-Bilal-exe/OrcheraMCPs/commit/5ecedf558731bf8791ae395307ab795afb0f7d40) · [CI run](https://github.com/mohd-Bilal-exe/OrcheraMCPs/actions/runs/51373515307) · [Render walkthrough](docs/guides/RENDER_FIRST_CALL.md) · [ChatGPT connection refresh](https://developers.openai.com/plugins/deploy/connect-chatgpt)
